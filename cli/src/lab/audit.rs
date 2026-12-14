@@ -97,7 +97,7 @@ fn files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
             files(root, &e.path(), out)?;
         } else if ty.is_file() && e.path().extension().is_some_and(|s| s == "rs") {
             if let Some(file) = e.path().strip_prefix(root).ok().and_then(Path::to_str) {
-                out.push(file.to_owned());
+                out.push(workspace::report_path(file));
             }
         }
     }

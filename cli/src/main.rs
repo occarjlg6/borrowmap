@@ -144,9 +144,19 @@ fn run() -> Result<i32> {
         eprintln!("Cannot invalidate apply receipt: {e}")
     }
     let dir = root.join("target/borrowmap");
-    let relative = start
-        .strip_prefix(root)
-        .map_err(|_| "Start cargo borrowmap in the workspace or use --manifest-path")?;
+    // On Windows a canonical --manifest-path may carry the extended
+    // path prefix while Cargo returns an ordinary drive path.
+    let relative = match start.strip_prefix(root) {
+        Ok(rel) => rel.to_owned(),
+        Err(_) => {
+            let from = start.canonicalize().map_err(|e| e.to_string())?;
+            let base = root.canonicalize().map_err(|e| e.to_string())?;
+            from.strip_prefix(base)
+                .map_err(|_| "Start cargo borrowmap in the workspace or use --manifest-path")?
+                .to_owned()
+        }
+    };
+    let relative = relative.as_path();
     let locked = root
         .join("Cargo.lock")
         .symlink_metadata()

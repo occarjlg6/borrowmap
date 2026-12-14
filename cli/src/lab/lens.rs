@@ -365,11 +365,8 @@ fn check_probes(ctx: &mut Lab<'_>, edits: Vec<Edit>) -> Result<()> {
                     continue;
                 };
                 let path = Path::new(name(&location["file_name"]));
-                let file = path
-                    .strip_prefix(ctx.scratch)
-                    .unwrap_or(path)
-                    .to_string_lossy()
-                    .to_string();
+                let rel = path.strip_prefix(ctx.scratch).unwrap_or(path);
+                let file = workspace::report_path(&rel.to_string_lossy());
                 let Some(offset) = location["byte_start"].as_u64().map(|n| n as usize) else {
                     continue;
                 };

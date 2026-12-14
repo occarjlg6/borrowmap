@@ -301,7 +301,9 @@ pub fn normalize_paths(root: &Path, message: &mut Value) {
             {
                 format!("<OUT_DIR>/{tail}")
             } else if let Ok(rel) = path.strip_prefix(root) {
-                rel.to_string_lossy().to_string()
+                workspace::report_path(&rel.to_string_lossy())
+            } else if path.is_relative() {
+                workspace::report_path(raw)
             } else {
                 raw.to_owned()
             };

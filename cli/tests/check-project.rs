@@ -133,7 +133,7 @@ fn programs_agree_with_primary_spans() {
             .find(|s| s["is_primary"] == true)
             .unwrap();
         let code = msg["code"]["code"].as_str().unwrap();
-        let file = primary["file_name"].as_str().unwrap();
+        let file = cargo_borrowmap::workspace::report_path(primary["file_name"].as_str().unwrap());
         expected.insert(format!(
             "{}:{}:{}:{}",
             file, primary["line_start"], primary["column_start"], code

@@ -514,3 +514,20 @@ fn identical_patch_for_two_diagnostics_is_applied_once() {
     assert_eq!(dir.read("src/lib.rs").matches(".entry(").count(), 1);
     assert!(dir.invoke(&["--offline"]).status.success());
 }
+
+#[test]
+fn cargo_configuration_uses_one_portable_key_and_invalidates_on_change() {
+    let root = Temp::new();
+    let _guard = workspace::lock(&root.0).unwrap();
+    root.put(".cargo/config.toml", "[build]\njobs=1\n");
+    let (_, inputs) = workspace::sync_project(&root.0, &json!({})).unwrap();
+    assert!(matches!(inputs.get(".cargo/config.toml"), Some(Some(_))));
+    assert!(inputs.keys().all(|s| !s.contains('\\')));
+    workspace::verify_inputs(&root.0, &inputs).unwrap();
+    root.put(".cargo/config.toml", "[build]\njobs=2\n");
+    assert!(workspace::verify_inputs(&root.0, &inputs).is_err());
+    #[cfg(windows)]
+    assert_eq!(workspace::report_path("dir\\sub\\lib.rs"), "dir/sub/lib.rs");
+    #[cfg(unix)]
+    assert_eq!(workspace::report_path("dir\\name.rs"), "dir\\name.rs");
+}

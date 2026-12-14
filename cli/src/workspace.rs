@@ -91,17 +91,29 @@ fn rust_path(root: &Path, file: &str) -> Option<PathBuf> {
     Some(dst)
 }
 
+/// Use a single portable key for an input, whether Cargo, rustc, Git or
+/// read_dir supplied it. A backslash is an ordinary filename byte on Unix.
+pub fn report_path(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
+}
+
 pub fn source(root: &Path, file: &str) -> Option<String> {
     fs::read_to_string(rust_path(root, file)?).ok()
 }
 
 pub fn private_dir(path: &Path) -> Result<()> {
-    let mut make = fs::DirBuilder::new();
+    let make = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let make = {
         use std::os::unix::fs::DirBuilderExt;
-        make.mode(0o700);
-    }
+        let mut builder = make;
+        builder.mode(0o700);
+        builder
+    };
     match make.create(path) {
         Ok(()) => Ok(()),
         Err(e)
@@ -398,7 +410,7 @@ impl Mirror {
                         .unwrap()
                         .to_str()
                         .ok_or("Non-UTF8 Rust input path")?;
-                    self.inputs.insert(key.to_owned(), Some(hash(&bytes)));
+                    self.inputs.insert(report_path(key), Some(hash(&bytes)));
                 }
                 if previous
                     .is_some_and(|m| meta.len() == m.len() && m.permissions() == meta.permissions())
