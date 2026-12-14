@@ -116,3 +116,5 @@ This latency measurement runs one mutation per invocation and one package at a t
 ```sh
 python3 bench/everyday/run.py --split holdout --batch 1 --workers 1 --binary bench/everyday/.cache/install/bin/cargo-borrowmap --out bench/everyday/results/holdout-singletons.json
 ```
+
+The [full isolated run](results/holdout-singletons.json) measured **1.660 s median added wait** across all 224 paired checks. The median for just was 1.711 s. Nine of the ten package medians met the two-second target. Tokio took 2.741 s. For every target, the quality counts matched the grouped installed run above. This measures a warm edit and check cycle. Cold dependency compilation and tail latency remain separate questions.
