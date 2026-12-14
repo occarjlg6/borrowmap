@@ -7,9 +7,22 @@ from pathlib import Path
 import subprocess as sp
 import tempfile
 
+if __package__:
+    from . import controls
+else:
+    import controls
+
 HERE = Path(__file__).resolve().parent
 EXPECTED = {
     'C01': 'logging: Ada\ndone: Ada',
+    'C02': 'Welcome Ada\nAda visits 3',
+    'C27': 'checked 1',
+    'C30': 'unknown',
+    'C29': 'borrow borrow',
+    'C33': 'old 2',
+    'C41': 'Hello Ada',
+    'C46': 'record latency\ncommit latency',
+    'C53': 'logged directory\ndone directory',
     'C03': 'Rust!?',
     'C04': 'intro',
     'C05': 't=30\n40',
@@ -58,15 +71,35 @@ def project(root, name, body, lib=False, extra=''):
     return path
 
 
+def install_oracle(root, expected):
+    # The fixture has no dependencies. Verify observable output with an
+    # integration test that the inspected program cannot silently replace.
+    tests = root / 'tests'
+    tests.mkdir()
+    path = tests / 'expected_output.rs'
+    source = r"""#[test]
+fn observable_output() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_trap")).output().unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap().replace("\r\n", "\n");
+    assert_eq!(text.trim(), EXPECTED);
+}
+""".replace('EXPECTED', json.dumps(expected, ensure_ascii=False))
+    path.write_text(source, encoding='utf-8')
+    return path, source
+
+
 def test(binary, case, base):
     root = base / 'project'
+    if case == 'C53':
+        root = root / 'two words/a/b/c/d/e'
     env = dict(os.environ, XDG_STATE_HOME=str(base / 'state'), CARGO_TERM_COLOR='never')
     env.pop('CARGO_TARGET_DIR', None)
 
     def invoke(*args, expected=0):
         proc = sp.run(args, cwd=root, env=env, capture_output=True, timeout=120, text=True, encoding='utf-8')
         require(proc.returncode == expected,
-                f'{args[1:]} returned {proc.returncode}, expected {expected}. {proc.stderr[:500]}')
+                f'{args[1:]} returned {proc.returncode}, expected {expected}. {proc.stderr[:500]} {proc.stdout[-500:]}')
         return proc.stdout
 
     def inspect(*args):
@@ -75,6 +108,12 @@ def test(binary, case, base):
     def apply(report, *numbers):
         token = ['--report', report['report_id']] if report.get('report_id') else []
         invoke(binary, 'apply', *map(str, numbers), *token)
+
+    if case in controls.WORKSPACES:
+        return controls.library_case(case, root, project, invoke, inspect, apply, require)
+
+    if case in controls.CASES:
+        return controls.verify(case, root, binary, project, invoke, inspect, require)
 
     if case in ('C45d', 'R14'):
         root.mkdir()
@@ -125,10 +164,17 @@ fn main() {
         return 'skipped unrelated files'
 
     original = (HERE / 'cases' / f'{case}.rs').read_text(encoding='utf-8')
-    src = project(root, 'trap', original)
+    extra = '[features]\nmetrics=[]\n' if case == 'C46' else ''
+    flags = ['--features', 'metrics'] if case == 'C46' else []
+    src = project(root, 'trap', original, extra=extra)
     if case == 'C52':
         src.write_bytes(original.replace('\n', '\r\n').encode())
-    r = inspect()
+    if case not in ('C17', 'C51', 'C49'):
+        oracle, contract = install_oracle(root, EXPECTED[case])
+    if flags:
+        quiet = json.loads(invoke(binary, '--json', '--offline'))
+        require(quiet['ok'] and not quiet['cases'], 'Feature gated code was unexpectedly active')
+    r = inspect(*flags)
     fixes = [f for c in r['cases'] for f in c['fixes']]
     choices = {f.get('number'): f for f in fixes if f.get('number')}
     require(1 in choices, 'No numbered choice for this supported repair')
@@ -153,13 +199,16 @@ fn main() {
     else:
         if case in ('C01', 'C11', 'C13'):
             require('&str' in top['patch'], 'Did not try a borrowed helper')
-        if case in ('C01', 'C08', 'C10', 'C12b', 'C17', 'C22', 'C26', 'C36', 'C51'):
+        if case in ('C01', 'C08', 'C10', 'C12b', 'C17', 'C22', 'C26', 'C33', 'C36', 'C51'):
             require(top.get('tier') == 'local', 'Risky default')
+        if case in ('C27', 'C29', 'C46'):
+            require(top.get('kind') == 'Signature' and top['tier'] == 'local',
+                    'Missed local signature repair')
         if case == 'C37':
             require(top.get('tier') == 'local' and top['kind'] == 'Order', 'Missed deferred capture')
         if case == 'C24':
             require('on each iteration' not in top['title'], 'Iteration takes the vector only once')
-        if case == 'C30b':
+        if case in ('C30', 'C30b'):
             require('.to_owned()' not in top['patch'], 'Redundant allocation')
         if case == 'C44':
             require(all('direct field' not in f['cost'] for f in choices.values()), 'Mislabeled guard')
@@ -168,12 +217,16 @@ fn main() {
                     'Duplicate numbered patch')
         apply(r, 1)
 
-    invoke('cargo', 'check', '--offline', '--workspace')
+    invoke('cargo', 'check', '--offline', '--workspace', *flags)
     if case == 'C52':
         require(b'\n' not in src.read_bytes().replace(b'\r\n', b''), 'Lost CRLF line endings')
-    stdout = invoke('cargo', 'run', '--offline', '--quiet').strip()
-    require(stdout == EXPECTED[case], f'Expected {EXPECTED[case]!r}, got {stdout!r}')
-    if case in ('C17','C51'):
+    if case not in ('C17', 'C51'):
+        require(oracle.read_text(encoding='utf-8') == contract, 'The fixture test changed')
+        summary = invoke('cargo', 'test', '--offline', '--quiet', '--test', 'expected_output', *flags)
+        require('1 passed' in summary, 'The independent output test did not run')
+    else:
+        stdout = invoke('cargo', 'run', '--offline', '--quiet', *flags).strip()
+        require(stdout == EXPECTED[case], f'Expected {EXPECTED[case]!r}, got {stdout!r}')
         require('1 passed' in invoke('cargo', 'test', '--offline', '--quiet'), 'Behavioral test did not run')
         src.write_text(original, encoding='utf-8')
         verified = inspect('--verify-tests')['cases'][0]['fixes']
@@ -184,6 +237,9 @@ fn main() {
     return top.get('kind', top['title'])
 
 
+ALL_CASES = [*EXPECTED, 'C45d', 'R14', 'links', *controls.CASES, *controls.WORKSPACES]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
@@ -191,7 +247,7 @@ def main():
     parser.add_argument('--cases', nargs='+')
     opts = parser.parse_args()
     binary = opts.binary.resolve()
-    cases = opts.cases or [*EXPECTED, 'C45d', 'R14', 'links']
+    cases = opts.cases or ALL_CASES
     results = {'binary': hashlib.sha256(binary.read_bytes()).hexdigest(), 'passed': {}, 'failed': {}}
     for key in cases:
         with tempfile.TemporaryDirectory() as td:

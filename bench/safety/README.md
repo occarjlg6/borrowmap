@@ -1,0 +1,29 @@
+# Safety checks
+
+[run.py](run.py) drives the installed command in isolated, dependency-free projects. These are **development regressions**. The test names cover all 61 scenario labels in the independent review plus two extra checks. The review supplied descriptions and a few listings. These reconstructions do not reproduce the original reviewer’s unpublished harness or its solve-rate denominator.
+
+From the repository root, run
+
+```sh
+cargo build --locked --release --manifest-path cli/Cargo.toml
+python3 bench/safety/run.py cli/target/release/cargo-borrowmap
+```
+
+Add `--cases C01 C12b C17 C45d C49` to investigate a subset or `--output bench/.cache/safety.json` to store a machine-readable result in an existing directory. On Windows add `.exe` to the binary path. The default suite exits nonzero on any failure. A full [evaluation](../evaluate.py) requires exactly the expected case IDs and a matching binary digest.
+
+## What counts as a pass
+
+| Group | Requirement |
+| --- | --- |
+| 40 executable [programs](cases) | Pick the first numbered patch through the real CLI, run the workspace check and require the expected behavior with Cargo tests. The two-error C06 first demonstrates the remaining error, then applies both independent changes. |
+| C49 | Six ownership errors and a type error. Verify the explanation of the batch and count the six actual errors left after applying one choice. A passing test here still leaves a broken program. |
+| C28, C45, C45b, C45c | Exercise a public signature, renamed dependency and non-default caller. Verify the local alternative first. Separately apply the review-tier API edit and run both application and worker checks, including an explicit function-pointer contract in C28. |
+| C45d, R14 | The compiler must reject a receiver change that breaks a sibling function pointer with default members or `-p`. Check the source, complete workspace and observed output if a local alternative exists. |
+| C12, C14 | Two valid NLL cases must stay clean and run. |
+| C14b, C15, C16, C18, C34, C35, C38, C39 | Verify the actual diagnostic and specific guidance where no supported local rewrite is expected. If a new proposal appears, add an independent contract and promote the case to the executable group. |
+| C47, C48b, C50, C54, C55 | Check target selection, generated Rust, advisory audit scope, syntax-error status and diagnostic positions in a large source file. |
+| links | Keep unrelated linked paths and package-manager caches out of compiler trials. Native filesystem tests also cover platform-specific paths. |
+
+An edit can compile and still print a different label, call a helper in the wrong order or release a lock too soon. The first run deliberately omits `--verify-tests` so the ranking has to stand on its own. C17 and C51 then reset the inputs, request test verification and require the failing candidate to lose its number. C52 checks CRLF and non-ASCII text. [controls.py](controls.py) contains the environment and refusal scenarios.
+
+These tests assess the named behavior in each fixture. They cannot establish semantic equivalence, the user’s preferred trade-off or coverage on unseen projects. The [real-source panel](../real/README.md) and [moderated study](../../docs/Field-study.md) answer different questions.
