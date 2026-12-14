@@ -15,8 +15,9 @@ def example(alias, family, source, cost, rust):
                 test='#[test]\nfn contract() {\n' + test.strip() + '\n}\n')
 
 
-def changes():
-    data = (HERE / 'changes.rs').read_text(encoding='utf-8')
+def changes(replication=False):
+    name = 'replication.rs' if replication else 'changes.rs'
+    data = (HERE / name).read_text(encoding='utf-8')
     for record in data.split('// change ')[1:]:
         meta, rust = record.split('\n', 1)
         alias, family, cost, revision = meta.split()

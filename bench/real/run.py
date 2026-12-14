@@ -114,7 +114,7 @@ def evaluate(binary, root, record, source, authored):
     return row
 
 
-def inputs(checkout, changes):
+def inputs(checkout, changes, replication=False):
     if checkout:
         index = json.loads((HERE / 'upstream.json').read_bytes())
         require(index['rust_revision'] == upstream.REV, 'Wrong upstream index')
@@ -126,7 +126,7 @@ def inputs(checkout, changes):
             yield record, raw
     else:
         import reductions
-        for record in (reductions.changes() if changes else reductions.cases()):
+        for record in (reductions.changes(replication) if changes or replication else reductions.cases()):
             yield record, record['before'].encode()
 
 
@@ -149,6 +149,7 @@ def main():
     parser.add_argument('--binary', type=Path, default=HERE.parents[1] / 'cli/target/release/cargo-borrowmap')
     choose = parser.add_mutually_exclusive_group()
     choose.add_argument('--changes', action='store_true', help='Run the separate upstream change analogues')
+    choose.add_argument('--replication', action='store_true', help='Run the separate post-freeze analogues')
     choose.add_argument('--rust-repo', type=Path, help='Run unmodified upstream cases (metadata only)')
     parser.add_argument('--verify-only', action='store_true', help='Validate inputs without BorrowMap')
     parser.add_argument('--output', type=Path, required=True)
@@ -157,13 +158,22 @@ def main():
         os.environ.pop(key, None)
     binary = None if opt.verify_only else opt.binary.resolve()
     authored = not opt.rust_repo
-    cases = list(inputs(opt.rust_repo, opt.changes))
+    cases = list(inputs(opt.rust_repo, opt.changes, opt.replication))
     require(len({record['path'] for record, _ in cases}) == len(cases), 'Duplicate case')
-    if opt.changes:
-        require(len(cases) == 10, 'Incomplete practice panel')
+    if opt.changes or opt.replication:
+        require(len(cases) == 10, 'Incomplete change panel')
+        import reductions
+        all_changes = [*reductions.changes(), *reductions.changes(True)]
+        require(len({c['source'] for c in all_changes}) == 20, 'Repeated change source')
+        combined = Counter(c['family'] for c in all_changes)
+        require([combined[k] for k in ('E0502','E0499','E0382')] == [6,4,4] and
+                combined['E0597'] + combined['E0515'] + combined['E0521'] == 3 and
+                combined['E0373'] + combined['Send'] == 3, 'Unbalanced change panel')
     else:
         require(Counter(record['family'] for record, _ in cases) == upstream.COUNTS, 'Wrong distribution')
     panel = 'changes' if opt.changes else ('reductions' if authored else 'upstream')
+    if opt.replication:
+        panel = 'replication'
     result = dict(panel=panel, rubric=cost.RUBRIC,
                   rustc=sp.check_output(['rustc', '-V'], text=True).strip(),
                   corpus=upstream.digest(json.dumps([r for r, _ in cases], sort_keys=True).encode()),

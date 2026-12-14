@@ -185,10 +185,11 @@ def evidence(out, protected, archived=False):
             "behavior or workspace regression")
     panel = contracts(out / "real.json", "reductions", 40, digest, rustc)
     changes = contracts(out / "changes.json", "changes", 10, digest, rustc)
+    repeat_panel = contracts(out / "replication.json", "replication", 10, digest, rustc)
     result = {
         "binary": digest, "rubric": RUBRIC, "rustc": rustc,
         "safety_passed": len(oracle["passed"]), "behavioral_contracts": panel["counts"],
-        "change_analogues": changes["counts"],
+        "change_analogues": changes["counts"], "replication": repeat_panel["counts"],
         "scale": {k: v["medians"] for k, v in paired["samples"].items()},
         "latency": {k: v["latency"] for k, v in paired["samples"].items()},
         "extra_warm_disk_run": {k: paired["samples"][k]["extra_warm_disk_run"] for k in ("W4", "W5")},
@@ -198,6 +199,7 @@ def evidence(out, protected, archived=False):
     # clear this gate, and passing it does not constitute a release trial.
     result["technical_targets"]["contract_coverage"] = panel["counts"]["behavior_passed"] >= 24
     result["technical_targets"]["changes_coverage"] = changes["counts"]["behavior_passed"] >= 5
+    result["technical_targets"]["replication_coverage"] = repeat_panel["counts"]["behavior_passed"] >= 5
     if protected:
         total = load(out / "hard-all.json")
         require(total["binary"] == digest and total["rubric"] == RUBRIC and total["rustc"] == rustc,
@@ -226,6 +228,7 @@ def live(protected):
     run(runner, "bench/safety/run.py", RELEASE, "--output", out / "safety.json")
     run(runner, "bench/real/run.py", "--binary", RELEASE, "--output", out / "real.json")
     run(runner, "bench/real/run.py", "--binary", RELEASE, "--changes", "--output", out / "changes.json")
+    run(runner, "bench/real/run.py", "--binary", RELEASE, "--replication", "--output", out / "replication.json")
     run(runner, "bench/scale/run.py", RELEASE, "--repeats", "20", "--output", out / "scale.json")
     if protected:
         run(runner, "bench/hard/run.py", "--split", "all", "--output", out / "hard-all.json")
