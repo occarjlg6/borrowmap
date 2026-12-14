@@ -186,11 +186,16 @@ pub(super) fn run(
         }
         let args = test_args(&ctx.opt.flags, package);
         let now = Instant::now();
-        let out = crate::cargo(ctx.cwd)
+        let mut command = crate::cargo(ctx.cwd);
+        command
             .args(&args)
-            .env("CARGO_TARGET_DIR", ctx.scratch.join("target"))
-            .output()
-            .map_err(|e| format!("Cannot run cargo test ({e})"))?;
+            .env("CARGO_TARGET_DIR", ctx.scratch.join("target"));
+        let out = crate::terminal::run_command(
+            &mut command,
+            &format!("Run tests in {package}"),
+            ctx.opt.json || ctx.opt.short,
+        )
+        .map_err(|e| format!("Cannot run cargo test ({e})"))?;
         let ok = out.status.success();
         ctx.trace.push(json!({"command":format!("cargo {}",args.join(" ")),
             "purpose":candidate.map_or("Tests before edits".to_owned(),|c|format!("Test {}",c.title)),

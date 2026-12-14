@@ -641,6 +641,64 @@ pub fn summary(root: &Path, report: &Value, short: bool, html: Option<&Path>) {
     }
 }
 
+/// Keep non-interactive/JSON streams quiet. Delay the first status until
+/// the user has spent 400 ms waiting, even across many short Cargo calls.
+pub fn run_command(
+    cmd: &mut std::process::Command,
+    purpose: &str,
+    quiet: bool,
+) -> io::Result<std::process::Output> {
+    use std::sync::{mpsc, OnceLock};
+    use std::time::{Duration, Instant};
+    static START: OnceLock<Instant> = OnceLock::new();
+    if quiet || !io::stderr().is_terminal() || env::var("TERM").as_deref() == Ok("dumb") {
+        return cmd.output();
+    }
+    let delay =
+        Duration::from_millis(400).saturating_sub(START.get_or_init(Instant::now).elapsed());
+    std::thread::scope(|scope| {
+        let (done, wait) = mpsc::channel::<()>();
+        scope.spawn(move || {
+            if matches!(
+                wait.recv_timeout(delay),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ) {
+                let label = clean(purpose).chars().take(62).collect::<String>();
+                eprint!("\r[borrowmap] {label}…");
+                let _ = wait.recv();
+                eprint!("\r\x1b[2K");
+            }
+        });
+        let result = cmd.output();
+        drop(done);
+        result
+    })
+}
+
+pub fn relation(case: &Value, short: bool) {
+    if short {
+        return;
+    }
+    if case["lens"].is_object() {
+        let lens = &case["lens"];
+        emit(&format!(
+            "  = {} ties its result to `{}` · {}\n",
+            text(&lens["callee"]),
+            text(&lens["argument"]),
+            text(&lens["basis"])
+        ));
+    }
+    for p in list(&case["pins"])
+        .iter()
+        .filter(|p| p["role"] == "signature" || p["callee"] == true)
+    {
+        emit(&format!("  = {} · {}\n", location(p), text(&p["label"])));
+        if !text(&p["text"]).is_empty() {
+            emit(&format!("    {}\n", text(&p["text"]).trim()));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -317,7 +317,7 @@ fn check_probes(ctx: &mut Lab<'_>, edits: Vec<Edit>) -> Result<()> {
         family: 0,
         title: String::new(),
     };
-    let run = ctx.trial(&c, vec![], "Identify callee and result lifetime")?;
+    let run = ctx.probe(&c, "Identify callee and result lifetime")?;
     let errors = run.diagnostics().collect::<Vec<_>>();
     for e in &c.edits {
         let mut evidence = Evidence {
@@ -541,13 +541,15 @@ fn reorder(file: &str, src: &Source, call: &Call<'_>, conflict: &Value) -> Optio
     {
         return None;
     }
-    let end = next.end;
-    let code = format!("{}{gap}{}", &src[next], &src[local.clone()]);
-    Some(Candidate::one(
+    // Each of these statements already has a compiler span. Keep the edits
+    // separate so activity can be checked independently and preserve the gap.
+    let mut c = Candidate::one(
         Kind::EffectOrder,
         "Move the operation first",
-        edit(file, src, local.start..end, &code)?,
-    ))
+        edit(file, src, local.clone(), &src[next.clone()])?,
+    );
+    c.edits.push(edit(file, src, next, &src[local])?);
+    Some(c)
 }
 
 fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candidate>) -> Result<()> {
@@ -863,7 +865,7 @@ pub(super) fn inspect(
                 options.push(c.family(2));
             }
             if let Some(pins) = case["pins"].as_array_mut() {
-                pins.push(excerpt(
+                let mut pin = excerpt(
                     &path,
                     &def_src,
                     "context",
@@ -875,7 +877,9 @@ pub(super) fn inspect(
                     line,
                     col,
                     col + sig.ident.to_string().chars().count(),
-                ));
+                );
+                pin["callee"] = json!(true);
+                pins.push(pin);
             }
         }
     }

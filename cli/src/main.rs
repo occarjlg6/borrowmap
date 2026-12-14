@@ -1,5 +1,6 @@
-//! Run the developer's compiler on a private copy. Only 'apply' edits the checkout.
+//! Check with the developer's compiler. All trial edits stay in a private copy.
 mod args;
+mod cache;
 mod lab;
 use args::{parse, Options};
 mod terminal;
@@ -46,6 +47,14 @@ fn open(path: &Path) -> Result<()> {
         .spawn()
         .map_err(|e| format!("Couldn't open {} ({e})", path.display()))?;
     Ok(())
+}
+
+fn first_cause(root: &Path, opt: &Options, report: &Value) {
+    if !opt.json && !opt.audit && !opt.short {
+        if let Some(case) = list(&report["cases"]).first() {
+            terminal::cause(root, case, false);
+        }
+    }
 }
 
 fn run() -> Result<i32> {
@@ -95,6 +104,7 @@ fn run() -> Result<i32> {
         }
         return Ok(0);
     }
+    let started = SystemTime::now();
     let original = metadata(&start)?;
     let root = Path::new(
         original["workspace_root"]
@@ -105,16 +115,76 @@ fn run() -> Result<i32> {
     if let Err(e) = apply::invalidate(root) {
         eprintln!("Cannot invalidate apply receipt: {e}")
     }
-    let (scratch, inputs) = workspace::sync_project(root, &original)?;
     let dir = root.join("target/borrowmap");
     let relative = start
         .strip_prefix(root)
         .map_err(|_| "Start cargo borrowmap in the workspace or use --manifest-path")?;
-    let inside = scratch.join(relative);
-    let info = metadata(&inside)?;
-    if Path::new(info["workspace_root"].as_str().unwrap_or_default()) != scratch {
-        return Err("The scratch workspace resolved outside its directory".into());
+    let locked = root
+        .join("Cargo.lock")
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file());
+    // Workspace build scripts and proc macros may write files next to
+    // their manifest. Keep those, and unlocked builds, in the private copy.
+    let warm = if locked
+        && !list(&original["packages"])
+            .iter()
+            .flat_map(|p| list(&p["targets"]))
+            .any(|t| {
+                list(&t["kind"])
+                    .iter()
+                    .any(|k| k == "custom-build" || k == "proc-macro")
+            }) {
+        lab::Lab::new(root, root, &start, &original, &opt)
+            .warm_baseline()
+            .ok()
+    } else {
+        None
+    };
+    if let Some((report, _, _)) = &warm {
+        first_cause(root, &opt, report);
     }
+    let needs_scratch = opt.audit
+        || opt.tests
+        || warm
+            .as_ref()
+            .is_none_or(|(report, _, _)| !list(&report["cases"]).is_empty());
+    let (scratch, inputs, info, seeded) = if needs_scratch {
+        let (scratch, inputs) = workspace::sync_project(root, &original)?;
+        if warm.is_some() {
+            // A second editor may save between the real check and the mirror.
+            // Do not generate patches against offsets from that older input.
+            for path in inputs.keys() {
+                if root
+                    .join(path)
+                    .symlink_metadata()
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|mtime| mtime > started && mtime <= SystemTime::now())
+                {
+                    return Err(format!("Workspace input changed during cargo check ({path}). Run cargo borrowmap again."));
+                }
+            }
+        }
+        let info = metadata(&scratch.join(relative))?;
+        if Path::new(info["workspace_root"].as_str().unwrap_or_default()) != scratch {
+            return Err("The scratch workspace resolved outside its directory".into());
+        }
+        let seeds = if let (Some((_, out, _)), Some(target)) =
+            (&warm, original["target_directory"].as_str())
+        {
+            cache::Seeds::seed(&out.stdout, Path::new(target), &scratch)
+        } else {
+            cache::Seeds::default()
+        };
+        (scratch, inputs, info, seeds)
+    } else {
+        (
+            root.to_owned(),
+            workspace::Inputs::new(),
+            original.clone(),
+            cache::Seeds::default(),
+        )
+    };
+    let inside = scratch.join(relative);
     let v = checked(
         Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
             .arg("--version")
@@ -126,7 +196,20 @@ fn run() -> Result<i32> {
         .unwrap_or("unknown")
         .to_string();
     let mut ctx = lab::Lab::new(root, &scratch, &inside, &info, &opt);
-    let mut report = ctx.analyze()?;
+    let mut report = match warm {
+        Some((mut baseline, _, trace)) => {
+            baseline["baseline"] = json!("workspace-locked");
+            ctx.inherit(trace);
+            baseline
+        }
+        None => {
+            let mut r = ctx.analyze()?;
+            r["baseline"] = json!("scratch");
+            first_cause(root, &opt, &r);
+            r
+        }
+    };
+    report["seeded_units"] = json!(seeded.len());
     report["by"] = json!({"judge":"rustc","version":version,"command":args::display_command(),"check":ctx.baseline_command()});
     report["invocation"] = json!({"cwd":relative,"flags":opt.flags,"tests":opt.tests});
     report["report_id"] = json!(
@@ -150,6 +233,10 @@ fn run() -> Result<i32> {
         .map(|p| &p["name"])
         .collect::<Vec<_>>());
     ctx.investigate(&mut report)?;
+    drop(seeded);
+    if let Some(checked) = report["trace"][0]["command"].as_str() {
+        report["by"]["check"] = json!(checked);
+    }
     let found = !opt.audit && !list(&report["cases"]).is_empty();
     report["inputs"] = json!(inputs);
     let page = dir.join("index.html");

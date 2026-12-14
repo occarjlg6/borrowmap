@@ -265,7 +265,7 @@ impl Candidate {
     }
 }
 
-// Cargo writes only in the mirror. A failed trial must return to the same
+// Trial edits live only in the mirror. A failed trial must return to the same
 // source before the following check, even when a command failed to spawn.
 pub(crate) struct Lab<'a> {
     root: &'a Path,
@@ -414,13 +414,31 @@ impl<'a> Lab<'a> {
     }
     fn invoke(&mut self, args: &[String], purpose: &str) -> Result<Execution> {
         let now = Instant::now();
-        let out = crate::cargo(self.cwd)
-            .args(args)
-            .env("CARGO_TARGET_DIR", self.scratch.join("target"))
-            .output()
+        let mut command = crate::cargo(self.cwd);
+        command.args(args);
+        if self.root != self.scratch {
+            command.env("CARGO_TARGET_DIR", self.scratch.join("target"));
+        }
+        let out = terminal::run_command(&mut command, purpose, self.opt.json || self.opt.short)
             .map_err(|e| format!("Cannot run cargo check: {e}"))?;
         self.trace.push(json!({"command":format!("cargo {}",args.join(" ")),"purpose":purpose,"ms":now.elapsed().as_millis(),"ok":out.status.success()}));
         Ok(Execution { out })
+    }
+    pub fn warm_baseline(&mut self) -> Result<(Value, Output, Vec<Value>)> {
+        // Never allow Cargo to create or alter the real lockfile.
+        if !self
+            .flags
+            .iter()
+            .any(|a| matches!(a.as_str(), "--locked" | "--frozen"))
+        {
+            self.flags.push("--locked".into());
+        }
+        let exec = self.check(vec![], "Check workspace")?;
+        let report = collect(&exec.out, self.meta, self.scratch)?;
+        Ok((report, exec.out, std::mem::take(&mut self.trace)))
+    }
+    pub fn inherit(&mut self, trace: Vec<Value>) {
+        self.trace = trace;
     }
     pub fn analyze(&mut self) -> Result<Value> {
         let exec = self.check(vec![], "Baseline")?;
@@ -454,7 +472,9 @@ impl<'a> Lab<'a> {
         }
         result
     }
-    fn trial(&mut self, c: &Candidate, pkgs: Vec<&str>, purpose: &str) -> Result<Execution> {
+    fn probe(&mut self, c: &Candidate, purpose: &str) -> Result<Execution> {
+        let scope = self.scope(c);
+        let pkgs = scope.selected.iter().map(String::as_str).collect();
         self.with_edits(c, |ctx| ctx.check(pkgs, purpose))
     }
     fn supports(&self, file: &str, minor: u32) -> bool {
@@ -622,7 +642,7 @@ impl Lab<'_> {
                 }
             }
             if idx == 0 && !self.opt.json && !self.opt.audit {
-                terminal::cause(self.root, case, self.opt.short);
+                terminal::relation(case, self.opt.short);
             }
             let mut seen = BTreeSet::new();
             for mut c in options {
@@ -671,19 +691,7 @@ impl Lab<'_> {
         };
         let scope = self.scope(&c);
         let all = scope.all();
-        let checked = self.with_edits(&c, |ctx| {
-            let exec = ctx.check(
-                scope.selected.iter().map(String::as_str).collect(),
-                &purpose,
-            )?;
-            let after = collect(&exec.out, ctx.meta, ctx.scratch)?;
-            let extra = if scope.expand {
-                Some(ctx.consumers(&scope))
-            } else {
-                None
-            };
-            Ok((after, extra))
-        });
+        let checked = self.experiment(&c, &scope, &purpose);
         let mut verdicts = vec![];
         if let Ok((after, extra)) = &checked {
             for &id in ids {

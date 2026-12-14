@@ -2,9 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "BorrowMap local report v4",
   "type": "object",
-  "required": ["schema", "version", "by", "ok", "timestamp", "workspace", "packages", "cases", "other", "failed_packages", "trace", "report_id", "inputs", "invocation", "compiled_packages"],
+  "required": ["schema", "version", "by", "ok", "timestamp", "workspace", "packages", "cases", "other", "failed_packages", "trace", "report_id", "inputs", "invocation", "compiled_packages", "baseline", "seeded_units"],
   "properties": {
     "schema": {"const": 4},
+    "baseline": {"enum": ["workspace-locked", "scratch"]},
+    "seeded_units": {"$ref": "#/$defs/count"},
     "version": {"const": 4},
     "timestamp": {"$ref": "#/$defs/count"},
     "ok": {"type": "boolean"},

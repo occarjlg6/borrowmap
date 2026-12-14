@@ -109,7 +109,7 @@ pub(super) fn live(
                 title: String::new(),
                 origin: String::new(),
             };
-            let run = ctx.trial(&c, vec![], "Check that edited sites are active")?;
+            let run = ctx.probe(&c, "Check that edited sites are active")?;
             for m in run.diagnostics() {
                 let msg = name(&m["message"]);
                 for ((file, offset), e) in chunk {

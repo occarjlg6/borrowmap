@@ -445,3 +445,55 @@ fn generated_rust_errors_have_read_only_paths_without_scratch_locations() {
     assert!(case["fixes"].as_array().unwrap().is_empty());
     assert!(case["guidance"].as_str().unwrap().contains("build.rs"));
 }
+
+#[test]
+fn locked_clean_check_avoids_mirror_and_stale_lock_falls_back_without_mutation() {
+    let tmp = Temp::new();
+    let dir = &tmp.0;
+    workspace(dir);
+    assert!(Command::new("cargo")
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success());
+    let lock = fs::read(dir.join("Cargo.lock")).unwrap();
+    let clean = run(dir, &["--offline", "--json"]);
+    assert_eq!(clean["baseline"], "workspace-locked");
+    assert_eq!(clean["ok"], true);
+    assert!(!dir.join("target/borrowmap/scratch").exists());
+
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname='changed'\nversion='0.2.0'\nedition='2021'\n",
+    )
+    .unwrap();
+    let changed = run(dir, &["--offline", "--json"]);
+    assert_eq!(changed["baseline"], "scratch");
+    assert_eq!(changed["ok"], true);
+    assert_eq!(lock, fs::read(dir.join("Cargo.lock")).unwrap());
+    assert_eq!(cli(dir, &["--offline", "--locked"]).status.code(), Some(2));
+    assert_eq!(lock, fs::read(dir.join("Cargo.lock")).unwrap());
+}
+
+#[test]
+fn even_locked_workspace_build_scripts_only_run_in_scratch() {
+    let tmp = Temp::new();
+    let dir = &tmp.0;
+    workspace(dir);
+    fs::write(
+        dir.join("build.rs"),
+        r#"fn main(){std::fs::write("marker","built").unwrap();}"#,
+    )
+    .unwrap();
+    assert!(Command::new("cargo")
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success());
+    let r = run(dir, &["--offline", "--json"]);
+    assert_eq!(r["baseline"], "scratch");
+    assert!(!dir.join("marker").exists());
+    assert!(dir.join("target/borrowmap/scratch/marker").is_file());
+}

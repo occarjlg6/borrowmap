@@ -437,6 +437,18 @@ pub fn sync_project(root: &Path, meta: &Value) -> Result<(PathBuf, Inputs)> {
     Ok((scratch, mirror.inputs))
 }
 
+/// Independent Cargo tree for small, path-only reverse-consumer checks.
+/// The ordinary mirror remains the fallback if this is too large.
+pub fn consumer_copy(scratch: &Path, meta: &Value) -> Result<PathBuf> {
+    let dir = scratch.join("target/workspace-trials");
+    private_dir(&dir)?;
+    private_dir(&dir.join("target"))?;
+    let mut mirror = Mirror::new(scratch, meta);
+    mirror.remaining = 8 * 1024 * 1024;
+    mirror.mirror(scratch, scratch, &dir)?;
+    Ok(dir)
+}
+
 /// Revalidate the exact source and resolution inputs copied into the trial.
 /// Check ancestors without following a new directory alias. A previously
 /// absent lockfile/config appearing after the check is also a change.

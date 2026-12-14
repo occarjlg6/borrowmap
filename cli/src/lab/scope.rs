@@ -190,6 +190,53 @@ impl Lab<'_> {
             expand,
         }
     }
+    pub(super) fn experiment(
+        &mut self,
+        candidate: &Candidate,
+        scope: &Scope,
+        purpose: &str,
+    ) -> Result<(Value, Option<Result<Value>>)> {
+        let run = |lab: &mut Lab<'_>| {
+            lab.with_edits(candidate, |ctx| {
+                let exec =
+                    ctx.check(scope.selected.iter().map(String::as_str).collect(), purpose)?;
+                let after = collect(&exec.out, ctx.meta, ctx.scratch)?;
+                let extra = scope.expand.then(|| ctx.consumers(scope));
+                Ok((after, extra))
+            })
+        };
+        // An upstream experiment followed by a restore invalidates the
+        // original library twice. Isolate small, self-contained workspaces
+        // rather than manipulating source mtimes or trusting stale artifacts.
+        let local = self.narrow
+            && scope.affected.len() > 1
+            && !self.scratch.join(".cargo").exists()
+            && self.members().iter().all(|p| {
+                list(&p["dependencies"]).iter().all(|d| {
+                    d["path"]
+                        .as_str()
+                        .is_some_and(|path| Path::new(path).starts_with(self.scratch))
+                }) && list(&p["targets"]).iter().all(|t| {
+                    !list(&t["kind"])
+                        .iter()
+                        .any(|k| k == "custom-build" || k == "proc-macro")
+                })
+            });
+        if local {
+            if let Ok(path) = workspace::consumer_copy(self.scratch, self.meta) {
+                let info = crate::metadata(&path)?;
+                if Path::new(name(&info["workspace_root"])) != path {
+                    return Err("Workspace check resolved outside the trial directory".into());
+                }
+                let mut trial = Lab::new(self.root, &path, &path, &info, self.opt);
+                let result = run(&mut trial);
+                self.trace.append(&mut trial.trace);
+                return result;
+            }
+        }
+        run(self)
+    }
+
     /// Preserve the user's exact target/feature check first. Check the
     /// consumers as a second selection (never run their tests implicitly).
     pub(super) fn consumers(&mut self, scope: &Scope) -> Result<Value> {
