@@ -89,7 +89,7 @@ fn observable_output() {
     return path, source
 
 
-def test(binary, case, base):
+def test(binary, case, base, on_report=None):
     root = base / 'project'
     if case == 'C53':
         root = root / 'two words/a/b/c/d/e'
@@ -103,7 +103,10 @@ def test(binary, case, base):
         return proc.stdout
 
     def inspect(*args):
-        return json.loads(invoke(binary, '--offline', '--json', *args, expected=1))
+        report = json.loads(invoke(binary, '--offline', '--json', *args, expected=1))
+        if on_report:
+            on_report(case, root, report)
+        return report
 
     def apply(report, *numbers):
         token = ['--report', report['report_id']] if report.get('report_id') else []

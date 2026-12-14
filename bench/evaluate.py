@@ -23,6 +23,7 @@ RELEASE = ROOT / "cli/target/release/cargo-borrowmap"
 sys.path.insert(0, str(BENCH))
 from cost import RUBRIC
 from safety.run import ALL_CASES
+from real import overlap
 ARCHIVE = BENCH / "results/v4"
 
 
@@ -137,7 +138,7 @@ def scale_targets(rows):
     }
 
 
-def contracts(path, name, size, digest, rustc):
+def contracts(path, name, size, digest, rustc, *, prior=False):
     panel = load(path)
     require(panel["panel"] == name and panel["binary"] == digest and panel["rubric"] == RUBRIC
             and panel["rustc"] == rustc, f"{name} build, compiler or rubric")
@@ -149,8 +150,9 @@ def contracts(path, name, size, digest, rustc):
     require(counts["offered"] == sum(row["offered"] for row in rows), f"{name} offers")
     if name != "upstream":
         passed = sum(row["behavior"] == "passed" and row["compiles"] for row in rows)
-        require(passed == counts["behavior_passed"] == counts["offered"] and not counts["regressions"],
-                f"{name} behavioral regression")
+        require(passed == counts["behavior_passed"] and counts["regressions"] == counts["offered"] - passed,
+                f"{name} behavioral counts")
+        require(prior or not counts["regressions"], f"{name} behavioral regression")
         require(counts["novel_within_cost_and_tested"] == sum(row["qualified"] for row in rows),
                 f"{name} qualified count")
     return panel
@@ -175,12 +177,37 @@ def quickfix_comparison(panel, analyzer):
     return {"analyzer": analyzer["version"], **counts}
 
 
+def previous_run(out, current, rustc):
+    """Keep earlier failures visible, without ever exempting the candidate."""
+    earlier = {}
+    digest = load(out / "original-reductions.json")["binary"]
+    for panel in current:
+        require(digest != panel["binary"], "duplicate before and after build")
+        name = panel["panel"]
+        old = contracts(out / f"original-{name}.json", name, len(panel["rows"]), digest, rustc, prior=True)
+        require(old["corpus"] == panel["corpus"] and
+                {r["id"] for r in panel["rows"]} == {r["id"] for r in old["rows"]},
+                f"{name} changed between runs")
+        earlier[name] = old["counts"]
+    return {"binary": digest, **earlier}
+
+
+def review_overlap(panel, digest, version):
+    """Do not silently count missing, duplicate or unmeasurable quick fixes."""
+    require(panel["binary"] == digest and panel["version"] == version, "review comparison build")
+    rows = panel["rows"]
+    require(sorted(r["id"] for r in rows) == overlap.ELIGIBLE, "review comparison case IDs")
+    counts = overlap.summarize(rows)
+    require(counts == panel["counts"], "review comparison counts")
+    return {"analyzer": version, **counts}
+
+
 def evidence(out, protected, archived=False):
     paired = load(out / "scale.json")
     digest = paired["binary"]
     rustc = paired["rustc"]
     oracle = load(out / "safety.json")
-    require(oracle["binary"] == digest and set(oracle["passed"]) == set(ALL_CASES)
+    require(oracle["binary"] == digest and sorted(oracle["passed"]) == sorted(ALL_CASES)
             and not oracle["failed"],
             "behavior or workspace regression")
     panel = contracts(out / "real.json", "reductions", 40, digest, rustc)
@@ -214,7 +241,10 @@ def evidence(out, protected, archived=False):
     if archived:
         result["upstream_compile_only"] = contracts(out / "upstream.json", "upstream", 40,
                                                     digest, rustc)["counts"]
-        result["quickfix_comparison"] = quickfix_comparison(panel, load(out / "analyzer.json"))
+        analyzer = load(out / "analyzer.json")
+        result["quickfix_comparison"] = quickfix_comparison(panel, analyzer)
+        result["review_overlap"] = review_overlap(load(out / "review-actions.json"), digest, analyzer["version"])
+        result["previous_build"] = previous_run(out, [panel, changes, repeat_panel], rustc)
     return result
 
 

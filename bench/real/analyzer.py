@@ -18,21 +18,22 @@ import upstream
 
 
 def bytes_after(source, edits):
-    # The current ASCII-only corpus has identical UTF-8/16 offset arithmetic.
-    # Refuse to silently compare a Unicode corpus with the wrong offsets.
-    if not source.isascii():
-        raise ValueError('LSP position conversion required for this source')
-    lines = source.splitlines(keepends=True)
+    # LSP defaults to UTF-16 code units while rustc reports UTF-8 bytes.
+    # Work in string indices until the final digest. Keep original CRLF.
+    lines = source.split('\n')
     offsets = [0]
-    for line in lines:
-        offsets.append(offsets[-1] + len(line))
+    for line in lines[:-1]:
+        offsets.append(offsets[-1] + len(line) + 1)
 
     def offset(pos):
         line, col = pos['line'], pos['character']
-        size = len(lines[line].rstrip('\r\n')) if line < len(lines) else 0
-        if not 0 <= col <= size:
+        if not (0 <= line < len(lines) and 0 <= col):
+            raise ValueError('Invalid LSP position')
+        units = lines[line].removesuffix('\r').encode('utf-16-le')
+        if col * 2 > len(units):
             raise ValueError('Invalid LSP character position')
-        return offsets[line] + col
+        prefix = units[:col * 2].decode('utf-16-le')
+        return offsets[line] + len(prefix)
 
     parts = [(offset(e['range']['start']), offset(e['range']['end']), e['newText']) for e in edits]
     limit = len(source)
@@ -73,7 +74,7 @@ def messages(pipe, received):
 
 
 class Session:
-    def __init__(self, base, process):
+    def __init__(self, base, process, features):
         self.pipe = process.stdin
         self.inbox = queue.Queue()
         self.pending = {}
@@ -85,6 +86,8 @@ class Session:
             'procMacro': {'enable': False}, 'checkOnSave': True,
             'check': {'allTargets': False, 'command': 'check', 'extraArgs': ['--offline']},
         }
+        if features:
+            self.options['cargo']['features'] = list(features)
         threading.Thread(target=messages, args=(process.stdout, self.inbox), daemon=True).start()
         capabilities = {
             'workspace': {'configuration': True, 'workspaceFolders': True},
@@ -159,18 +162,27 @@ class Session:
         return sorted(comparable), unsupported
 
 
-def measure(base, proc, sources):
-    server = Session(base, proc)
+def measure(base, proc, sources, *, features=(), timeout=120):
+    server = Session(base, proc, features)
     for uri, row in sources.items():
         server.send(method='textDocument/didOpen', params={'textDocument': {
             'uri': uri, 'languageId': 'rust', 'version': 1, 'text': row['before']}})
 
     def diagnostics(uri, row):
-        return [v for v in server.diagnostics.get(uri, []) if v.get('source') == 'rustc' and
-                v.get('severity') == 1 and (v.get('code') == row['family'] or
-                (row['family'] == 'Send' and 'sent between threads safely' in v['message']))]
+        def matches(v):
+            if v.get('source') != 'rustc' or v.get('severity') != 1:
+                return False
+            if row.get('line') and v['range']['start']['line'] + 1 != row['line']:
+                return False
+            if row.get('title') and row['title'] not in v['message']:
+                return False
+            return (v.get('code') == row['family'] or
+                    (not row['family'] and bool(row.get('title'))) or
+                    (row['family'] == 'Send' and 'sent between threads safely' in v['message']))
 
-    deadline = time.monotonic() + 120
+        return [v for v in server.diagnostics.get(uri, []) if matches(v)]
+
+    deadline = time.monotonic() + timeout
     while not all(diagnostics(uri, row) for uri, row in sources.items()):
         try:
             server.pump(deadline)
@@ -200,6 +212,20 @@ def measure(base, proc, sources):
     return output
 
 
+def run_server(base, sources, **options):
+    env = dict(os.environ, CARGO_NET_OFFLINE='true', CARGO_BUILD_JOBS='1', RAYON_NUM_THREADS='2')
+    for key in ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR']:
+        env.pop(key, None)
+    with sp.Popen(['rust-analyzer'], cwd=base, env=env, stdin=sp.PIPE, stdout=sp.PIPE) as proc:
+        try:
+            rows = measure(base, proc, sources, **options)
+            proc.wait(timeout=10)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
@@ -218,16 +244,7 @@ def main():
             sources[source.as_uri()] = record
         manifest = json.dumps([r['path'] for r in sources.values()])
         (base / 'Cargo.toml').write_text('[workspace]\nresolver="2"\nmembers=' + manifest + '\n')
-        env = dict(os.environ, CARGO_NET_OFFLINE='true', CARGO_BUILD_JOBS='1', RAYON_NUM_THREADS='2')
-        for key in ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR']:
-            env.pop(key, None)
-        with sp.Popen(['rust-analyzer'], cwd=base, env=env, stdin=sp.PIPE, stdout=sp.PIPE) as proc:
-            try:
-                rows = measure(base, proc, sources)
-                proc.wait(timeout=10)
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
+        rows = run_server(base, sources)
     counts = dict(cases=len(rows), matched=sum(r['matched'] for r in rows),
                   with_edit=sum(bool(r['edits']) for r in rows),
                   unsupported=sum(r['unsupported'] for r in rows))

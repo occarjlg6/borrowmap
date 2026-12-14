@@ -54,6 +54,37 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evaluate.quickfix_comparison(panel, invalid)
 
+    def test_before_and_after_require_the_same_inputs_but_retain_old_failure(self):
+        row = dict(id="case", read=True, offered=True, compiles=True, behavior="test_failed", qualified=False)
+        old = dict(binary="old", panel="reductions", corpus="sample", rubric=evaluate.RUBRIC, rustc="compiler",
+                   rows=[row], counts=dict(errors=1, offered=1, read=1, behavior_passed=0,
+                                           regressions=1, novel_within_cost_and_tested=0))
+        candidate = dict(old, binary="current")
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            path = folder / "original-reductions.json"
+            path.write_text(json.dumps(old))
+            with self.assertRaises(ValueError):
+                evaluate.contracts(path, "reductions", 1, "old", "compiler")
+            baseline = evaluate.previous_run(folder, [candidate], "compiler")
+            self.assertEqual(baseline["reductions"]["regressions"], 1)
+            for changed in [old, dict(candidate, corpus="another"), dict(candidate, rows=[dict(row, id="B")])]:
+                with self.assertRaises(ValueError):
+                    evaluate.previous_run(folder, [changed], "compiler")
+
+    def test_review_quick_fixes_cannot_score_unsupported_edits_or_duplicate_cases(self):
+        ids = evaluate.overlap.ELIGIBLE
+        self.assertEqual(len(set(ids)), 55)
+        rows = [dict(id=key, matched=n != 1, unsupported=int(n == 2), offered=n != 4,
+                     after_sha256="hash", cross_document=n == 3, edits=["hash"]) for n, key in enumerate(ids)]
+        counts = dict(cases=55, matched=54, comparable=52, with_edit=52, offered=51, same_after=51)
+        panel = dict(rows=rows, counts=counts, binary="build", version="server")
+        self.assertEqual(evaluate.review_overlap(panel, "build", "server"), {"analyzer": "server", **counts})
+        for bad in [dict(panel, binary="different"), dict(panel, version="v0"),
+                    dict(panel, rows=rows[:-1] + [rows[0]]), dict(panel, counts=dict(counts, same_after=52))]:
+            with self.assertRaises(ValueError):
+                evaluate.review_overlap(bad, "build", "server")
+
     def test_p95_nearest_rank_separates_first_run(self):
         rows = [("first-broken", dict(time_s=2000))]
         for label in ["borrowmap", "check", "show"]:

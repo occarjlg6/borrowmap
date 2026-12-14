@@ -16,8 +16,7 @@ import prepare
 import score
 import verify
 
-HERE = Path(__file__).parent.resolve()
-RESULTS = HERE / "results"
+RESULTS = collect.CACHE / "results"
 
 
 def save(path, data):
@@ -138,13 +137,9 @@ def main():
         parser.error("Each target may be listed once")
     os.environ.setdefault("CARGO_BUILD_JOBS", "2")
     os.environ.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
-    experiment = (
-        set(args.only) != set(collect.TARGETS)
-        or args.limit is not None
-        or args.batch != 32
-        or args.through != 8
-    )
-    destination = collect.CACHE / "results" if experiment else RESULTS
+    # Pinned results are a historical record. Never replace them on an
+    # ordinary fresh run, even when the selection is a complete panel.
+    destination = RESULTS
     if args.collect:
         prepare.prepare(args.only)
         for name in args.only:

@@ -2,12 +2,14 @@
 
 Does the first compiler-checked repair cost more than a developer's reference repair? Does it still appear when unrelated crates fail at the same time?
 
+See [current results](../../docs/Results.md) for the private 0.3.0 build. The tables here preserve the earlier builds and their original scoring. Current replays use [changed tokens](../cost.py) to estimate the first numbered fix independently of the CLI. An unrecognized transformation receives no credit for cost or originality. This strict treatment includes statement swaps with the same token counts.
+
 ## Reproduce the compiler baseline
 
 From this directory, with Python 3.10+ and Rust 1.100.1, run
 
 ```sh
-python3 run.py --split all --verify-only --output verification.json
+python3 run.py --split all --verify-only --output last.json
 ```
 
 [Verification](verification.json) records the toolchain versions, corpus digest and counts. This command checks 30 failing libraries and 30 hand-written repairs, separately and as a workspace. The failing versions give 34 errors. The compiler prints 11 edits, of which 9 resolve their target without adding an error.
@@ -23,12 +25,16 @@ Run the development split while changing the tool. Only the independent evaluato
 ```sh
 cargo build --locked --release --manifest-path ../../cli/Cargo.toml
 python3 run.py --split dev --details
-python3 run.py --split dev --ladder --output ladder.json
+python3 run.py --split dev --ladder --output last.json
 ```
 
 The development run reads only `dev.json`. The two strata are the reconstructed seeds and the extra cases. Within each, the lowest third by SHA-256 of `borrowmap:hard:v1:` followed by the case ID belongs to the holdout. The runner checks membership and stores a hash of the selected rows. The separation is procedural, since the repository includes the fixtures. Use fresh private cases for future blind evaluations after inspecting this set.
 
 The [development ladder](ladder.json) starts with compiler edits alone and adds the eight candidate families cumulatively in §4 order. The first ladder was measured before the release freeze on binary `d9e04865` and is a development record. The release scores below use the frozen build. Use `--max-family N` to isolate one level, or `--workspace-only` for a faster exploratory run. The latter cannot measure per-package latency or parity.
+
+## Historical commands and results
+
+Use a disposable checkout of [the original measurement revision](https://github.com/occarjlg6/borrowmap/tree/c2c4a157097d5ea85ee21ec32c0eecd5328294e7) for the following commands. Several name tracked output files explicitly. The current [evaluation driver](../evaluate.py) writes to ignored storage instead.
 
 ## Compare with the old laboratory
 
@@ -119,4 +125,4 @@ The denominator is individual compiler errors, including errors without an E-cod
 
 The runner copies the tested executable once and records its SHA-256. It applies the byte edits of every compiler hint and every accepted repair in a separate workspace, outside the timed interval. The target's multiplicity by code and message must fall, with no increase for any error in the same library. All libraries are independent. If replay contradicts a successful verdict, the run fails. `offered_mismatches` counts the symmetric difference in errors with offers, so equal counts cannot hide different misses.
 
-This comparison cannot prove behavioral equivalence, allocation cost or API compatibility. Cost uses the tool's declared class. The copy detector counts explicit calls and can miss indirect copies. Exact text comparisons can count formatting differences as novel. `matching_first` reports exact reference matches separately. Latency depends on host load, caches and the number of cases. Run the same command repeatedly for performance work.
+This comparison cannot prove behavioral equivalence, allocation cost or API compatibility. Historical cost used the tool’s declared class. Current scoring ignores it. The copy detector counts explicit calls and can miss indirect copies. Exact text comparisons can count formatting differences as novel. `matching_first` reports exact reference matches separately. Latency depends on host load, caches and the number of cases. Run the same command repeatedly for performance work.
