@@ -45,7 +45,7 @@ fn contains(node: &impl Spanned, point: Location) -> bool {
     (a.line, a.column + 1) <= point && point < (b.line, b.column + 1)
 }
 
-pub(super) fn generate(root: &Path, case: &Value, out: &mut Vec<Candidate>) {
+pub(super) fn generate(ctx: &mut Lab, case: &Value, out: &mut Vec<Candidate>) {
     let code = case["code"].as_str().unwrap_or_default();
     let is_send = case["kind"] == "send";
     if !(is_send
@@ -72,7 +72,7 @@ pub(super) fn generate(root: &Path, case: &Value, out: &mut Vec<Candidate>) {
     let (Some(file), Some(at)) = (pin["file"].as_str(), position(pin)) else {
         return;
     };
-    let Some(src) = source(root, file) else {
+    let Some(src) = ctx.original(file) else {
         return;
     };
     let Ok(ast) = syn::parse_file(&src) else {
@@ -90,7 +90,7 @@ pub(super) fn generate(root: &Path, case: &Value, out: &mut Vec<Candidate>) {
 }
 
 struct Plans<'a> {
-    src: &'a str,
+    src: &'a Source,
     file: &'a str,
     case: &'a Value,
     code: &'a str,
@@ -102,7 +102,7 @@ impl Plans<'_> {
     fn text(&self, node: &impl Spanned) -> &str {
         &self.src[node.span().byte_range()]
     }
-    fn propose(&mut self, n: u8, title: &str, changes: Vec<(Range<usize>, String)>) {
+    fn propose(&mut self, n: u8, kind: Kind, title: &str, changes: Vec<(Range<usize>, String)>) {
         let mut edits = vec![];
         for (range, replacement) in changes {
             let Some(e) = edit(self.file, self.src, range, &replacement) else {
@@ -110,8 +110,9 @@ impl Plans<'_> {
             };
             edits.push(e);
         }
-        let Some(last) = edits.pop() else { return };
-        let mut c = Candidate::one(title, last).family(n);
+        let mut edits = edits.into_iter();
+        let Some(first) = edits.next() else { return };
+        let mut c = Candidate::one(kind, title, first).family(n);
         c.edits.extend(edits);
         if c.changes().is_ok() {
             self.out.push(c);
@@ -131,7 +132,7 @@ impl Plans<'_> {
                 let mut rc = RcPaths::default();
                 rc.visit_signature(sig);
                 rc.visit_block(body);
-                self.propose(8, "Share across threads with Arc", rc.0);
+                self.propose(8, Kind::Arc, "Share across threads with Arc", rc.0);
             }
             return;
         }
@@ -193,6 +194,7 @@ impl Plans<'_> {
         };
         self.propose(
             7,
+            Kind::Owned,
             "Return an owned value",
             vec![
                 (reference.span().byte_range(), owned),
@@ -235,6 +237,7 @@ impl Plans<'_> {
             );
             self.propose(
                 7,
+                Kind::Owned,
                 "Capture owned data in the boxed closure",
                 vec![(c.span().byte_range(), replacement)],
             );
@@ -385,6 +388,7 @@ impl Plans<'_> {
         if !has_comments(&self.src[range.clone()]) {
             self.propose(
                 6,
+                Kind::Disjoint,
                 "Check both indices (panics on overlap or out of bounds)",
                 vec![(range, replacement)],
             );
@@ -565,6 +569,7 @@ impl Plans<'_> {
         };
         self.propose(
             6,
+            Kind::Entry,
             "Use one map entry for lookup and insertion",
             vec![(range, replacement)],
         );
@@ -593,6 +598,7 @@ impl Plans<'_> {
             let clone = format!("{{ let {variable} = {variable}.clone(); {text} }}");
             self.propose(
                 7,
+                Kind::Clone,
                 "Clone before transferring ownership to the closure",
                 vec![(e.span().byte_range(), clone)],
             );
@@ -606,6 +612,7 @@ impl Plans<'_> {
         {
             self.propose(
                 7,
+                Kind::Clone,
                 "Clone the moved value on each iteration",
                 vec![(e.span().byte_range(), format!("{text}.clone()"))],
             );
@@ -677,6 +684,7 @@ impl Plans<'_> {
             format!("::std::thread::scope(|__borrow_scope| {{\n{indent}{rest}\n{indent}}})");
         self.propose(
             8,
+            Kind::ThreadScope,
             "Join the threads within the borrow's scope",
             vec![(range, replacement)],
         );
@@ -694,7 +702,7 @@ mod tests {
         let case = json!({"kind":if detail.contains("Send") {"send"}else{""},"title":detail,"rendered":detail,"pins":[{"file":"unit.rs","primary":true,"label":detail,"line":1,"col":col}]});
         let mut out = vec![];
         Plans {
-            src,
+            src: &Source::from(src),
             file: "unit.rs",
             case: &case,
             code,

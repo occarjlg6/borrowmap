@@ -27,8 +27,14 @@ impl<'ast> Visit<'ast> for Opaque {
         self.0 = true;
     }
 }
-struct Functions(Vec<Function>);
+struct Functions(Vec<Function>, bool, bool);
 impl<'ast> Visit<'ast> for Functions {
+    fn visit_item_mod(&mut self, m: &'ast syn::ItemMod) {
+        let outer = self.1;
+        self.1 &= matches!(m.vis, syn::Visibility::Public(_));
+        syn::visit::visit_item_mod(self, m);
+        self.1 = outer;
+    }
     fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
         self.add(&f.sig, &f.vis, &f.block);
         syn::visit::visit_item_fn(self, f);
@@ -53,13 +59,17 @@ impl Functions {
             end: b.span().byte_range().end,
             body: b.span().byte_range().start,
             name: s.ident.to_string(),
-            public: matches!(vis, syn::Visibility::Public(_)),
+            public: (self.1 || self.2) && matches!(vis, syn::Visibility::Public(_)),
         });
     }
 }
 pub(super) fn functions(source: &str) -> Vec<Function> {
-    let mut f = Functions(vec![]);
+    let mut f = Functions(vec![], true, false);
     if let Ok(ast) = syn::parse_file(source) {
+        f.2 = ast
+            .items
+            .iter()
+            .any(|i| matches!(i,syn::Item::Use(u) if matches!(u.vis,syn::Visibility::Public(_))));
         f.visit_file(&ast)
     }
     f.0
@@ -69,180 +79,339 @@ pub(super) fn find(fs: &[Function], n: usize) -> Option<&Function> {
         .filter(|f| f.contains(n))
         .min_by_key(|f| f.end - f.start)
 }
-pub(super) fn signature(e: &Value) -> Option<bool> {
-    e["signature"].as_bool()
+
+/// Generator intent, not a reconstruction from translated UI strings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CandidateKind {
+    Compiler,
+    Borrow,
+    Binding,
+    Signature,
+    Field,
+    Snapshot,
+    Clone,
+    Owned,
+    RemoveCopy,
+    Take,
+    Entry,
+    Disjoint,
+    Scope,
+    Drop,
+    Move,
+    Order,
+    EffectOrder,
+    Arc,
+    ThreadScope,
 }
-pub(super) fn classify(c: &Candidate) -> (u8, String, u8) {
-    let inserts = |s: &str| {
-        c.edits.iter().any(|e| {
-            name(&e["replacement"]).matches(s).count() > name(&e["before"]).matches(s).count()
-        })
-    };
-    let public = c.edits.iter().any(|e| signature(e) == Some(true));
-    let sig = c.edits.iter().any(|e| signature(e).is_some());
-    let copying = [
-        ".clone(",
-        "Clone::clone(",
-        ".to_owned(",
-        "ToOwned::to_owned",
-        ".to_vec(",
-        ".to_string(",
-        "String::from(",
-        ".cloned(",
-    ]
-    .iter()
-    .any(|s| inserts(s));
-    let mut cost;
-    let class;
-    let mut priority = 0;
-    if inserts("thread::scope") || inserts("Arc::") || inserts("sync::Arc") {
-        class = 5;
-        cost = if inserts("thread::scope") {
-            "scoped threads · waits at scope exit"
-        } else {
-            "shared ownership · atomic counts"
+impl CandidateKind {
+    /// rustc provides suggested byte replacements without an operation
+    /// discriminant. Recognize only exact known hints. Everything else is review.
+    pub fn compiler(edits: &[Edit]) -> Self {
+        let [e] = edits else { return Self::Compiler };
+        match (e.before().trim(), e.replacement.trim()) {
+            ("", ".clone()" | ".cloned()") => Self::Clone,
+            ("", ".to_owned()" | ".to_string()" | ".to_vec()") => Self::Owned,
+            ("", "mut") => Self::Binding,
+            ("", "move") => Self::Move,
+            (
+                "",
+                "&" | "&mut" | "&mut *" | "&*" | "ref" | "ref mut" | ".as_ref()" | ".as_mut()"
+                | ".iter()" | ".iter_mut()",
+            )
+            | ("into_iter", "iter" | "iter_mut") => Self::Borrow,
+            _ => Self::Compiler,
         }
-        .to_owned();
-    } else if copying {
-        class = 4;
-        cost = if inserts(".clone(") || inserts(".cloned(") {
-            "clone · may allocate"
-        } else {
-            "owned copy · may allocate"
+    }
+}
+
+/// A narrow allowlist. Even indexing and arithmetic may panic or invoke
+/// user-defined code. Closure bodies are deferred, move captures are not.
+pub(super) fn order(stmts: &[syn::Stmt]) -> Kind {
+    fn inert(expr: &syn::Expr) -> bool {
+        use syn::Expr::*;
+        match expr {
+            Lit(_) | Path(_) => true,
+            Closure(c) => c.capture.is_none(),
+            Paren(e) => inert(&e.expr),
+            Reference(r) => inert(&r.expr),
+            Field(e) => inert(&e.base),
+            Tuple(e) => e.elems.iter().all(inert),
+            _ => false,
         }
-        .to_owned();
-    } else if inserts("get_disjoint_mut(") || inserts("split_at_mut(") {
-        class = 3;
-        cost = "disjoint access · check bounds and overlap".into();
-    } else if inserts(".entry(") {
-        class = 3;
-        cost = "entry API · key moves".into();
-    } else if inserts("mem::take(") || inserts(".take(") {
-        class = 3;
-        cost = "take · leaves a default or None".into();
-    } else if sig {
-        class = 2;
-        cost = if public {
-            "public API change"
-        } else {
-            "signature change"
-        }
-        .to_owned();
-    } else if c.edits.iter().any(|e| {
-        let (old, new) = (name(&e["before"]), name(&e["replacement"]));
-        old.split_once('.').is_some_and(|(obj, m)| {
-            m.contains('(') && new.contains(&format!("{obj}.")) && !new.contains(old)
-        }) && !old.contains(';')
-            && !new.contains(".iter")
-            && !new.contains(".as_")
+    }
+    if stmts.iter().all(|s| {
+        matches!(s,syn::Stmt::Local(l)
+        if l.attrs.is_empty() && matches!(l.pat,syn::Pat::Ident(_)) &&
+        l.init.as_ref().is_some_and(|i|i.diverge.is_none() && inert(&i.expr)))
     }) {
-        class = 2;
-        cost = "direct field access".into();
-    } else if c.edits.iter().any(|e| {
-        matches!(
-            name(&e["replacement"]),
-            "iter" | "iter_mut" | "as_ref" | "as_deref" | "as_mut" | "as_deref_mut"
-        )
-    }) || inserts(".iter(")
-        || inserts(".iter_mut(")
-        || inserts(".as_ref(")
-        || inserts(".as_deref(")
-        || inserts("ref ")
-        || inserts("&")
-        || c.edits.iter().any(|e| {
-            name(&e["before"]).contains("into_iter") && name(&e["replacement"]).contains("iter")
-        })
-    {
-        class = 0;
-        cost = "borrow · no explicit copy".into();
-    } else if inserts("drop(") {
-        class = 1;
-        cost = "earlier drop".into();
-    } else if c.edits.iter().any(|e| {
-        let (old, new) = (name(&e["before"]), name(&e["replacement"]));
-        let mut a = old.split_whitespace().collect::<Vec<_>>();
-        let mut b = new.split_whitespace().collect::<Vec<_>>();
-        a.sort_unstable();
-        b.sort_unstable();
-        a == b && old != new && old.contains(';')
-    }) {
-        class = 1;
-        let effects = c.edits.iter().any(|e| {
-            let s = name(&e["before"]);
-            s.contains('(') || s.contains('!') || s.contains('=')
-        });
-        cost = if effects {
-            "order of effects changes"
-        } else {
-            "statement order changes"
-        }
-        .to_owned();
-        if effects {
-            priority = 5
-        }
-    } else if inserts("let ")
-        && c.edits
-            .iter()
-            .any(|e| name(&e["replacement"]).contains('.'))
-    {
-        class = 3;
-        cost = "local snapshot · check value size".into();
-    } else if inserts("move ") {
-        class = 1;
-        cost = "moves captures".into();
-    } else if c
-        .edits
-        .iter()
-        .any(|e| name(&e["before"]).contains('(') && name(&e["replacement"]).contains('.'))
-    {
-        class = 2;
-        cost = "direct field access".into();
-    } else if inserts("{") || inserts("}") {
-        class = 1;
-        cost = "scope change · earlier drop".into();
-    } else if inserts("mut ") {
-        class = 0;
-        cost = "binding mutability".into();
+        Kind::Order
     } else {
-        class = 2;
-        cost = "review changed use".into();
+        Kind::EffectOrder
     }
-    if public && class != 2 {
-        cost.push_str(" · public API change")
-    }
-    (
-        class,
-        cost,
-        if priority == 0 { class * 2 } else { priority },
-    )
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum SafetyTier {
+    Local,
+    Review,
+    Blocked,
+}
+impl SafetyTier {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Review => "review",
+            Self::Blocked => "blocked",
+        }
+    }
+}
+pub(super) struct Dimensions {
+    allocation: &'static str,
+    effects: &'static str,
+    api: &'static str,
+    sync: &'static str,
+    panic: &'static str,
+}
+impl Dimensions {
+    pub fn report(&self) -> Value {
+        json!({"allocation":self.allocation,"effects":self.effects,"api":self.api,"synchronization":self.sync,"panic":self.panic})
+    }
+}
+pub(super) struct Assessment {
+    pub class: u8,
+    pub priority: u8,
+    pub cost: String,
+    pub dimensions: Dimensions,
+    pub tier: SafetyTier,
+    pub risks: Vec<&'static str>,
+}
+
+pub(super) fn assess(c: &Candidate) -> Assessment {
+    use CandidateKind::*;
+    let public = c.edits.iter().find_map(|e| e.api.as_deref());
+    let sig = c.edits.iter().any(|e| e.signature.is_some());
+    let mut d = Dimensions {
+        allocation: "No explicit copy",
+        effects: "No reorder",
+        api: if sig {
+            "Internal signature"
+        } else {
+            "No signature change"
+        },
+        sync: "Unchanged",
+        panic: "No added check",
+    };
+    let mut risks = vec![];
+    let mut tier = SafetyTier::Local;
+    let (class, mut priority, label) = match c.kind {
+        Borrow => (0, 0, "borrow · no explicit copy"),
+        Binding => (0, 1, "binding mutability"),
+        Signature => (2, 3, "signature change"),
+        RemoveCopy => {
+            d.allocation = "Removes a copy";
+            d.effects = "Ownership or drop timing may change";
+            risks.push("Check ownership and destruction timing after removing the copy.");
+            (0, 0, "remove explicit copy")
+        }
+        Field => {
+            d.effects = "Bypasses a method";
+            risks.push("Review the field operation if the method enforces an invariant.");
+            (2, 4, "direct field access")
+        }
+        Snapshot => {
+            d.allocation = "Local value";
+            d.effects = "Reads before the change";
+            (3, 5, "local snapshot · check value size")
+        }
+        Order => {
+            d.effects = "Binding order changes";
+            risks.push("Check the drop order of the bindings.");
+            (1, 6, "binding order changes")
+        }
+        Entry => {
+            d.allocation = "Key may allocate on a hit";
+            d.effects = "Key evaluated on every lookup";
+            risks.push("The key moves into entry even on a hit. Constructing it may allocate.");
+            (3, 7, "entry · key may allocate on a hit")
+        }
+        Clone | Owned => {
+            d.allocation = "May allocate";
+            d.effects = "Copies a value";
+            risks.push("Copy cost and behavior depend on the type. A shared handle may still alias the original.");
+            (
+                4,
+                if c.kind == Owned { 8 } else { 9 },
+                if c.kind == Clone {
+                    "clone · may allocate"
+                } else {
+                    "owned copy · may allocate"
+                },
+            )
+        }
+        Disjoint => {
+            tier = SafetyTier::Review;
+            d.panic = "Overlapping or invalid indices";
+            risks.push("Check bounds and distinct indices. The proposed access can panic.");
+            (3, 34, "disjoint access · check bounds and overlap")
+        }
+        Drop | Scope => {
+            tier = SafetyTier::Review;
+            d.effects = "Earlier drop";
+            d.sync = "May release a lock earlier";
+            risks.push("Check destructor order and whether the critical section must cover the later operation.");
+            (
+                1,
+                35,
+                if c.kind == Scope {
+                    "scope change · earlier drop"
+                } else {
+                    "earlier drop"
+                },
+            )
+        }
+        Move => {
+            tier = SafetyTier::Review;
+            d.effects = "Moves captures";
+            risks.push("Captured data may no longer be available to the caller.");
+            (1, 36, "moves captures")
+        }
+        Take => {
+            tier = SafetyTier::Review;
+            d.effects = "Replaces stored value";
+            d.allocation = "Default may allocate";
+            risks.push("The caller will see None or a default value in place of the original.");
+            (3, 37, "take · leaves a default or None")
+        }
+        Arc => {
+            tier = SafetyTier::Review;
+            d.sync = "Atomic reference counts";
+            d.allocation = "Shared allocation";
+            risks.push("Arc adds atomic reference counting. Access to the value still needs synchronization.");
+            (5, 38, "shared ownership · atomic counts")
+        }
+        ThreadScope => {
+            tier = SafetyTier::Review;
+            d.sync = "Joins threads at scope exit";
+            d.panic = "Child panic may propagate";
+            d.effects = "Waits before returning";
+            risks.push("Joining may block, change scheduling, or propagate a panic.");
+            (5, 39, "scoped threads · waits at scope exit")
+        }
+        Compiler => {
+            tier = SafetyTier::Review;
+            d.allocation = "Unknown";
+            d.effects = "Inspect compiler edit";
+            risks.push("This compiler hint has no recognized ownership transformation. Review the full diff.");
+            (2, 40, "review compiler edit")
+        }
+        EffectOrder => {
+            tier = SafetyTier::Review;
+            d.effects = "Order of effects changes";
+            risks.push("Statements run in a different order. Output, mutations and observed values can change.");
+            (1, 50, "order of effects changes")
+        }
+    };
+    let mut cost = label.to_owned();
+    if let Some(pkg) = public {
+        tier = SafetyTier::Review;
+        d.api = "Public API · workspace only";
+        risks.push("External consumers are outside the workspace check. Review compatibility before changing a public signature.");
+        priority = priority.max(30);
+        let tag = format!("API of {pkg} changes");
+        cost = if c.kind == Signature {
+            tag
+        } else {
+            format!("{cost} · {tag}")
+        };
+    }
+    Assessment {
+        class,
+        priority,
+        cost,
+        dimensions: d,
+        tier,
+        risks,
+    }
+}
+
+fn library(ctx: &Lab<'_>, file: &str) -> bool {
+    let Some(package) = ctx.package(file) else {
+        return true;
+    };
+    let Some(pkg) = list(&ctx.meta["packages"])
+        .iter()
+        .find(|p| p["name"] == package)
+    else {
+        return true;
+    };
+    let path = ctx.scratch.join(file);
+    let mut lib = false;
+    for target in list(&pkg["targets"]) {
+        let library = list(&target["kind"]).iter().any(|k| {
+            matches!(
+                name(k),
+                "lib" | "rlib" | "dylib" | "proc-macro" | "cdylib" | "staticlib"
+            )
+        });
+        if Path::new(name(&target["src_path"])) == path {
+            return library;
+        }
+        lib |= library;
+    }
+    // A non-root module can be shared or included by path. Assume possible
+    // exposure when we cannot prove the module is internal.
+    lib
+}
+
 pub(super) fn prepare(
-    ctx: &Lab<'_>,
+    ctx: &mut Lab<'_>,
     c: &mut Candidate,
     cache: &mut BTreeMap<String, Vec<Function>>,
 ) {
+    c.edits
+        .sort_by(|a, b| (&a.file, a.range.start).cmp(&(&b.file, b.range.start)));
     for e in &mut c.edits {
-        let file = name(&e["file"]).to_owned();
-        let src = name(&e["original"]);
-        let start = e["start"].as_u64().unwrap() as usize;
-        let hash = apply::hash(src.as_bytes());
-        let line = src[..start].matches('\n').count() + 1;
-        let col = src[..start].rsplit('\n').next().unwrap().chars().count() + 1;
-        let fns = cache.entry(file.clone()).or_insert_with(|| functions(src));
-        if let Some(f) = find(fns, start) {
-            e["fn_start"] = json!(f.start);
-            if f.opaque || e["end"].as_u64().unwrap_or(u64::MAX) > f.end as u64 {
-                e["opaque"] = json!(true);
-            }
-            if start < f.body {
-                e["signature"] = json!(f.public);
-                if f.public {
-                    e["api"] = json!(ctx.package(&file));
+        let src = &e.original;
+        e.hash = ctx
+            .hashes
+            .entry(e.file.clone())
+            .or_insert_with(|| apply::hash(src.as_bytes()))
+            .clone();
+        let fns = cache
+            .entry(e.file.clone())
+            .or_insert_with(|| functions(src));
+        if let Some(f) = find(fns, e.range.start) {
+            e.fn_start = Some(f.start);
+            e.opaque = f.opaque || e.range.end > f.end;
+            if e.range.start < f.body {
+                let public = f.public && library(ctx, &e.file);
+                e.signature = Some(public);
+                if public {
+                    e.api = Some(ctx.package(&e.file).unwrap_or("workspace library").into());
                 }
             }
         }
-        e["line"] = json!(line);
-        e["col"] = json!(col);
-        e["hash"] = json!(hash);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn visibility_and_binding_order() {
+        let fs =
+            functions("mod inside {pub fn internal(){} } pub mod exposed{pub fn external(){} }");
+        assert!(!fs[0].public && fs[1].public);
+        for (src, want) in [
+            ("{let x=||println!(\"later\");let y=&z;}", Kind::Order),
+            ("{let x=1;println!(\"now\");}", Kind::EffectOrder),
+            ("{let x=1;let y=map[k];}", Kind::EffectOrder),
+            ("{let x=foo()?;let y=value;}", Kind::EffectOrder),
+        ] {
+            assert_eq!(
+                order(&syn::parse_str::<syn::Block>(src).unwrap().stmts),
+                want
+            );
+        }
     }
 }

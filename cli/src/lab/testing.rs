@@ -148,6 +148,13 @@ impl Suite {
             self.passing.len(),
             self.failures.len()
         );
+        if self.passing.is_empty() && self.failures.is_empty() {
+            summary = if self.skipped.is_empty() && self.errors.is_empty() {
+                "No tests ran".into()
+            } else {
+                "No test results".into()
+            };
+        }
         if self.ignored > 0 {
             summary.push_str(&format!(" · {} ignored", self.ignored));
         }
@@ -201,13 +208,28 @@ pub(super) fn run(
 pub(super) fn delta(before: &Value, after: &Value) -> Value {
     let previous = list(&before["failures"]);
     let current = list(&after["failures"]);
-    json!({"before":before["summary"],"after":after["summary"],
+    json!({"passed":after["passed"],"ignored":after["ignored"],"before":before["summary"],"after":after["summary"],
         "new_failures":current.iter().filter(|n|!previous.contains(n)).count(),
         "newly_passing":previous.iter().filter(|n|list(&after["passing"]).contains(n)).count(),
         "incomplete":before["incomplete"]==true || after["incomplete"]==true,
         "before_failures":previous,"after_failures":current,
         "before_skipped":before["skipped"],"after_skipped":after["skipped"],
         "errors":after["errors"]})
+}
+
+pub(super) fn label(delta: &Value) -> String {
+    let n = delta["new_failures"].as_u64().unwrap_or(0);
+    if n > 0 {
+        format!("{n} new test failure{}", if n == 1 { "" } else { "s" })
+    } else if delta["incomplete"] == true {
+        "tests incomplete".into()
+    } else if !list(&delta["after_failures"]).is_empty() {
+        "existing failures".into()
+    } else if delta["passed"] == 0 {
+        "no tests ran".into()
+    } else {
+        "tests ok".into()
+    }
 }
 
 #[cfg(test)]

@@ -39,7 +39,7 @@ impl Lab<'_> {
     pub(super) fn impact(&self, c: &Candidate) -> Packages {
         let mut active = Packages::new();
         for e in &c.edits {
-            let Some(pkg) = self.package(name(&e["file"])) else {
+            let Some(pkg) = self.package(&e.file) else {
                 // A shared file included from outside member roots.
                 return self
                     .members()
@@ -174,7 +174,7 @@ impl Lab<'_> {
         });
         let expand = !affected.is_subset(&all)
             || (restricted
-                && (affected.len() > 1 || c.edits.iter().any(|e| rank::signature(e).is_some())));
+                && (affected.len() > 1 || c.edits.iter().any(|e| e.signature.is_some())));
         let selected = if self.narrow
             && !expand
             && affected.len() < all.len()

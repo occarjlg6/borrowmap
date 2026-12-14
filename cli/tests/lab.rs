@@ -101,11 +101,11 @@ fn two_crates_signature_three_trials_and_real_test_ledger() {
             .iter()
             .map(|f| f["class"].as_u64().unwrap())
             .collect::<Vec<_>>(),
-        [2, 1, 4]
+        [4, 2, 1]
     );
-    assert!(fixes[0]["cost"].as_str().unwrap().contains("API of store"));
-    assert!(fixes[1]["cost"].as_str().unwrap().contains("effects"));
-    assert!(fixes[2]["cost"].as_str().unwrap().contains("owned"));
+    assert!(fixes[1]["cost"].as_str().unwrap().contains("API of store"));
+    assert!(fixes[2]["cost"].as_str().unwrap().contains("effects"));
+    assert!(fixes[0]["cost"].as_str().unwrap().contains("owned"));
     assert!(fixes.iter().all(|f| f["edits"][0]["original"].is_null()
         && f["edits"][0]["hash"].as_str().unwrap().len() == 64));
     let html = fs::read_to_string(root.join("target/borrowmap/index.html")).unwrap();
@@ -210,4 +210,87 @@ fn weaker_requirements_are_compiler_experiments() {
             "{key}: {r}"
         );
     }
+}
+
+#[test]
+fn snapshot_before_mutation_beats_reordering_even_with_optional_tests() {
+    let dir = Fixture::new(
+        "order",
+        r#"
+struct Logger(String);
+impl Logger { fn tag(&self)->&str{&self.0} fn record(&mut self){ self.0.push('!'); } }
+fn flow(log:&mut Logger)->String {
+    let before=log.tag();
+    log.record();
+    format!("started-as:{before}")
+}
+#[test]
+fn tag(){assert_eq!(flow(&mut Logger("v0".to_string())),"started-as:v0");}
+"#,
+    );
+    for args in [vec![], vec!["--verify-tests"]] {
+        let r = cli(&dir.0, &args);
+        let f = list(&r["cases"][0]["fixes"]);
+        assert_eq!(f[0]["kind"], "Owned");
+        assert_eq!(f[0]["tier"], "local");
+        assert_eq!(f[0]["number"], 1);
+        let swap = f.iter().find(|f| f["kind"] == "EffectOrder").unwrap();
+        if args.is_empty() {
+            assert_eq!(swap["tier"], "review");
+        } else {
+            assert_eq!(swap["tier"], "blocked");
+            assert!(swap["number"].is_null());
+            assert_eq!(swap["tests"]["new_failures"], 1);
+            assert!(f[0]["proof"].as_str().unwrap().contains("tests ok"));
+        }
+    }
+}
+
+#[test]
+fn scope_is_not_field_access_and_binary_or_private_signatures_are_internal() {
+    let dir = Fixture::new(
+        "visibility",
+        r#"
+mod local {
+    pub fn log(s:&'static str) {println!("{s}");}
+    pub fn run(){let s=String::new();log(&s);}
+}
+"#,
+    );
+    for binary in [false, true] {
+        if binary {
+            fs::rename(dir.0.join("src/lib.rs"), dir.0.join("src/main.rs")).unwrap();
+            fs::write(
+                dir.0.join("src/main.rs"),
+                r#"pub fn log(s:&'static str) {println!("{s}");}
+                fn main(){let s=String::new();log(&s);}"#,
+            )
+            .unwrap();
+        }
+        let r = cli(&dir.0, &[]);
+        let fix = list(&r["cases"][0]["fixes"])
+            .iter()
+            .find(|f| f["kind"] == "Signature")
+            .unwrap();
+        assert_eq!(fix["cost"], "signature change");
+    }
+    fs::write(
+        dir.0.join("src/main.rs"),
+        r#"use std::sync::Mutex;
+    fn main(){
+        let m=Mutex::new(vec![1]);
+        let mut g=m.lock().unwrap();
+        g.push(2);
+        let out=m.into_inner().unwrap();
+        println!("{out:?}");
+    }"#,
+    )
+    .unwrap();
+    let r = cli(&dir.0, &[]);
+    let fix = list(&r["cases"][0]["fixes"])
+        .iter()
+        .find(|f| f["kind"] == "Scope")
+        .unwrap();
+    assert_eq!(fix["class"], 1);
+    assert_eq!(fix["cost"], "scope change · earlier drop");
 }

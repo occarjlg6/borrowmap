@@ -1,9 +1,9 @@
 //! Syntax-guided alternatives at rustc's reported locations. Never infer that
 //! an edit works from a method name, a type's spelling or an error label.
 //! The caller checks the resulting program and classifies the actual diff.
-use super::{edit, list, source, Candidate};
+use super::{edit, list, Candidate, Kind, Lab, Source};
 use serde_json::Value;
-use std::{ops::Range, path::Path};
+use std::ops::Range;
 use syn::{spanned::Spanned, visit::Visit, Block, Expr, FnArg, ImplItem, ItemImpl, Pat, Stmt};
 
 struct Mark<'a> {
@@ -91,14 +91,14 @@ impl<'a> Visit<'a> for Nearby<'a, '_> {
 }
 
 struct Offers<'a> {
-    src: &'a str,
+    src: &'a Source,
     file: &'a str,
     out: &'a mut Vec<Candidate>,
 }
 impl Offers<'_> {
-    fn propose(&mut self, family: u8, title: &str, range: Range<usize>, after: &str) {
+    fn propose(&mut self, family: u8, kind: Kind, title: &str, range: Range<usize>, after: &str) {
         if let Some(e) = edit(self.file, self.src, range, after) {
-            self.out.push(Candidate::one(title, e).family(family));
+            self.out.push(Candidate::one(kind, title, e).family(family));
         }
     }
     fn local_before(
@@ -119,7 +119,7 @@ impl Offers<'_> {
             edit(self.file, self.src, at..at, &line),
             edit(self.file, self.src, range, name),
         ) {
-            let mut c = Candidate::one(title, a).family(family);
+            let mut c = Candidate::one(Kind::Snapshot, title, a).family(family);
             c.edits.push(b);
             self.out.push(c);
         }
@@ -137,7 +137,7 @@ fn indent(src: &str, at: usize) -> String {
     }
 }
 
-pub(super) fn generate(root: &Path, case: &Value, out: &mut Vec<Candidate>) {
+pub(super) fn generate(ctx: &mut Lab, case: &Value, out: &mut Vec<Candidate>) {
     let Some(file) = list(&case["pins"])
         .iter()
         .find(|p| p["role"] == "conflict")
@@ -145,13 +145,13 @@ pub(super) fn generate(root: &Path, case: &Value, out: &mut Vec<Candidate>) {
     else {
         return;
     };
-    let Some(src) = source(root, file) else {
+    let Some(src) = ctx.original(file) else {
         return;
     };
     generate_in(&src, file, case, out);
 }
 
-fn generate_in(src: &str, file: &str, case: &Value, out: &mut Vec<Candidate>) {
+fn generate_in(src: &Source, file: &str, case: &Value, out: &mut Vec<Candidate>) {
     let code = case["code"].as_str().unwrap_or_default();
     let moves = matches!(code, "E0382" | "E0505" | "E0507" | "E0508" | "E0509");
     if !moves
@@ -230,7 +230,7 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
                 Some(t) => (t.span.byte_range(), if mutable { "ref mut" } else { "ref" }),
                 None => (at..at, "ref "),
             };
-            offers.propose(1, "Borrow in the pattern", site, prefix);
+            offers.propose(1, Kind::Borrow, "Borrow in the pattern", site, prefix);
         }
     }
 
@@ -253,7 +253,7 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
         }
         receivers.push(receiver.clone());
         if call.method == "into_iter" && call.args.is_empty() {
-            offers.propose(1, "Iterate by reference", method, "iter");
+            offers.propose(1, Kind::Borrow, "Iterate by reference", method, "iter");
         } else if convertible
             || matches!(
                 call.method.to_string().as_str(),
@@ -272,6 +272,7 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
             if mutable && option {
                 offers.propose(
                     5,
+                    Kind::Take,
                     "Take the option, leaving None",
                     receiver.end..receiver.end,
                     ".take()",
@@ -299,7 +300,7 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
         } else {
             "&"
         };
-        offers.propose(1, "Borrow the value", at..at, prefix);
+        offers.propose(1, Kind::Borrow, "Borrow the value", at..at, prefix);
         if convertible && !matches!(expr, Expr::Unary(_)) {
             projections(range.end, offers);
         }
@@ -309,6 +310,7 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
                 let base = val.strip_prefix('*').unwrap_or(val);
                 offers.propose(
                     5,
+                    Kind::Take,
                     "Take the option, leaving None",
                     range.clone(),
                     &format!("{base}.take()"),
@@ -320,6 +322,7 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
                 };
                 offers.propose(
                     5,
+                    Kind::Take,
                     "Take the value, leaving its default",
                     range,
                     &format!("::core::mem::take({target})"),
@@ -330,8 +333,20 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
 }
 
 fn projections(end: usize, offers: &mut Offers<'_>) {
-    offers.propose(1, "Borrow the inner value", end..end, ".as_ref()");
-    offers.propose(1, "Borrow the dereferenced value", end..end, ".as_deref()");
+    offers.propose(
+        1,
+        Kind::Borrow,
+        "Borrow the inner value",
+        end..end,
+        ".as_ref()",
+    );
+    offers.propose(
+        1,
+        Kind::Borrow,
+        "Borrow the dereferenced value",
+        end..end,
+        ".as_deref()",
+    );
 }
 
 // A direct call on self to an inherent method in this same impl is a
@@ -476,6 +491,7 @@ fn fields(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>) {
         if let Some(replacement) = operation(imp, call, offers.src) {
             offers.propose(
                 2,
+                Kind::Field,
                 "Use only the field in the method body",
                 range,
                 &replacement,
@@ -569,11 +585,12 @@ fn reorder(stmts: &[Stmt], title: &str, allow_earlier: bool, offers: &mut Offers
         }
         text
     };
+    let kind = super::rank::order(stmts);
     reordered.rotate_left(1);
-    offers.propose(4, title, range.clone(), &render(&reordered));
+    offers.propose(4, kind, title, range.clone(), &render(&reordered));
     if allow_earlier && stmts.len() > 2 && !matches!(stmts.last(), Some(Stmt::Local(_))) {
         reordered.rotate_right(2);
-        offers.propose(4, title, range, &render(&reordered));
+        offers.propose(4, kind, title, range, &render(&reordered));
     }
 }
 
@@ -627,6 +644,7 @@ fn shorten(near: &Nearby<'_, '_>, primary: &Mark<'_>, code: &str, offers: &mut O
             let gap = indent(offers.src, at);
             offers.propose(
                 4,
+                Kind::Drop,
                 "Drop the guard before borrowing again",
                 at..at,
                 &format!("::core::mem::drop({name});{gap}"),
@@ -637,6 +655,7 @@ fn shorten(near: &Nearby<'_, '_>, primary: &Mark<'_>, code: &str, offers: &mut O
                 let segment = &offers.src[start..end];
                 offers.propose(
                     4,
+                    Kind::Scope,
                     "Limit the guard to a block",
                     start..end,
                     &format!("{{ {segment} }}"),
@@ -710,7 +729,7 @@ mod tests {
             .lines()
             .filter_map(|line| {
                 let msg = serde_json::from_str::<Value>(line).ok()?;
-                cargo_borrowmap::diagnostic(Path::new("."), "test", &msg)
+                cargo_borrowmap::diagnostic(std::path::Path::new("."), "test", &msg)
             })
             .collect::<Vec<_>>();
         assert_eq!(cases.is_empty(), out.status.success(), "{stderr}");
@@ -721,7 +740,7 @@ mod tests {
         let errors = check(src);
         assert_eq!(errors.len(), 1, "{src}");
         let mut choices = vec![];
-        generate_in(src, "<anon>", &errors[0], &mut choices);
+        generate_in(&Source::from(src), "<anon>", &errors[0], &mut choices);
         choices
     }
 

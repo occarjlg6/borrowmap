@@ -29,15 +29,15 @@ pub(super) fn live(
     cache: &BTreeMap<String, Vec<rank::Function>>,
 ) -> Result<Vec<bool>> {
     let mut files = BTreeMap::new();
-    let mut probes: BTreeMap<Key, Value> = BTreeMap::new();
+    let mut probes: BTreeMap<Key, Edit> = BTreeMap::new();
     let mut used = vec![];
     let mut hit = BTreeSet::new();
     for j in jobs {
         let mut sites = vec![];
         for e in &j.c.edits {
-            let file = name(&e["file"]);
-            let src = name(&e["original"]);
-            let start = e["start"].as_u64().unwrap() as usize;
+            let file = e.file.as_str();
+            let src = &e.original;
+            let start = e.range.start;
             let map = files.entry(file.to_string()).or_insert_with(|| {
                 let mut m = Sites::default();
                 if let Ok(ast) = syn::parse_file(src) {
@@ -64,24 +64,25 @@ pub(super) fn live(
             // For a failing build, rustc has already proved that a reported
             // expression is active. Reuse that evidence for the same statement.
             // An audit has no diagnostic evidence and must always run the probe.
-            let end = e["end"].as_u64().unwrap() as usize;
-            if !ctx.opt.audit
-                && list(&report["cases"][j.idx]["pins"]).iter().any(|p| {
-                    if p["file"] != file || p["role"] == "suggestion" {
-                        return false;
-                    }
-                    let (Some(a), Some(b)) = (p["byte_start"].as_u64(), p["byte_end"].as_u64())
-                    else {
-                        return false;
-                    };
-                    let (a, b) = (a as usize, b as usize);
-                    (a <= start && end <= b)
-                        || statement.is_some_and(|(r, _)| {
-                            r.contains(&a)
-                                && end <= r.end
-                                && src.get(r.clone()).is_some_and(|s| !s.contains("#["))
-                        })
-                })
+            let end = e.range.end;
+            if e.confirmed
+                || !ctx.opt.audit
+                    && list(&report["cases"][j.idx]["pins"]).iter().any(|p| {
+                        if p["file"] != file || p["role"] == "suggestion" {
+                            return false;
+                        }
+                        let (Some(a), Some(b)) = (p["byte_start"].as_u64(), p["byte_end"].as_u64())
+                        else {
+                            return false;
+                        };
+                        let (a, b) = (a as usize, b as usize);
+                        (a <= start && end <= b)
+                            || statement.is_some_and(|(r, _)| {
+                                r.contains(&a)
+                                    && end <= r.end
+                                    && src.get(r.clone()).is_some_and(|s| !s.contains("#["))
+                            })
+                    })
             {
                 hit.insert(key.clone());
             } else if !probes.contains_key(&key) {
@@ -103,6 +104,7 @@ pub(super) fn live(
         for chunk in entries.chunks(48) {
             let c = Candidate {
                 edits: chunk.iter().map(|(_, e)| e.clone()).collect(),
+                kind: Kind::Compiler,
                 family: 0,
                 title: String::new(),
                 origin: String::new(),
@@ -111,7 +113,7 @@ pub(super) fn live(
             for m in run.diagnostics() {
                 let msg = name(&m["message"]);
                 for ((file, offset), e) in chunk {
-                    let token = name(&e["replacement"]).split('!').next().unwrap();
+                    let token = e.replacement.split('!').next().unwrap();
                     if !msg.contains(&format!("'{token}'"))
                         && !msg.contains(&format!("{bt}{token}{bt}", bt = char::from(96)))
                     {
@@ -121,7 +123,7 @@ pub(super) fn live(
                         + chunk
                             .iter()
                             .filter(|((f, o), _)| f == file && o < offset)
-                            .map(|(_, p)| name(&p["replacement"]).len())
+                            .map(|(_, p)| p.replacement.len())
                             .sum::<usize>();
                     if list(&m["spans"]).iter().any(|s| {
                         s["is_primary"] == true
@@ -160,11 +162,11 @@ pub(super) fn live(
 
 pub(super) fn translated(file: &str, n: usize, c: &Candidate) -> usize {
     let mut shift = 0i64;
-    for e in c.edits.iter().filter(|e| e["file"] == file) {
-        let start = e["start"].as_u64().unwrap() as usize;
-        let end = e["end"].as_u64().unwrap() as usize;
+    for e in c.edits.iter().filter(|e| e.file == file) {
+        let start = e.range.start;
+        let end = e.range.end;
         if n >= end {
-            shift += name(&e["replacement"]).len() as i64 - (end - start) as i64
+            shift += e.replacement.len() as i64 - (end - start) as i64
         } else if n > start {
             shift -= (n - start) as i64;
         }

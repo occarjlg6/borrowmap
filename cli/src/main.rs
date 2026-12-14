@@ -99,7 +99,7 @@ fn parse() -> Result<Options> {
                 )
             }
             "--json" => o.json = true,
-            "--tests" => o.tests = true,
+            "--tests" | "--verify-tests" => o.tests = true,
             "--html" => o.html = true,
             "--open" => o.open = true,
             "--format" if next(args.next())? == "short" => o.short = true,

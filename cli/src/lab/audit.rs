@@ -161,6 +161,9 @@ pub(super) fn candidates(
             sites: vec![],
         };
         scan.visit_file(&ast);
+        if !scan.sites.is_empty() {
+            budget=budget.checked_sub(src.len()).ok_or_else(||format!("Audit reached 128 MiB of unique files at {file}. Limit the search with --diff REV."))?;
+        }
         for site in scan.sites {
             let at = site.token.start();
             if let Some(lines) = filter.as_ref().and_then(|f| f.get(&file)) {
@@ -174,12 +177,6 @@ pub(super) fn candidates(
             if snippet.contains("//") || snippet.contains("/*") {
                 continue;
             }
-            budget = budget.checked_sub(src.len()).ok_or_else(|| {
-                format!(
-                    "Audit reached 128 MiB of candidate snapshots in {file}. \
-                     Use --diff REV against a more recent commit to narrow the search."
-                )
-            })?;
             let replacement = match site.keep {
                 None => String::new(),
                 Some((range, parens)) => {
@@ -211,7 +208,19 @@ pub(super) fn candidates(
             let case = json!({"kind":"audit","category":site.category,"code":"Audit","title":site.title,
               "id":format!("{}:{}:{}:Audit",file,at.line,at.column+1),"package":package,"pins":[pin],"fixes":[],"suggestions":[]});
             let family = if site.category == "copy" { 1 } else { 3 };
-            out.push((case, Candidate::one(&site.title, e).family(family)));
+            out.push((
+                case,
+                Candidate::one(
+                    if family == 1 {
+                        Kind::RemoveCopy
+                    } else {
+                        Kind::Signature
+                    },
+                    &site.title,
+                    e,
+                )
+                .family(family),
+            ));
         }
     }
     Ok(out)

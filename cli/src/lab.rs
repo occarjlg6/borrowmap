@@ -20,14 +20,13 @@ use std::path::Path;
 use std::process::Output;
 use std::time::Instant;
 
-fn source(root: &Path, file: &str) -> Option<String> {
-    let src = workspace::source(root, file)?;
-    // syn drops a BOM and the shebang before parsing. Do not apply byte spans
-    // calculated from a different buffer to these files.
-    if src.starts_with('\u{feff}') || (src.starts_with("#!") && !src.starts_with("#![")) {
-        return None;
-    }
-    Some(src)
+use rank::CandidateKind as Kind;
+use std::sync::Arc;
+
+type Source = Arc<str>;
+
+fn source(root: &Path, file: &str) -> Option<Source> {
+    workspace::source(root, file).map(Arc::from)
 }
 
 fn excerpt(
@@ -56,21 +55,68 @@ struct Candidate {
     title: String,
     family: u8,
     origin: String,
-    edits: Vec<Value>,
+    edits: Vec<Edit>,
+    kind: Kind,
 }
 
-fn edit(file: &str, src: &str, range: Range<usize>, replacement: &str) -> Option<Value> {
-    let before = src.get(range.clone())?;
-    Some(json!({"file":file,"start":range.start,"end":range.end,
-        "before":before,"replacement":replacement,"original":src}))
+// A file has a single immutable backing allocation, even for an audit
+// with hundreds of candidates. Only the changed slices enter the report.
+#[derive(Clone)]
+struct Edit {
+    file: String,
+    original: Source,
+    range: Range<usize>,
+    replacement: String,
+    hash: String,
+    fn_start: Option<usize>,
+    signature: Option<bool>,
+    api: Option<String>,
+    opaque: bool,
+    confirmed: bool,
+}
+
+fn edit(file: &str, src: &Source, range: Range<usize>, replacement: &str) -> Option<Edit> {
+    src.get(range.clone())?;
+    Some(Edit {
+        file: file.into(),
+        original: Arc::clone(src),
+        range,
+        replacement: replacement.into(),
+        hash: String::new(),
+        fn_start: None,
+        signature: None,
+        api: None,
+        opaque: false,
+        confirmed: false,
+    })
+}
+impl Edit {
+    fn before(&self) -> &str {
+        &self.original[self.range.clone()]
+    }
+    fn report(&self) -> Value {
+        let prefix = &self.original[..self.range.start];
+        let line = prefix.matches('\n').count() + 1;
+        let col = prefix
+            .rsplit('\n')
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('\u{feff}')
+            .chars()
+            .count()
+            + 1;
+        json!({"file":self.file,"start":self.range.start,"end":self.range.end,
+            "before":self.before(),"replacement":self.replacement,"hash":self.hash,"line":line,"col":col})
+    }
 }
 
 impl Candidate {
-    fn one(title: &str, e: Value) -> Self {
+    fn one(kind: Kind, title: &str, e: Edit) -> Self {
         Self {
             title: title.into(),
             family: 3,
             origin: "borrowmap".into(),
+            kind,
             edits: vec![e],
         }
     }
@@ -78,7 +124,7 @@ impl Candidate {
         self.family = n;
         self
     }
-    fn parse(root: &Path, value: &Value) -> Option<Self> {
+    fn parse(ctx: &mut Lab, value: &Value) -> Option<Self> {
         let edits = list(&value["edits"]);
         if edits.is_empty() || edits.len() > 16 {
             return None;
@@ -87,11 +133,12 @@ impl Candidate {
             title: value["title"].as_str().unwrap_or("Your edit").into(),
             family: 0,
             origin: "rustc".into(),
+            kind: Kind::Compiler,
             edits: vec![],
         };
         for item in edits {
             let file = item["file"].as_str()?;
-            let src = source(root, file)?;
+            let src = ctx.original(file)?;
             let start = usize::try_from(item["start"].as_u64()?).ok()?;
             let end = usize::try_from(item["end"].as_u64()?).ok()?;
             let replacement = item["replacement"].as_str()?;
@@ -104,32 +151,28 @@ impl Candidate {
                 .edits
                 .push(edit(file, &src, start..end, replacement)?);
         }
+        candidate.kind = Kind::compiler(&candidate.edits);
         Some(candidate)
     }
     fn changes(&self) -> Result<BTreeMap<String, String>> {
         let mut map = BTreeMap::new();
         let mut sorted = self.edits.iter().collect::<Vec<_>>();
-        sorted.sort_by_key(|e| {
-            (
-                e["file"].as_str().unwrap(),
-                std::cmp::Reverse(e["start"].as_u64().unwrap()),
-            )
-        });
+        sorted.sort_by_key(|e| (e.file.as_str(), std::cmp::Reverse(e.range.start)));
         let mut prev = None;
         for e in sorted {
-            let file = e["file"].as_str().unwrap();
-            let start = e["start"].as_u64().unwrap() as usize;
-            let end = e["end"].as_u64().unwrap() as usize;
+            let file = e.file.as_str();
+            let start = e.range.start;
+            let end = e.range.end;
             if prev.is_some_and(|(path, i)| path == file && (end > i || start == i)) {
                 return Err("Overlapping edits".into());
             }
             let src = map
                 .entry(file.to_string())
-                .or_insert_with(|| e["original"].as_str().unwrap().to_string());
-            if src.get(start..end) != e["before"].as_str() {
+                .or_insert_with(|| e.original.to_string());
+            if src.get(start..end) != Some(e.before()) {
                 return Err(format!("Source changed while preparing an edit in {file}"));
             }
-            src.replace_range(start..end, e["replacement"].as_str().unwrap());
+            src.replace_range(start..end, &e.replacement);
             prev = Some((file, start));
         }
         Ok(map)
@@ -137,9 +180,13 @@ impl Candidate {
     fn patch(&self) -> String {
         let mut result = String::new();
         for (file, after) in self.changes().unwrap() {
-            let before = self.edits.iter().find(|e| e["file"] == file).unwrap()["original"]
-                .as_str()
-                .unwrap();
+            let before = self
+                .edits
+                .iter()
+                .find(|e| e.file == file)
+                .unwrap()
+                .original
+                .as_ref();
             if before == after {
                 continue;
             }
@@ -149,16 +196,16 @@ impl Candidate {
             let mut edits = self
                 .edits
                 .iter()
-                .filter(|e| e["file"] == file)
+                .filter(|e| e.file == file)
                 .collect::<Vec<_>>();
-            edits.sort_by_key(|e| e["start"].as_u64());
+            edits.sort_by_key(|e| e.range.start);
             let mut cuts = vec![];
             let mut delta = 0isize;
             for pair in edits.windows(2) {
                 let e = pair[0];
-                delta += name(&e["replacement"]).len() as isize - name(&e["before"]).len() as isize;
-                let end = e["end"].as_u64().unwrap() as usize;
-                let next = pair[1]["start"].as_u64().unwrap() as usize;
+                delta += e.replacement.len() as isize - e.before().len() as isize;
+                let end = e.range.end;
+                let next = pair[1].range.start;
                 let mut breaks = before[end..next].match_indices('\n');
                 if let Some((mid, _)) = breaks.nth(1) {
                     if breaks.nth(1).is_some() {
@@ -224,6 +271,8 @@ pub(crate) struct Lab<'a> {
     meta: &'a Value,
     opt: &'a Options,
     trace: Vec<Value>,
+    sources: BTreeMap<String, Source>,
+    hashes: BTreeMap<String, String>,
     flags: Vec<String>,
     selected: Vec<String>,
     narrow: bool,
@@ -327,7 +376,17 @@ impl<'a> Lab<'a> {
             selected,
             narrow,
             trace: vec![],
+            sources: BTreeMap::new(),
+            hashes: BTreeMap::new(),
         }
+    }
+    fn original(&mut self, file: &str) -> Option<Source> {
+        if let Some(src) = self.sources.get(file) {
+            return Some(Arc::clone(src));
+        }
+        let src = source(self.scratch, file)?;
+        self.sources.insert(file.into(), Arc::clone(&src));
+        Some(src)
     }
     pub fn baseline_command(&self) -> String {
         format!("cargo {}", self.flags.join(" "))
@@ -370,9 +429,13 @@ impl<'a> Lab<'a> {
         let mut undo = vec![];
         let result = (|| {
             for (file, after) in c.changes()? {
-                let prior = c.edits.iter().find(|e| e["file"] == file).unwrap()["original"]
-                    .as_str()
-                    .ok_or("Missing original")?;
+                let prior = c
+                    .edits
+                    .iter()
+                    .find(|e| e.file == file)
+                    .unwrap()
+                    .original
+                    .as_ref();
                 if source(self.scratch, &file).as_deref() != Some(prior) {
                     return Err(format!("Source changed before trial: {file}"));
                 }
@@ -410,19 +473,20 @@ struct Job {
     idx: usize,
     fix: Value,
     priority: u8,
+    related: Vec<usize>,
 }
 impl Job {
     fn new(c: Candidate, idx: usize, patch: String, case: &Value) -> Self {
-        let (class, mut cost, priority) = rank::classify(&c);
-        if let Some(api) = c.edits.iter().find_map(|e| e["api"].as_str()) {
-            cost = cost.replace("public API change", &format!("API of {api} changes"));
-        }
+        let assessment = rank::assess(&c);
+        let class = assessment.class;
+        let mut cost = assessment.cost.clone();
+        let priority = assessment.priority;
         // Preserve rustc's type spelling for a moved value. Only associate
         // it with a clone inserted at the matching source location.
-        if class == 4 && c.edits.len() == 1 && name(&c.edits[0]["replacement"]) == ".clone()" {
+        if class == 4 && c.edits.len() == 1 && c.edits[0].replacement == ".clone()" {
             let e = &c.edits[0];
             if let Some(ty) = list(&case["pins"]).iter().find_map(|p| {
-                if p["file"] != e["file"] || p["byte_end"] != e["start"] {
+                if p["file"] != e.file || p["byte_end"] != e.range.start {
                     return None;
                 }
                 let (_, ty) = name(&p["label"]).split_once("type \x60")?;
@@ -432,33 +496,44 @@ impl Job {
                 cost = format!("clone {ty} · may allocate");
             }
         }
-        let mut edits = c.edits.clone();
-        for e in &mut edits {
-            let obj = e.as_object_mut().unwrap();
-            for key in ["original", "fn_start", "signature", "api", "opaque"] {
-                obj.remove(key);
+        let edits = c.edits.iter().map(Edit::report).collect::<Vec<_>>();
+        let title = if c.origin == "rustc" {
+            match c.kind {
+                Kind::Clone => "Clone the moved value".to_owned(),
+                Kind::Owned => "Make an owned copy".to_owned(),
+                Kind::Binding => "Make the binding mutable".to_owned(),
+                _ => {
+                    let mut chars = c.title.chars();
+                    chars
+                        .next()
+                        .map(|a| a.to_uppercase().collect::<String>() + chars.as_str())
+                        .unwrap_or_default()
+                }
             }
-        }
-        let fix = json!({"title":c.title,"origin":c.origin,"cost":cost,"class":class,"family":c.family,
-     "patch":patch,"edits":edits,"tests":null});
+        } else {
+            c.title.clone()
+        };
+        let fix = json!({"title":title,"patch_id":apply::hash(patch.as_bytes()),"origin":c.origin,"cost":cost,"class":class,"family":c.family,
+     "patch":patch,"edits":edits,"tests":null,"kind":format!("{:?}",c.kind),"tier":assessment.tier.label(),"risks":assessment.risks,"dimensions":assessment.dimensions.report()});
         Self {
             c,
             idx,
             fix,
             priority,
+            related: vec![idx],
         }
     }
-    fn independent(&self) -> Option<(String, u64)> {
+    fn independent(&self) -> Option<(String, usize)> {
+        if self.related.len() != 1 {
+            return None;
+        }
         let e = self.c.edits.first()?;
-        let key = (name(&e["file"]).to_owned(), e["fn_start"].as_u64()?);
+        let key = (e.file.clone(), e.fn_start?);
         self.c
             .edits
             .iter()
             .all(|e| {
-                e["file"] == key.0
-                    && e["fn_start"] == key.1
-                    && rank::signature(e).is_none()
-                    && e["opaque"] != true
+                e.file == key.0 && e.fn_start == Some(key.1) && e.signature.is_none() && !e.opaque
             })
             .then_some(key)
     }
@@ -501,7 +576,8 @@ impl Lab<'_> {
             let file = name(&pin["file"]).to_string();
             let start = pin["byte_start"].as_u64().unwrap_or_default() as usize;
             let funcs = cache.entry(file.clone()).or_insert_with(|| {
-                source(self.scratch, &file).map_or_else(Vec::new, |src| rank::functions(&src))
+                self.original(&file)
+                    .map_or_else(Vec::new, |src| rank::functions(&src))
             });
             if let Some(f) = rank::find(funcs, start) {
                 case["function"] = json!(f.name)
@@ -511,7 +587,7 @@ impl Lab<'_> {
                 options.push(audit_options[idx].clone())
             } else {
                 for hint in list(&case["suggestions"]) {
-                    if let Some(c) = Candidate::parse(self.scratch, hint) {
+                    if let Some(c) = Candidate::parse(self, hint) {
                         options.push(c)
                     }
                 }
@@ -519,10 +595,10 @@ impl Lab<'_> {
                     lens::inspect(self, case, &mut options)?;
                 }
                 if self.opt.max >= 1 {
-                    local::generate(self.scratch, case, &mut options);
+                    local::generate(self, case, &mut options);
                 }
                 if self.opt.max >= 6 {
-                    structural::generate(self.scratch, case, &mut options);
+                    structural::generate(self, case, &mut options);
                 }
             }
             if idx == 0 && !self.opt.json && !self.opt.audit {
@@ -534,9 +610,9 @@ impl Lab<'_> {
                     continue;
                 }
                 if self.opt.audit
-                    && c.edits.iter().any(|e| {
-                        source(self.scratch, name(&e["file"])).as_deref() != e["original"].as_str()
-                    })
+                    && c.edits
+                        .iter()
+                        .any(|e| self.original(&e.file).as_deref() != Some(e.original.as_ref()))
                 {
                     return Err("Workspace changed during the audit. Run it again.".into());
                 }
@@ -594,6 +670,23 @@ impl Lab<'_> {
                 let target = &report["cases"][jobs[id].idx];
                 let judge = |a: &Value| proof::judge(report, a, target, &c, cache, ids.len() > 1);
                 let mut v = judge(after);
+                // One byte-identical patch can target multiple diagnostics.
+                // Require evidence for each before sharing its apply number.
+                for idx in &jobs[id].related[1..] {
+                    if v["check"] != "ok" {
+                        break;
+                    }
+                    let sibling = &report["cases"][*idx];
+                    for result in
+                        std::iter::once(after).chain(extra.as_ref().and_then(|r| r.as_ref().ok()))
+                    {
+                        let other = proof::judge(report, result, sibling, &c, cache, false);
+                        if other["check"] != "ok" {
+                            v = other;
+                            break;
+                        }
+                    }
+                }
                 let mut evidence = after;
                 if let Some(Ok(expanded)) = extra {
                     evidence = expanded;
@@ -700,98 +793,134 @@ impl Lab<'_> {
             report["tests"] = testing::run(self, None, &skipped, &selected)?;
         }
         let active = proof::live(self, &jobs, report, &cache)?;
-        let mut queues: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for (n, j) in jobs.iter_mut().enumerate() {
-            if active[n] {
-                queues.entry(j.idx).or_default().push(n);
+        let mut unique: BTreeMap<String, usize> = BTreeMap::new();
+        let mut work: Vec<Job> = Vec::new();
+        for (mut job, live) in jobs.drain(..).zip(active) {
+            if !live {
+                job.fix["check"] = json!("unverified");
+                job.fix["proof"] = json!("could not confirm this site is compiled");
             } else {
-                j.fix["check"] = json!("unverified");
-                j.fix["proof"] = json!("could not confirm this site is compiled");
+                let key = name(&job.fix["patch_id"]).to_owned();
+                if let Some(&k) = unique.get(&key) {
+                    work[k].related.push(job.idx);
+                    continue;
+                }
+                unique.insert(key, work.len());
             }
+            work.push(job);
+        }
+        // Trial order is independent of presentation. Touching a shared
+        // library invalidates downstream Cargo artifacts even after rollback.
+        // Complete leaf-only work before mutating shared dependencies.
+        let mut order = (0..work.len()).collect::<Vec<_>>();
+        let depth = work
+            .iter()
+            .map(|j| self.impact(&j.c).len())
+            .collect::<Vec<_>>();
+        order.sort_by_key(|i| depth[*i]);
+        for (pos, &index) in order.iter().enumerate() {
+            if !work[index].fix["check"].is_null() {
+                continue;
+            }
+            let mut group = vec![index];
+            if let Some(key) = work[index].independent() {
+                let mut functions = BTreeSet::from([key]);
+                let mut targets = BTreeSet::from([work[index].idx]);
+                for &k in &order[pos + 1..] {
+                    if group.len() >= 32 || depth[k] != depth[index] {
+                        break;
+                    }
+                    if work[k].fix["check"].is_null()
+                        && !targets.contains(&work[k].idx)
+                        && work[k].independent().is_some_and(|x| functions.insert(x))
+                    {
+                        targets.insert(work[k].idx);
+                        group.push(k);
+                    }
+                }
+            }
+            self.execute(&group, &mut work, report, &cache)?;
         }
         let total = list(&report["cases"]).len();
-        let baseline = report.clone();
-        for i in 0..total {
-            let mut case = report["cases"][i].take();
-            if !self.opt.json && !self.opt.audit && i != 0 {
-                terminal::cause(self.root, &case, self.opt.short);
-            }
-            let mut accepted = 0;
-            let mut fixes = vec![];
-            for index in jobs
+        let mut results = vec![Vec::<(u8, Value)>::new(); total];
+        for job in work {
+            let mut fix = job.fix;
+            let accepted = fix["check"] == "ok";
+            let mut blocked = !accepted;
+            let ids = job
+                .related
                 .iter()
-                .enumerate()
-                .filter(|(_, j)| j.idx == i)
-                .map(|(k, _)| k)
-                .collect::<Vec<_>>()
-            {
-                if jobs[index].fix["check"].is_null() {
-                    let mut group = vec![index];
-                    if let Some(key) = jobs[index].independent() {
-                        let mut functions = BTreeSet::from([key]);
-                        for (_, q) in queues.range((i + 1)..) {
-                            if let Some(k) = q.iter().copied().find(|k| {
-                                jobs[*k].fix["check"].is_null()
-                                    && jobs[*k].independent().is_some_and(|x| functions.insert(x))
-                            }) {
-                                group.push(k);
-                            }
-                            if group.len() >= 32 {
-                                break;
-                            }
-                        }
-                    }
-                    self.execute(&group, &mut jobs, &baseline, &cache)?;
-                }
-                let job = &mut jobs[index];
-                let mut fix = job.fix.take();
-                if job.c.title == "Loosen the signature" && case["lens"].is_object() {
-                    case["lens"]["experiment"] = json!(if fix["check"] == "ok" {
-                        "accepted"
-                    } else {
-                        "rejected"
-                    });
-                }
-                if fix["check"] == "ok" {
-                    accepted += 1;
-                    if self.opt.tests {
-                        let after = self.with_edits(&job.c, |ctx| {
-                            testing::run(ctx, Some(&job.c), &BTreeSet::new(), &selected)
-                        })?;
-                        fix["tests"] = testing::delta(&report["tests"], &after);
-                    }
-                    if self.opt.audit && case["category"] != "copy" {
-                        fix["edits"] = json!([]);
-                        fix["patch"] = json!("");
-                    } else if fix["tests"]["new_failures"].as_u64().unwrap_or(0) == 0
-                        && fix["tests"]["incomplete"] != true
-                    {
-                        seen += 1;
-                        fix["number"] = json!(seen);
-                    }
-                    if !self.opt.json {
-                        if accepted == 1 {
-                            if self.opt.audit {
-                                terminal::cause(self.root, &case, self.opt.short)
-                            }
-                            if !self.opt.audit || case["category"] == "copy" {
-                                terminal::heading(self.opt.short)
-                            }
-                        }
-                        terminal::fix(self.root, &fix, self.opt.short);
-                    }
-                }
-                fixes.push(fix);
+                .map(|&i| report["cases"][i]["id"].clone())
+                .collect::<Vec<_>>();
+            fix["addresses"] = json!(ids);
+            if accepted && self.opt.tests {
+                let after = self.with_edits(&job.c, |ctx| {
+                    testing::run(ctx, Some(&job.c), &BTreeSet::new(), &selected)
+                })?;
+                let delta = testing::delta(&report["tests"], &after);
+                blocked =
+                    delta["new_failures"].as_u64().unwrap_or(0) > 0 || delta["incomplete"] == true;
+                let label = testing::label(&delta);
+                fix["proof"] = json!(format!("{} · {label}", name(&fix["proof"])));
+                fix["tests"] = delta;
             }
-            fixes.sort_by_key(|fix| fix["check"] != "ok");
-            case["fixes"] = Value::Array(fixes);
+            if self.opt.audit && report["cases"][job.idx]["category"] != "copy" {
+                // Signature audit is deliberately advisory.
+                fix["edits"] = json!([]);
+                fix["patch"] = json!("");
+                blocked = true;
+            }
+            if blocked {
+                fix["tier"] = json!(rank::SafetyTier::Blocked.label());
+            }
+            for &idx in &job.related {
+                let case = &mut report["cases"][idx];
+                if job.c.title == "Loosen the signature" && case["lens"].is_object() {
+                    case["lens"]["experiment"] =
+                        json!(if accepted { "accepted" } else { "rejected" });
+                }
+                results[idx].push((job.priority, fix.clone()));
+            }
+        }
+        let mut numbers = BTreeMap::new();
+        for (i, mut fixes) in results.into_iter().enumerate() {
+            let case = &mut report["cases"][i];
+            fixes.sort_by_key(|(priority, f)| {
+                (
+                    f["check"] != "ok",
+                    f["tier"] == "blocked",
+                    f["tier"] == "review",
+                    *priority,
+                )
+            });
+            for (_, f) in &mut fixes {
+                if f["tier"] != "blocked" {
+                    let n = numbers
+                        .entry(name(&f["patch_id"]).to_owned())
+                        .or_insert_with(|| {
+                            seen += 1;
+                            seen
+                        });
+                    f["number"] = json!(*n);
+                }
+            }
+            let accepted = fixes.iter().take_while(|(_, f)| f["check"] == "ok").count();
+            case["fixes"] = Value::Array(fixes.into_iter().map(|(_, f)| f).collect());
             if accepted == 0 {
-                case["guidance"] = json!(structural::guidance(&case));
+                case["guidance"] = json!(structural::guidance(case));
             }
             if !self.opt.json && (!self.opt.audit || accepted > 0) {
-                terminal::finish(&case, self.opt.short)
+                if self.opt.audit || i != 0 {
+                    terminal::cause(self.root, case, self.opt.short);
+                }
+                if accepted > 0 && (!self.opt.audit || case["category"] == "copy") {
+                    terminal::heading(self.opt.short);
+                }
+                for f in &list(&case["fixes"])[..accepted] {
+                    terminal::fix(self.root, f, self.opt.short);
+                }
+                terminal::finish(case, self.opt.short);
             }
-            report["cases"][i] = case;
         }
         if self.opt.audit {
             report["examined"] = json!(total);
@@ -811,9 +940,14 @@ mod tests {
     #[test]
     fn distant_edits_have_separate_hunks_and_translated_line_numbers() {
         let src = "old\nkeep\n1\n2\nPRIVATE TEXT\n4\n5\nkeep\nold\n";
-        let mut c = Candidate::one("edit", edit("a.rs", src, 0..3, "a\nb").unwrap());
+        let src: Source = Arc::from(src);
+        let mut c = Candidate::one(
+            Kind::Compiler,
+            "edit",
+            edit("a.rs", &src, 0..3, "a\nb").unwrap(),
+        );
         let i = src.rfind("old").unwrap();
-        c.edits.push(edit("a.rs", src, i..i + 3, "new").unwrap());
+        c.edits.push(edit("a.rs", &src, i..i + 3, "new").unwrap());
         let patch = c.patch();
         assert!(!patch.contains("PRIVATE"));
         assert!(patch.contains("@@ -1,2 +1,3 @@"), "{patch}");

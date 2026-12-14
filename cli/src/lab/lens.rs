@@ -178,7 +178,7 @@ struct Evidence {
 fn probe(
     ctx: &mut Lab<'_>,
     file: &str,
-    src: &str,
+    src: &Source,
     call: &Call<'_>,
     name: Option<&str>,
     pkg: Option<&str>,
@@ -192,7 +192,7 @@ fn probe(
     let end = start + injected.len() - range.len();
     let patch = edit(file, src, range, &injected).ok_or("Unknown call range")?;
     let command = ctx.trial(
-        &Candidate::one("Signature probe", patch),
+        &Candidate::one(Kind::Compiler, "Signature probe", patch),
         pkg.into_iter().collect(),
         "Identify callee and result lifetime",
     )?;
@@ -248,7 +248,7 @@ fn probe(
     Ok(evidence)
 }
 
-fn tie(file: &str, src: &str, sig: &Signature, arg: usize) -> Option<Candidate> {
+fn tie(file: &str, src: &Source, sig: &Signature, arg: usize) -> Option<Candidate> {
     let target = sig.inputs.iter().nth(arg)?;
     let ty = match target {
         FnArg::Typed(p) => p.ty.as_ref(),
@@ -264,12 +264,13 @@ fn tie(file: &str, src: &str, sig: &Signature, arg: usize) -> Option<Candidate> 
         range.end += 1;
     }
     Some(Candidate::one(
+        Kind::Signature,
         "Loosen the signature",
         edit(file, src, range, "")?,
     ))
 }
 
-fn reorder(file: &str, src: &str, call: &Call<'_>, conflict: &Value) -> Option<Candidate> {
+fn reorder(file: &str, src: &Source, call: &Call<'_>, conflict: &Value) -> Option<Candidate> {
     let loc = call.local?;
     if conflict["file"] != file {
         return None;
@@ -300,6 +301,7 @@ fn reorder(file: &str, src: &str, call: &Call<'_>, conflict: &Value) -> Option<C
         &src[local.clone()]
     );
     Some(Candidate::one(
+        Kind::EffectOrder,
         "Move the operation first",
         edit(file, src, local.start..end, &code)?,
     ))
@@ -316,7 +318,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     ) else {
         return Ok(());
     };
-    let Some(src) = source(ctx.scratch, file) else {
+    let Some(src) = ctx.original(file) else {
         return Ok(());
     };
     let Ok(ast) = syn::parse_file(&src) else {
@@ -348,7 +350,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     let mut candidate = None;
     let mut ties = vec![];
     if let Some((path, line, col)) = &data.def {
-        if let Some(def_src) = source(ctx.scratch, path) {
+        if let Some(def_src) = ctx.original(path) {
             if let Ok(parsed) = syn::parse_file(&def_src) {
                 let mut def = Definition {
                     line: *line,
@@ -386,7 +388,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
                     if ties.contains(&call.arg) {
                         candidate = tie(path, &def_src, sig, call.arg);
                         if let Some(e) = candidate.as_ref().and_then(|c| c.edits.first()) {
-                            let start = e["start"].as_u64().unwrap() as usize;
+                            let start = e.range.start;
                             let prefix = &def_src[..start];
                             let row = prefix.matches('\n').count() + 1;
                             let column = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
@@ -397,7 +399,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
                                 "Why the borrow lasts",
                                 row,
                                 column,
-                                column + e["before"].as_str().unwrap().trim().chars().count(),
+                                column + e.before().trim().chars().count(),
                             ));
                         }
                     }
@@ -444,7 +446,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     if call.local.is_some() {
         let end = call.expr.span().byte_range().end;
         if let Some(e) = edit(file, &src, end..end, ".to_owned()") {
-            options.push(Candidate::one("Own the result", e).family(7))
+            options.push(Candidate::one(Kind::Owned, "Own the result", e).family(7))
         }
     }
     let defined = data.def.map(|(p, l, c)| format!("{p}:{l}:{c}"));
@@ -462,7 +464,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
 // A second class of over-constrained signatures can cause a failure at
 // the call itself. Test a weaker input requirement in a separate candidate.
 // This is an experiment, not evidence that the program is equivalent.
-fn weaken_input(file: &str, src: &str, sig: &Signature, arg: usize) -> Option<Candidate> {
+fn weaken_input(file: &str, src: &Source, sig: &Signature, arg: usize) -> Option<Candidate> {
     let mut range;
     let title;
     match sig.inputs.iter().nth(arg)? {
@@ -499,7 +501,11 @@ fn weaken_input(file: &str, src: &str, sig: &Signature, arg: usize) -> Option<Ca
     while src.as_bytes().get(range.end) == Some(&b' ') {
         range.end += 1;
     }
-    Some(Candidate::one(title, edit(file, src, range, "")?))
+    Some(Candidate::one(
+        Kind::Signature,
+        title,
+        edit(file, src, range, "")?,
+    ))
 }
 
 // A no-argument method consisting of one field update may reserve the
@@ -507,7 +513,7 @@ fn weaken_input(file: &str, src: &str, sig: &Signature, arg: usize) -> Option<Ca
 // This is a separate API trade-off and may fail Rust's privacy check.
 fn expand_update(
     file: &str,
-    src: &str,
+    src: &Source,
     call: &Call<'_>,
     def_src: &str,
     body: &syn::Block,
@@ -539,6 +545,7 @@ fn expand_update(
     let receiver = &src[m.receiver.span().byte_range()];
     let suffix = &def_src[field.base.span().byte_range().end..expr.span().byte_range().end];
     Some(Candidate::one(
+        Kind::Field,
         "Update only the field",
         edit(
             file,
@@ -574,7 +581,7 @@ pub(super) fn inspect(
     else {
         return Ok(());
     };
-    let Some(src) = source(ctx.scratch, file) else {
+    let Some(src) = ctx.original(file) else {
         return Ok(());
     };
     let Ok(ast) = syn::parse_file(&src) else {
@@ -595,7 +602,7 @@ pub(super) fn inspect(
     let Some((path, line, col)) = data.def else {
         return Ok(());
     };
-    let Some(def_src) = source(ctx.scratch, &path) else {
+    let Some(def_src) = ctx.original(&path) else {
         return Ok(());
     };
     let Ok(parsed) = syn::parse_file(&def_src) else {
