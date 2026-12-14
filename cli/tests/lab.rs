@@ -2,6 +2,7 @@
 use cargo_borrowmap::list;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+mod support;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,15 +10,7 @@ use std::process::Command;
 struct Fixture(PathBuf);
 impl Fixture {
     fn new(name: &str, src: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "borrowmap-lab-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&dir).unwrap();
+        let dir = support::temp_dir(name);
         fs::create_dir(dir.join("src")).unwrap();
         fs::write(
             dir.join("Cargo.toml"),

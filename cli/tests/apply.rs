@@ -1,19 +1,13 @@
 use cargo_borrowmap::{apply, workspace};
 use serde_json::{json, Value};
+mod support;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Temp {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "bm-apply-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&dir).unwrap();
+        let dir = support::temp_dir("apply");
         let temp = Temp(dir.canonicalize().unwrap());
         temp.put("src/a.rs", "/* ν */ abc\r\n");
         temp.put("src/b.rs", "first\nsecond\n");

@@ -1,5 +1,6 @@
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+mod support;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -7,15 +8,7 @@ use std::process::{Command, Output, Stdio};
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Temp {
-        let p = std::env::temp_dir().join(format!(
-            "bm-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&p).unwrap();
+        let p = support::temp_dir("check");
         Temp(p)
     }
 }

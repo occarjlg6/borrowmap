@@ -1,5 +1,6 @@
 //! Exercise the real check and the scratch copy without registry dependencies.
 use serde_json::Value;
+mod support;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -7,15 +8,7 @@ use std::process::Command;
 struct Project(PathBuf);
 impl Project {
     fn new(source: &str) -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "bm-audit-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&path).unwrap();
+        let path = support::temp_dir("audit");
         let project = Self(path);
         fs::write(
             project.0.join("Cargo.toml"),
