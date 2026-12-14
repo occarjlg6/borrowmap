@@ -8,7 +8,11 @@ import os
 from pathlib import Path
 import re
 from statistics import median
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cost
 
 PRIVATE = Path(__file__).resolve().parent / "private"
 
@@ -26,10 +30,13 @@ def first_accepted(path, index):
         code = "unknown"
     for fix in case["fixes"]:
         if fix["check"] == "ok" and (report.get("schema") == 3 or fix.get("number")):
-            rank = fix["class"]
-            if type(rank) is not int or rank not in range(6):
-                raise ValueError("Invalid cost class in report.")
-            return code, rank
+            edits = fix.get("edits")
+            if not isinstance(edits, list) or not edits or not all(
+                isinstance(e, dict) and isinstance(e.get("before"), str)
+                and isinstance(e.get("replacement"), str) for e in edits
+            ):
+                raise ValueError("Expected text edits for a checked fix.")
+            return code, cost.classify(edits)
     return code, None
 
 
@@ -57,7 +64,7 @@ def observation(args, today):
     # its path, diagnostic IDs, rendered text, edits, commands or test output.
     return {
         "incident": args.incident, "date": today.isoformat(), "case": args.case,
-        "read": bool(args.report), "code": code, "first_class": top,
+        "read": bool(args.report), "code": code, "first_class": top, "rubric": "changed-tokens-v1",
         "chosen": args.chosen.strip(), "reference_class": args.reference,
         "printed_by_rustc": args.rustc == "yes" if top is not None else None,
         "changed": args.changed, "voluntary": args.voluntary,
@@ -95,6 +102,7 @@ def metrics(rows, start, today):
         "Read": sum(row["read"] for row in rows),
         "Offered": len(offered),
         "Cheapest": len(cheapest),
+        "Unrated": sum(r["first_class"] == cost.UNRATED for r in offered),
         "Worse": len(worse),
         "New": sum(not r["printed_by_rustc"] for r in cheapest),
         "Wait": round(median(waits), 6) if waits else None,

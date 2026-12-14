@@ -27,6 +27,7 @@ def stats(scores):
     result = {"cases": len(scores)}
     for k in names:
         result[k] = sum(s[k] for s in scores)
+    result["unrated"] = sum(s.get("unrated", False) for s in scores)
     for k in names[1:]:
         denominator = result["errors" if k == "read" else "cases"]
         result[k + "_pct"] = round(100 * result[k] / denominator, 1) if denominator else None

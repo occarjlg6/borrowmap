@@ -18,6 +18,9 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import cost
+
 ALL = ["--workspace", "--keep-going"]
 VERSION = "borrowmap:hard:v1:"
 
@@ -187,18 +190,18 @@ class Replay:
         rows = []
         sample = self.cases[name]
         for edit in finding["fixes"]:
-            if edit["check"] != "ok":
+            if edit["check"] != "ok" or (not legacy and not edit.get("number")):
                 continue
-            src = transform(key(msg)[0], sample["before"], edit["edits"])
+            # Macro expansions may have their primary span in the standard
+            # library. Only edits of this fixture's own source can be replayed.
+            src = transform(f"{name}/src/lib.rs", sample["before"], edit["edits"])
             if not self.accepted(name, msg, src):
                 raise RuntimeError(f"{name} independent replay of accepted candidate failed")
             copying = copies(src) > copies(sample["before"])
             if legacy:
                 rank = legacy_rank(edit, copying)
             else:
-                rank = edit["class"]
-                if not isinstance(rank, int) or not 0 <= rank <= 5:
-                    raise ValueError(f"{name} invalid cost rank {rank}")
+                rank, copying = cost.measure(edit["edits"])
             rows.append(dict(rank=rank, copies=copying,
                              printed=src in self.hint_programs[key(msg)],
                              reference=src == sample["after"]))
@@ -287,6 +290,7 @@ def summarize(details, waits):
     return dict(errors=total, **metrics,
                 wait=round(statistics.median(waits), 4),
                 accepted=sum(d.get("accepted", 0) for d in details.values()),
+                unrated=sum((d.get("top") or {}).get("rank")==cost.UNRATED for d in details.values()),
                 matching_first=sum((d.get("top") or {}).get("reference", False) for d in details.values()),
                 no_offer_unexplained=sum(not d.get("offered") and not d.get("explained")
                                          for d in details.values()))
@@ -322,6 +326,7 @@ def benchmark(opt, output):
             scores["version"] = run([str(cli), "--version"], path)[0].strip()
             levels = list(range(9)) if opt.ladder else [opt.max_family]
             scores["runs"] = {}
+            scores["rubric"] = "legacy" if opt.legacy else "changed-tokens-v1"
             root = path / "trial"
             generate(root, cases)
             for phase in levels:

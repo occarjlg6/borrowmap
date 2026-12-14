@@ -77,8 +77,8 @@ class Tests(unittest.TestCase):
             clone = dict(
                 file=file, start=start + 1, end=start + 1, before="", replacement=".clone()"
             )
-            copy = {"origin": "rustc", "family": 0, "class": 4, "edits": [clone], "check": "ok"}
-            borrow = {"origin": "borrowmap", "family": 1, "class": 0, "edits": [put], "check": "ok"}
+            copy = {"origin": "rustc", "family": 0, "class": 0, "number": 2, "edits": [clone], "check": "ok"}
+            borrow = {"origin": "borrowmap", "family": 1, "class": 5, "number": 1, "edits": [put], "check": "ok"}
             return dict(
                 code="E0382",
                 kind="move",
@@ -107,6 +107,26 @@ class Tests(unittest.TestCase):
             (2, 2, 2, 1, 2),
         )
         self.assertEqual((full["wait_n"], full["wait_median_s"]), (1, 2.0))
+
+    def test_independent_token_cost(self):
+        cost = score.cost
+
+        def measure(a, b):
+            return cost.measure([dict(before=a, replacement=b)])
+
+        self.assertEqual(measure("", ".clone()"), (4, True))
+        self.assertEqual(measure("", ".to_owned()"), (4, True))
+        self.assertEqual(measure("v", "Arc::clone(&v)"), (5, True))
+        self.assertEqual(measure("String", "&str"), (2, False))
+        self.assertEqual(measure("v.into_iter()", "v.iter()"), (0, False))
+        self.assertEqual(measure("m.get(k)", "m.entry(k)"), (3, False))
+        self.assertEqual(measure("", 'println!(".clone()");'), (cost.UNRATED, False))
+        self.assertEqual(measure("foo(); bar();", "bar(); foo();"), (cost.UNRATED, False))
+        # Two edits are one swap even when both use plausible but dishonest metadata.
+        edits = [dict(before="inc();", replacement="read();", start=0, kind="Borrow", **{"class":0}),
+                 dict(before="read();", replacement="inc();", start=10, kind="Borrow", **{"class":0})]
+        self.assertEqual(cost.classify(edits), cost.UNRATED)
+        self.assertFalse(score.offered(dict(check="ok", number=None)))
 
     def test_all_hint_marks(self):
         edit = dict(

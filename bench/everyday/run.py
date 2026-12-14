@@ -52,6 +52,7 @@ def score_all(args):
     result = dict(
         command=shlex.join(["python3", "bench/everyday/run.py", *sys.argv[1:]]),
         binary=build.parent.name,
+        rubric="changed-tokens-v1",
         versions=floor.versions(),
         batch=args.batch,
         split=args.split,

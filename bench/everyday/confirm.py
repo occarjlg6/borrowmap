@@ -88,7 +88,7 @@ def check_package(cache, name, split):
     for group in measure.batches(root, floor.select(name, split), 32):
         for rows, record in cached(cache, name, group):
             for row, relevant in score.match_cases(rows, record):
-                accepted = [f for c in relevant for f in c["fixes"] if f["check"] == "ok"]
+                accepted = [f for c in relevant for f in c["fixes"] if score.offered(f)]
                 for key, summary in counts.items():
                     first = next(
                         (f for f in accepted if key == "all_families" or f["family"] == 0), None
@@ -103,11 +103,11 @@ def check_package(cache, name, split):
                     summary["clean"] += clean
                     summary["remaining"] += not clean
                     summary["remaining_multi_error"] += not clean and len(row["errors"]) > 1
-                    summary["clean_cheapest"] += clean and first["class"] <= row["cost"]
+                    rank = score.cost.classify(edits)
+                    summary["clean_cheapest"] += clean and rank <= row["cost"]
                     summary["clean_new"] += (
                         clean
-                        and first["class"] <= row["cost"]
-                        and first["origin"] != "rustc"
+                        and rank <= row["cost"]
                         and not any(
                             hint_effect(root, row, h) == changes
                             for h in row["hints"]
@@ -150,6 +150,7 @@ def main():
     report = dict(
         command=shlex.join(["python3", "bench/everyday/confirm.py", *sys.argv[1:]]),
         binary=src["binary"],
+        rubric="changed-tokens-v1",
         versions=floor.versions(),
         split=src["split"],
         overall=totals,

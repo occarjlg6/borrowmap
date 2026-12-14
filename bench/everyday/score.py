@@ -1,7 +1,16 @@
 """One score per mutation. The ordered report, not this script, chooses the fix."""
 
 from collections import Counter
+from pathlib import Path
+import sys
 import sample
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cost
+
+
+def offered(fix):
+    return fix["check"] == "ok" and isinstance(fix.get("number"), int) and fix["number"] > 0
 
 
 def identify(case):
@@ -56,7 +65,7 @@ def scores(root, batch, rows, record, through):
     for row, relevant in match_cases(rows, record):
         # Use the first accepted recommendation in actual CLI order across
         # the diagnostics for an edit. Do not select the best retroactively.
-        accepted = [f for c in relevant for f in c["fixes"] if f["check"] == "ok"]
+        accepted = [f for c in relevant for f in c["fixes"] if offered(f)]
         effects = {}
         for family in range(through + 1):
             first = next((f for f in accepted if f["family"] <= family), None)
@@ -71,11 +80,13 @@ def scores(root, batch, rows, record, through):
                 worse=False,
                 new=False,
                 exact=False,
+                unrated=False,
             )
             if family == through:
                 result.update(batch=batch, wait=record["cli"] - record["check"])
             if first:
-                cheapest = first["class"] <= row["cost"]
+                rank, copying = cost.measure(first["edits"])
+                cheapest = rank <= row["cost"]
                 if id(first) not in effects:
                     changed = after(root, rows, first["edits"])
                     exact = changed == after(root, rows, [], omit=row)
@@ -88,7 +99,8 @@ def scores(root, batch, rows, record, through):
                 exact, from_hint = effects[id(first)]
                 result.update(
                     cheapest=cheapest,
-                    worse=first["class"] == 4 and row["cost"] != 4,
+                    worse=copying and row["cost"] != 4,
+                    unrated=rank == cost.UNRATED,
                     new=cheapest and not from_hint,
                     exact=exact,
                 )

@@ -22,10 +22,11 @@ class StudyTest(unittest.TestCase):
             "cases": [
                 {"code": "E0502", "id": "sensitive-name", "fixes": [
                     {"class": 0, "check": "partial"},
-                    {"class": 2, "check": "ok", "patch": "sensitive-source"},
-                    {"class": 4, "check": "ok"},
+                    {"class": 0, "check": "ok", "patch": "sensitive-source",
+                     "edits": [{"before": "String", "replacement": "&str"}]},
+                    {"class": 0, "check": "ok", "edits": [{"before": "", "replacement": ".clone()"}]},
                 ]},
-                {"code": "E0382", "fixes": [{"class": 4, "check": "ok"}]},
+                {"code": "E0382", "fixes": [{"class": 0, "check": "ok", "edits": [{"before": "", "replacement": ".clone()"}]}]},
                 {"code": "E0507", "fixes": [{"class": 0, "check": "rejected"}]},
             ],
         }))
@@ -37,6 +38,17 @@ class StudyTest(unittest.TestCase):
         return self.invoke("add", incident, str(self.report), "--case", str(num),
                            "--chosen", "release earlier", "--class", str(rank),
                            "--rustc", "no", "--insight", insight, *options)
+
+    def test_independent_cost_and_blocked_results(self):
+        report = json.loads(self.report.read_bytes())
+        report["schema"] = 4
+        fixes = report["cases"][0]["fixes"]
+        fixes[2]["number"] = 1
+        self.report.write_text(json.dumps(report))
+        self.assertEqual(log.first_accepted(self.report, 1), ("E0502", 4))
+        fixes[2]["edits"] = [{"before": "f();g();", "replacement": "g();f();"}]
+        self.report.write_text(json.dumps(report))
+        self.assertEqual(log.first_accepted(self.report, 1), ("E0502", 6))
 
     def test_metrics_and_projection(self):
         self.invoke("start")
