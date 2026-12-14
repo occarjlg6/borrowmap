@@ -187,7 +187,8 @@ fn generate_in(src: &Source, file: &str, case: &Value, out: &mut Vec<Candidate>)
         );
     } else {
         fields(&near, primary, &mut offers);
-        if matches!(code, "E0499" | "E0502" | "E0503") {
+        if matches!(code, "E0499" | "E0502" | "E0503" | "E0506") {
+            observed_value(&near, primary.site.start, &mut offers);
             delay(&near, primary.site.start, &mut offers);
         }
         if matches!(code, "E0502" | "E0505" | "E0506" | "E0597") {
@@ -307,6 +308,32 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
             "&"
         };
         offers.propose(1, Kind::Borrow, "Borrow the value", at..at, prefix);
+        if code == "E0382" && near.marks.iter().any(|m| m.label.contains("closure")) {
+            for s in near.blocks.iter().flat_map(|b| &b.stmts) {
+                let Stmt::Local(l) = s else { continue };
+                let (Pat::Ident(p), Some(init)) = (&l.pat, &l.init) else {
+                    continue;
+                };
+                if init.expr.span().byte_range() != range || p.subpat.is_some() {
+                    continue;
+                }
+                let Some(e) = edit(offers.file, offers.src, at..at, "&mut ") else {
+                    continue;
+                };
+                let mut c =
+                    Candidate::one(Kind::Borrow, "Reborrow the mutable closure", e).family(1);
+                if let Some(t) = p.mutability {
+                    let start = t.span.byte_range().start;
+                    let end = p.ident.span().byte_range().start;
+                    if offers.src[t.span.byte_range().end..end].trim().is_empty() {
+                        c.edits
+                            .extend(edit(offers.file, offers.src, start..end, ""));
+                    }
+                }
+                offers.out.push(c);
+                break;
+            }
+        }
         if matches!(expr, Expr::Field(_)) && code == "E0382" {
             offers.propose(
                 7,
@@ -543,6 +570,62 @@ fn fields(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>) {
 /// Preserve when a value was observed. Restrict changes to a binding's
 /// initializer containing rustc's borrow site. Never turn a write through
 /// a reference into a write to an unrelated copy.
+// If the actual later use is a dereference, keep the value at the
+// original read. In particular, changing the order of count() and bump()
+// can compile and return the wrong answer. Retain all other statements.
+fn observed_value(near: &Nearby<'_, '_>, pos: usize, offers: &mut Offers<'_>) {
+    for pin in near.marks.iter().filter(|m| m.role == "origin") {
+        let Some((stmts, i, _)) = near.block(pin.site.start, pos) else {
+            continue;
+        };
+        let Stmt::Local(l) = &stmts[i] else { continue };
+        let (Pat::Ident(binding), Some(init)) = (&l.pat, &l.init) else {
+            continue;
+        };
+        if init.diverge.is_some()
+            || binding.by_ref.is_some()
+            || binding.mutability.is_some()
+            || binding.subpat.is_some()
+            || !l.attrs.is_empty()
+        {
+            continue;
+        }
+        let span = init.expr.span().byte_range();
+        if !span.contains(&pin.site.start) {
+            continue;
+        }
+        let Some(deref) = near.exprs.iter().find_map(|e| {
+            let Expr::Unary(u) = e else { return None };
+            let r = u.span().byte_range();
+            (r.start > pos
+                && matches!(u.op, syn::UnOp::Deref(_))
+                && matches!(u.expr.as_ref(),Expr::Path(p) if p.path.is_ident(&binding.ident))
+                && near
+                    .marks
+                    .iter()
+                    .any(|m| m.role == "last_use" && r.contains(&m.site.start)))
+            .then(|| u.op.span().byte_range())
+        }) else {
+            continue;
+        };
+        let change = match init.expr.as_ref() {
+            Expr::Reference(r) if r.mutability.is_none() && place(&r.expr) => {
+                edit(offers.file, offers.src, r.and_token.span.byte_range(), "")
+            }
+            Expr::Call(_) | Expr::MethodCall(_) => {
+                edit(offers.file, offers.src, span.start..span.start, "*")
+            }
+            _ => None,
+        };
+        if let (Some(a), Some(b)) = (change, edit(offers.file, offers.src, deref, "")) {
+            let mut c =
+                Candidate::one(Kind::Snapshot, "Read the value before the update", a).family(3);
+            c.edits.push(b);
+            offers.out.push(c);
+        }
+    }
+}
+
 fn snapshot(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>) {
     let locals = near
         .blocks

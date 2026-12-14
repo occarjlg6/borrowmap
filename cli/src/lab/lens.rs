@@ -23,6 +23,7 @@ struct Finder<'a> {
     line: usize,
     col: usize,
     local: Option<&'a syn::Local>,
+    input_error: bool,
     call: Option<Call<'a>>,
 }
 
@@ -42,6 +43,8 @@ impl<'a> Visit<'a> for Finder<'a> {
                 c.args
                     .iter()
                     .position(|a| at(a.span(), self.line, self.col))
+                    // E0521 can cover the entire single-argument call.
+                    .or_else(|| (self.input_error && c.args.len() == 1).then_some(0))
                     .map(|arg| Call {
                         expr,
                         callee: name.to_owned(),
@@ -76,6 +79,13 @@ impl<'a> Visit<'a> for Finder<'a> {
         // conversion often just prepares an argument for that call.
         if found.is_some() {
             self.call = found;
+            // For an error at the receiver rather than the result, inspect
+            // the actual method on the binding, e.g. cursor.next().len().
+            if let Expr::MethodCall(m) = expr {
+                if self.input_error && matches!(m.receiver.as_ref(), Expr::MethodCall(_)) {
+                    self.visit_expr(&m.receiver);
+                }
+            }
         } else {
             syn::visit::visit_expr(self, expr)
         }
@@ -437,6 +447,7 @@ pub(super) fn preload(ctx: &mut Lab<'_>, cases: &[Value]) -> Result<()> {
                 line: pin["line"].as_u64().unwrap_or(1) as usize,
                 col: pin["col"].as_u64().unwrap_or(1) as usize,
                 local: None,
+                input_error: role == "conflict" && matches!(name(&case["code"]), "E0597" | "E0521"),
                 call: None,
             };
             finder.visit_file(&ast);
@@ -574,6 +585,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
         line: line as usize,
         col: col as usize,
         local: None,
+        input_error: false,
         call: None,
     };
     finder.visit_file(&ast);
@@ -828,6 +840,7 @@ pub(super) fn inspect(
         line: line as usize,
         col: col as usize,
         local: None,
+        input_error: matches!(name(&case["code"]), "E0597" | "E0521"),
         call: None,
     };
     finder.visit_file(&ast);
@@ -854,6 +867,14 @@ pub(super) fn inspect(
     };
     def.visit_file(&parsed);
     if let Some(sig) = def.sig {
+        if case["code"] == "E0597" && call.method && call.arg == 0 {
+            if let Some(mut c) = tie(&path, &def_src, sig, 0) {
+                c.title = "Let the receiver borrow end independently".into();
+                c.edits[0].confirmed =
+                    data.compiler && !def_src[sig.span().byte_range()].contains("#[");
+                options.push(c.family(2));
+            }
+        }
         if let Some(mut c) = weaken_input(&path, &def_src, sig, call.arg) {
             c.edits[0].confirmed =
                 data.compiler && !def_src[sig.span().byte_range()].contains("#[");

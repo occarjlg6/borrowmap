@@ -9,7 +9,7 @@ fn covers(node: &impl Spanned, at: usize) -> bool {
 
 pub(super) fn generate(ctx: &mut Lab<'_>, case: &Value, out: &mut Vec<Candidate>) -> Option<()> {
     let code = name(&case["code"]);
-    if !matches!(code, "E0499" | "E0502" | "E0503" | "E0716") {
+    if !matches!(code, "E0499" | "E0502" | "E0503" | "E0716" | "E0597") {
         return None;
     }
     let conflict = primary(case);
@@ -42,7 +42,13 @@ impl<'a> Visit<'a> for References<'_> {
         let Some(i) = b.stmts.iter().position(|stmt| covers(stmt, self.at)) else {
             return;
         };
+        if matches!(self.code, "E0499" | "E0502") {
+            self.argument(&b.stmts[i]);
+        }
         match self.code {
+            "E0597" if i > 0 => {
+                self.box_value(&b.stmts[i - 1], &b.stmts[i]);
+            }
             "E0716" => {
                 self.fallback(&b.stmts[i]);
             }
@@ -53,6 +59,12 @@ impl<'a> Visit<'a> for References<'_> {
             _ => {}
         }
         syn::visit::visit_block(self, b);
+    }
+    fn visit_expr_if(&mut self, e: &'a syn::ExprIf) {
+        if self.code == "E0499" && covers(e, self.at) {
+            self.take_option(e);
+        }
+        syn::visit::visit_expr_if(self, e);
     }
     fn visit_expr_method_call(&mut self, call: &'a syn::ExprMethodCall) {
         if self.code == "E0502" && covers(call, self.at) {
@@ -291,6 +303,184 @@ impl References<'_> {
                 (it.method.span().byte_range(), "iter"),
                 (val.span().byte_range(), &lookup),
             ],
+        )
+    }
+}
+
+impl References<'_> {
+    // Only the entire expression of a statement is unconditionally
+    // evaluated. Never move an argument out of a branch, &&, loop or guard.
+    fn argument(&mut self, stmt: &Stmt) -> Option<()> {
+        let mut expr = match stmt {
+            Stmt::Local(l) if l.attrs.is_empty() => &*l.init.as_ref()?.expr,
+            Stmt::Expr(e, _) => e,
+            _ => return None,
+        };
+        let start = stmt.span().byte_range().start;
+        if self.src[start..].starts_with('#') {
+            return None;
+        }
+        let (value, preferred, kind, title) = loop {
+            match expr {
+                Expr::Assign(a)
+                    if matches!(a.right.as_ref(), Expr::Lit(_) | Expr::Path(_))
+                        || matches!(a.right.as_ref(),Expr::Unary(u) if matches!(u.op,syn::UnOp::Neg(_))
+                        && matches!(u.expr.as_ref(),Expr::Lit(_))) =>
+                {
+                    let Expr::Index(index) = a.left.as_ref() else {
+                        return None;
+                    };
+                    if !covers(&index.index, self.at)
+                        || !matches!(index.expr.as_ref(), Expr::Path(_))
+                        || !self.origins().any(|at| covers(&index.expr, at))
+                    {
+                        return None;
+                    }
+                    let calc = match index.index.as_ref() {
+                        Expr::Binary(b) if matches!(b.right.as_ref(), Expr::Lit(_)) => &*b.left,
+                        e => e,
+                    };
+                    let Expr::MethodCall(len) = calc else {
+                        return None;
+                    };
+                    if len.method != "len"
+                        || !len.args.is_empty()
+                        || self.text(&len.receiver) != self.text(&index.expr)
+                    {
+                        return None;
+                    }
+                    break (
+                        &*index.index,
+                        "index",
+                        Kind::Snapshot,
+                        "Compute the index before the mutable access",
+                    );
+                }
+                Expr::MethodCall(m) if covers(&m.receiver, self.at) => {
+                    expr = &m.receiver;
+                }
+                Expr::MethodCall(m) if m.args.len() == 1 => {
+                    let arg = m.args.first()?;
+                    if !covers(arg, self.at)
+                        || !self.origins().any(|at| covers(&m.receiver, at))
+                        || !matches!(arg, Expr::Call(_) | Expr::MethodCall(_) | Expr::Block(_))
+                        || syntax::Control::expr(arg)
+                    {
+                        return None;
+                    }
+                    match m.receiver.as_ref() {
+                        Expr::Path(_) => {}
+                        Expr::Index(i)
+                            if matches!(i.expr.as_ref(), Expr::Path(_))
+                                && matches!(i.index.as_ref(), Expr::Lit(_)) => {}
+                        _ => return None,
+                    }
+                    break (
+                        arg,
+                        "argument",
+                        Kind::Argument,
+                        "Evaluate the argument before borrowing the receiver",
+                    );
+                }
+                Expr::Call(c) if c.args.len() == 2 && matches!(c.func.as_ref(), Expr::Path(_)) => {
+                    let Expr::Reference(first) = c.args.first()? else {
+                        return None;
+                    };
+                    if first.mutability.is_some()
+                        || !self.origins().any(|at| covers(first, at))
+                        || !matches!(first.expr.as_ref(),Expr::Unary(d) if matches!(d.op,syn::UnOp::Deref(_)) && matches!(d.expr.as_ref(),Expr::Path(_)))
+                        || !matches!(c.args.last()?, Expr::Closure(f) if covers(f,self.at))
+                    {
+                        return None;
+                    }
+                    break (
+                        &*first.expr,
+                        "snapshot",
+                        Kind::Snapshot,
+                        "Take the value before creating the callback",
+                    );
+                }
+                _ => return None,
+            }
+        };
+        let id = [preferred, "local_value", "input_value"]
+            .into_iter()
+            .find(|id| !syntax::uses(self.src, id))?;
+        let prefix = format!(
+            "let {id} = {};{}",
+            self.text(value),
+            local::indent(self.src, start)
+        );
+        self.propose(
+            kind,
+            title,
+            &[(start..start, &prefix), (value.span().byte_range(), id)],
+        )
+    }
+
+    fn take_option(&mut self, e: &syn::ExprIf) -> Option<()> {
+        let Expr::Let(cond) = e.cond.as_ref() else {
+            return None;
+        };
+        let Pat::TupleStruct(pat) = cond.pat.as_ref() else {
+            return None;
+        };
+        let Stmt::Expr(Expr::MethodCall(take), Some(semi)) = e.then_branch.stmts.first()? else {
+            return None;
+        };
+        if !pat.path.is_ident("Some")
+            || pat.elems.len() != 1
+            || !matches!(pat.elems.first()?, Pat::Ident(_))
+            || !matches!(cond.expr.as_ref(), Expr::Path(_))
+            || !covers(take, self.at)
+            || !self.origins().any(|at| covers(cond, at))
+            || take.method != "take"
+            || !take.attrs.is_empty()
+            || !take.args.is_empty()
+            || self.text(&take.receiver) != self.text(&cond.expr)
+        {
+            return None;
+        }
+        let start = take.span().byte_range().start;
+        let mut end = semi.span.byte_range().end;
+        if self.src[start..end].contains('/') {
+            return None;
+        }
+        let gap = &self.src[end..];
+        end += gap.len() - gap.trim_start().len();
+        let pos = cond.expr.span().byte_range().end;
+        self.propose(
+            Kind::Take,
+            "Take the option once in the pattern",
+            &[(pos..pos, ".take()"), (start..end, "")],
+        )
+    }
+
+    fn box_value(&mut self, previous: &Stmt, stmt: &Stmt) -> Option<()> {
+        let Stmt::Local(l) = previous else {
+            return None;
+        };
+        let Pat::Ident(binding) = &l.pat else {
+            return None;
+        };
+        let Stmt::Expr(Expr::Call(call), None) = stmt else {
+            return None;
+        };
+        let Expr::Reference(arg) = call.args.first()? else {
+            return None;
+        };
+        if self.text(&call.func) != "Box::new"
+            || call.args.len() != 1
+            || !covers(arg, self.at)
+            || arg.mutability.is_some()
+            || !matches!(arg.expr.as_ref(),Expr::Path(p) if p.path.is_ident(&binding.ident))
+        {
+            return None;
+        }
+        self.propose(
+            Kind::MoveValue,
+            "Move the local value into the box",
+            &[(arg.and_token.span.byte_range(), "")],
         )
     }
 }

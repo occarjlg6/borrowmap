@@ -92,6 +92,7 @@ impl<'a> Visit<'a> for Idioms<'_> {
     fn visit_expr_for_loop(&mut self, expr: &'a syn::ExprForLoop) {
         if covers(expr, self.at) && self.suspension.is_none() {
             self.retain(expr);
+            self.first_item(expr);
         }
         syn::visit::visit_expr_for_loop(self, expr);
     }
@@ -327,6 +328,48 @@ impl Idioms<'_> {
             Kind::Scope,
             "Release the guard before awaiting",
             start..end,
+            &after,
+        )
+    }
+}
+
+impl Idioms<'_> {
+    fn first_item(&mut self, expr: &syn::ExprForLoop) -> Option<()> {
+        let Expr::MethodCall(limit) = expr.expr.as_ref() else {
+            return None;
+        };
+        let Expr::MethodCall(iter) = limit.receiver.as_ref() else {
+            return None;
+        };
+        let Pat::Ident(binding) = expr.pat.as_ref() else {
+            return None;
+        };
+        if expr.label.is_some()
+            || !expr.attrs.is_empty()
+            || binding.mutability.is_some()
+            || binding.by_ref.is_some()
+            || binding.subpat.is_some()
+            || syntax::Control::stmts(&expr.body.stmts)
+            || limit.method != "take"
+            || limit.args.len() != 1
+            || self.text(limit.args.first()?) != "1"
+            || iter.method != "iter"
+            || !iter.args.is_empty()
+            || !plain(&iter.receiver)
+            || !covers(&expr.body, self.at)
+        {
+            return None;
+        }
+        let header = expr.span().byte_range().start..expr.body.span().byte_range().start;
+        let after = format!(
+            "if let Some(ref {}) = {}.first().copied() ",
+            binding.ident,
+            self.text(&iter.receiver)
+        );
+        self.emit(
+            Kind::Snapshot,
+            "Copy the first item before changing the collection",
+            header,
             &after,
         )
     }

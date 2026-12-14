@@ -104,6 +104,8 @@ pub(super) enum CandidateKind {
     Order,
     Delay,
     Temporary,
+    Argument,
+    MoveValue,
     Reuse,
     Lookup,
     EffectOrder,
@@ -243,6 +245,7 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
             (0, 0, "remove explicit copy")
         }
         Field => {
+            tier = SafetyTier::Review;
             d.effects = "Bypasses a method";
             risks.push("Review the field operation if the method enforces an invariant.");
             (2, 4, "direct field access")
@@ -347,6 +350,20 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
             d.effects = "Inspect compiler edit";
             risks.push("This compiler hint has no recognized ownership transformation. Review the full diff.");
             (2, 40, "review compiler edit")
+        }
+        Argument => {
+            tier = SafetyTier::Review;
+            d.effects = "Evaluates the argument before the receiver";
+            d.panic = "Receiver checks may run later";
+            risks.push(
+                "Check evaluation order, including any index or bounds check on the receiver.",
+            );
+            (3, 22, "compute the argument first")
+        }
+        MoveValue => {
+            d.effects = "Transfers ownership";
+            risks.push("The value now lives inside the box. Check when the value will be dropped.");
+            (1, 4, "move the value into the box")
         }
         Temporary => {
             tier = SafetyTier::Review;

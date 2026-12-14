@@ -177,8 +177,16 @@ pub(super) fn callback(ctx: &mut Lab<'_>, case: &Value) -> Option<Candidate> {
     let mut defs = scan.functions.iter().filter(|f| f.sig.ident == *name);
     let f = defs.next()?;
     let sig = &f.sig;
+    // A parameter *of the helper* may have the helper’s name. Only a
+    // shadow in the caller makes resolution of this call uncertain.
+    let caller = scan
+        .functions
+        .iter()
+        .find(|f| f.block.span().byte_range().contains(&at))?;
+    let mut bindings = Calls::default();
+    bindings.visit_item_fn(caller);
     if defs.next().is_some()
-        || scan.shadows.contains(&name.to_string())
+        || bindings.shadows.contains(&name.to_string())
         || call.args.len() != 2
         || !matches!(f.vis, syn::Visibility::Inherited)
         || sig.inputs.len() != 2

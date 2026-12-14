@@ -540,3 +540,53 @@ fn collect(ids:&[u16])->Vec<&u16>{let mut out=vec![]; each(ids,|id|out.push(id))
         }
     }
 }
+
+#[test]
+fn keep_the_read_in_place_and_limit_evaluation_order_changes() {
+    let dir = Fixture::new(
+        "order_oracles",
+        r#"
+trait State { fn old(&mut self)->&u16; fn advance(&mut self); }
+fn snapshot(state:&mut dyn State)->u16 {
+    let old = state.old();
+    state.advance();
+    *old
+}
+fn tail(storage:&mut Vec<i16>) { storage[storage.len()-1] = -1; }
+fn option(row:&mut Option<Vec<u8>>)->usize {
+    if let Some(bytes)=row {row.take(); bytes.len()} else {0}
+}
+fn boxed()->String {
+    let v:Box<dyn std::fmt::Display + '_> = {let n=String::from("cache"); Box::new(&n)};
+    v.to_string()
+}
+fn nested(x:&mut Vec<u8>)->Option<u8>{x.get({x.push(0);1}).copied()}
+fn lazy(x:&mut Vec<u8>,p:bool)->bool {p && x.get({x.push(0);1}).is_some()}
+"#,
+    );
+    let r = cli(&dir.0, &["--", "--keep-going"]);
+    for (name, kind, text) in [
+        ("snapshot", "Snapshot", "let old = *state.old();"),
+        ("tail", "Snapshot", "let index = storage.len()-1;"),
+        ("option", "Take", "Some(bytes)=row.take()"),
+        ("boxed", "MoveValue", "Box::new(n)"),
+        ("nested", "Argument", "let argument = {x.push(0);1};"),
+    ] {
+        let c = list(&r["cases"])
+            .iter()
+            .find(|c| c["function"] == name)
+            .unwrap();
+        let top = &c["fixes"][0];
+        assert_eq!(top["check"], "ok", "{name} {c}");
+        assert_eq!(top["kind"], kind);
+        assert!(
+            top["patch"].as_str().unwrap().contains(text),
+            "{name} {top}"
+        );
+    }
+    let lazy = list(&r["cases"])
+        .iter()
+        .find(|c| c["function"] == "lazy")
+        .unwrap();
+    assert!(list(&lazy["fixes"]).iter().all(|f| f["kind"] != "Argument"));
+}
