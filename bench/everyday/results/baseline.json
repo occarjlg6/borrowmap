@@ -1,0 +1,379 @@
+{
+  "versions": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+  },
+  "dev": {
+    "overall": {
+      "cases": 437,
+      "errors": 480,
+      "hints": 540,
+      "compiled": 436,
+      "external": 0,
+      "offered": 387,
+      "exact": 309,
+      "reference_copy": 287
+    },
+    "targets": {
+      "just": {
+        "cases": 58,
+        "errors": 65,
+        "hints": 85,
+        "compiled": 73,
+        "external": 0,
+        "offered": 55,
+        "exact": 43,
+        "reference_copy": 18
+      },
+      "just_first_five": {
+        "cases": 50,
+        "errors": 57,
+        "hints": 77,
+        "compiled": 65,
+        "external": 0,
+        "offered": 47,
+        "exact": 38,
+        "reference_copy": 18
+      },
+      "hyperfine": {
+        "cases": 17,
+        "errors": 17,
+        "hints": 19,
+        "compiled": 16,
+        "external": 0,
+        "offered": 15,
+        "exact": 3,
+        "reference_copy": 3
+      },
+      "syn": {
+        "cases": 109,
+        "errors": 109,
+        "hints": 109,
+        "compiled": 109,
+        "external": 0,
+        "offered": 109,
+        "exact": 106,
+        "reference_copy": 106
+      },
+      "regex-syntax": {
+        "cases": 8,
+        "errors": 9,
+        "hints": 11,
+        "compiled": 9,
+        "external": 0,
+        "offered": 7,
+        "exact": 3,
+        "reference_copy": 2
+      },
+      "regex-automata": {
+        "cases": 54,
+        "errors": 55,
+        "hints": 65,
+        "compiled": 49,
+        "external": 0,
+        "offered": 46,
+        "exact": 33,
+        "reference_copy": 42
+      },
+      "tokio": {
+        "cases": 52,
+        "errors": 56,
+        "hints": 64,
+        "compiled": 52,
+        "external": 0,
+        "offered": 46,
+        "exact": 42,
+        "reference_copy": 38
+      },
+      "tower": {
+        "cases": 38,
+        "errors": 39,
+        "hints": 43,
+        "compiled": 34,
+        "external": 0,
+        "offered": 32,
+        "exact": 30,
+        "reference_copy": 32
+      },
+      "hyper": {
+        "cases": 22,
+        "errors": 25,
+        "hints": 26,
+        "compiled": 19,
+        "external": 0,
+        "offered": 18,
+        "exact": 17,
+        "reference_copy": 15
+      },
+      "h2": {
+        "cases": 24,
+        "errors": 32,
+        "hints": 44,
+        "compiled": 33,
+        "external": 0,
+        "offered": 23,
+        "exact": 20,
+        "reference_copy": 19
+      },
+      "clap_builder": {
+        "cases": 55,
+        "errors": 73,
+        "hints": 74,
+        "compiled": 42,
+        "external": 0,
+        "offered": 36,
+        "exact": 12,
+        "reference_copy": 12
+      }
+    }
+  },
+  "holdout": {
+    "overall": {
+      "cases": 224,
+      "errors": 246,
+      "hints": 272,
+      "compiled": 215,
+      "external": 0,
+      "offered": 197,
+      "exact": 170,
+      "reference_copy": 150
+    },
+    "targets": {
+      "just": {
+        "cases": 30,
+        "errors": 31,
+        "hints": 45,
+        "compiled": 37,
+        "external": 0,
+        "offered": 28,
+        "exact": 19,
+        "reference_copy": 8
+      },
+      "just_first_five": {
+        "cases": 29,
+        "errors": 30,
+        "hints": 44,
+        "compiled": 36,
+        "external": 0,
+        "offered": 27,
+        "exact": 19,
+        "reference_copy": 8
+      },
+      "hyperfine": {
+        "cases": 9,
+        "errors": 11,
+        "hints": 11,
+        "compiled": 9,
+        "external": 0,
+        "offered": 9,
+        "exact": 5,
+        "reference_copy": 1
+      },
+      "syn": {
+        "cases": 55,
+        "errors": 56,
+        "hints": 55,
+        "compiled": 54,
+        "external": 0,
+        "offered": 54,
+        "exact": 53,
+        "reference_copy": 51
+      },
+      "regex-syntax": {
+        "cases": 4,
+        "errors": 4,
+        "hints": 5,
+        "compiled": 5,
+        "external": 0,
+        "offered": 3,
+        "exact": 2,
+        "reference_copy": 0
+      },
+      "regex-automata": {
+        "cases": 27,
+        "errors": 27,
+        "hints": 30,
+        "compiled": 22,
+        "external": 0,
+        "offered": 22,
+        "exact": 17,
+        "reference_copy": 26
+      },
+      "tokio": {
+        "cases": 27,
+        "errors": 29,
+        "hints": 37,
+        "compiled": 28,
+        "external": 0,
+        "offered": 26,
+        "exact": 26,
+        "reference_copy": 20
+      },
+      "tower": {
+        "cases": 20,
+        "errors": 20,
+        "hints": 19,
+        "compiled": 16,
+        "external": 0,
+        "offered": 16,
+        "exact": 16,
+        "reference_copy": 17
+      },
+      "hyper": {
+        "cases": 12,
+        "errors": 16,
+        "hints": 14,
+        "compiled": 10,
+        "external": 0,
+        "offered": 9,
+        "exact": 8,
+        "reference_copy": 9
+      },
+      "h2": {
+        "cases": 12,
+        "errors": 14,
+        "hints": 16,
+        "compiled": 14,
+        "external": 0,
+        "offered": 12,
+        "exact": 12,
+        "reference_copy": 10
+      },
+      "clap_builder": {
+        "cases": 28,
+        "errors": 38,
+        "hints": 40,
+        "compiled": 20,
+        "external": 0,
+        "offered": 18,
+        "exact": 12,
+        "reference_copy": 8
+      }
+    }
+  },
+  "all": {
+    "overall": {
+      "cases": 661,
+      "errors": 726,
+      "hints": 812,
+      "compiled": 651,
+      "external": 0,
+      "offered": 584,
+      "exact": 479,
+      "reference_copy": 437
+    },
+    "targets": {
+      "just": {
+        "cases": 88,
+        "errors": 96,
+        "hints": 130,
+        "compiled": 110,
+        "external": 0,
+        "offered": 83,
+        "exact": 62,
+        "reference_copy": 26
+      },
+      "just_first_five": {
+        "cases": 79,
+        "errors": 87,
+        "hints": 121,
+        "compiled": 101,
+        "external": 0,
+        "offered": 74,
+        "exact": 57,
+        "reference_copy": 26
+      },
+      "hyperfine": {
+        "cases": 26,
+        "errors": 28,
+        "hints": 30,
+        "compiled": 25,
+        "external": 0,
+        "offered": 24,
+        "exact": 8,
+        "reference_copy": 4
+      },
+      "syn": {
+        "cases": 164,
+        "errors": 165,
+        "hints": 164,
+        "compiled": 163,
+        "external": 0,
+        "offered": 163,
+        "exact": 159,
+        "reference_copy": 157
+      },
+      "regex-syntax": {
+        "cases": 12,
+        "errors": 13,
+        "hints": 16,
+        "compiled": 14,
+        "external": 0,
+        "offered": 10,
+        "exact": 5,
+        "reference_copy": 2
+      },
+      "regex-automata": {
+        "cases": 81,
+        "errors": 82,
+        "hints": 95,
+        "compiled": 71,
+        "external": 0,
+        "offered": 68,
+        "exact": 50,
+        "reference_copy": 68
+      },
+      "tokio": {
+        "cases": 79,
+        "errors": 85,
+        "hints": 101,
+        "compiled": 80,
+        "external": 0,
+        "offered": 72,
+        "exact": 68,
+        "reference_copy": 58
+      },
+      "tower": {
+        "cases": 58,
+        "errors": 59,
+        "hints": 62,
+        "compiled": 50,
+        "external": 0,
+        "offered": 48,
+        "exact": 46,
+        "reference_copy": 49
+      },
+      "hyper": {
+        "cases": 34,
+        "errors": 41,
+        "hints": 40,
+        "compiled": 29,
+        "external": 0,
+        "offered": 27,
+        "exact": 25,
+        "reference_copy": 24
+      },
+      "h2": {
+        "cases": 36,
+        "errors": 46,
+        "hints": 60,
+        "compiled": 47,
+        "external": 0,
+        "offered": 35,
+        "exact": 32,
+        "reference_copy": 29
+      },
+      "clap_builder": {
+        "cases": 83,
+        "errors": 111,
+        "hints": 114,
+        "compiled": 62,
+        "external": 0,
+        "offered": 54,
+        "exact": 24,
+        "reference_copy": 20
+      }
+    }
+  },
+  "command": "python3 bench/everyday/run.py --floor"
+}

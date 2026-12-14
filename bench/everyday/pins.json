@@ -1,0 +1,83 @@
+{
+  "just": {
+    "just": {
+      "version": "1.48.0",
+      "sha256": "157bfb452c98718469cfdb841effe177f01615646f2ed42ec0244bb4fd7871fd",
+      "args": []
+    }
+  },
+  "hyperfine": {
+    "hyperfine": {
+      "version": "1.21.0",
+      "sha256": "9ed7660142e0d8a950260e8dd3d4ce044366fa80abe84c0a590d6214e59d4d0c",
+      "args": []
+    }
+  },
+  "syn": {
+    "syn": {
+      "version": "2.0.119",
+      "sha256": "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
+      "args": [
+        "--features",
+        "full,extra-traits,fold,visit,visit-mut"
+      ]
+    }
+  },
+  "regex": {
+    "regex-syntax": {
+      "version": "0.8.8",
+      "sha256": "7a2d987857b319362043e95f5353c0535c1f58eec5336fdfcf626430af7def58",
+      "args": []
+    },
+    "regex-automata": {
+      "version": "0.4.13",
+      "sha256": "5276caf25ac86c8d810222b3dbb938e512c55c6831a10f3e6ed1c93b84041f1c",
+      "args": []
+    }
+  },
+  "async": {
+    "tokio": {
+      "version": "1.48.0",
+      "sha256": "ff360e02eab121e0bc37a2d3b4d4dc622e6eda3a8e5253d5435ecf5bd4c68408",
+      "args": [
+        "--features",
+        "full"
+      ]
+    },
+    "tower": {
+      "version": "0.5.2",
+      "sha256": "d039ad9159c98b70ecfd540b2573b97f7f52c3e8d9f8ad57a24b916a536975f9",
+      "args": [
+        "--features",
+        "full"
+      ]
+    }
+  },
+  "protocol": {
+    "hyper": {
+      "version": "1.8.1",
+      "sha256": "2ab2d4f250c3d7b1c9fcdff1cece94ea4e2dfbec68614f7b87cb205f24ca9d11",
+      "args": [
+        "--features",
+        "full"
+      ]
+    },
+    "h2": {
+      "version": "0.4.12",
+      "sha256": "f3c0b69cfcb4e1b9f1bf2f53f95f766e4661169728ec61cd3fe5a0166f2d1386",
+      "args": []
+    }
+  },
+  "cli": {
+    "clap_builder": {
+      "version": "4.6.10",
+      "sha256": "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590",
+      "args": []
+    },
+    "clap_lex": {
+      "version": "1.0.0",
+      "sha256": "3a822ea5bc7590f9d40f1ba12c0dc3c2760f3482c6984db1573ad11031420831",
+      "args": null
+    }
+  }
+}

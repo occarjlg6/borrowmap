@@ -1,0 +1,661 @@
+{"crate": "just", "id": "2f9e96993e885a3f", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "e0add7ad6c951619", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "92a6eff3c90d9d9a", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "044f749df6d1e6ce", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "553c1472899e8ac6", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "3fb4aeeaa572b715", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "765e043a422f460c", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "3fcf7fe5730962f5", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "8cac8934b95e14a8", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "ddbade1fec1c82fc", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "2404259699ac2ec6", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "b0d535ff93356bba", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "b79bc78aaa175ff9", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "4fc959c81795d256", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "6fccd3c2c76842de", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "08cebf88fb24a21c", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "c832ea958c1e9f7f", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "a26ffb64cbee27cc", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "c7288b96bc3a4ca3", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": []}
+{"crate": "just", "id": "94608b3ec75aec4e", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "just", "id": "a1892f29a7d6a076", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "01ae693232ec9f4d", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "just", "id": "02c3a5a236928b65", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "96f0173a7c4389be", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "162665f1c2b2bf6d", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "cfe20f67311d4683", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "84b146206235eb7f", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "745ed338dad93c33", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "bfb06bf991b914e2", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "be9852d48b1bbedb", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "rejected", false]]}
+{"crate": "just", "id": "162d6caf0515dfa7", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "b6893ce2ef2fd923", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "f1c67184efecca54", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "11b4ac97b603bbde", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "eef312babd90b587", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "a320184d0819e22b", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "d7af0a0ec140cfa4", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "a320693a6b822f52", "split": "dev", "reference": 0, "errors": ["E0507", "E0597"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "rejected", false]]}
+{"crate": "just", "id": "a4d11d94883232ad", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "1a09577b25d72f95", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "0249b742db44f5e8", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "2e6369b2970c651f", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "rejected", false]]}
+{"crate": "just", "id": "bbf44aa7990233a9", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "117e9c19f685afe9", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "5cc56389b37f7d0b", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "4adef8908a316762", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": []}
+{"crate": "just", "id": "8626e27bed8e5f53", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "3a5587fe134c3a2c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "5bcf687f22ae3fe7", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "0937a4995f0b75a7", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "3221e6f2be657f3d", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "1914304b28c169b2", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "21cf59ff9b1c6753", "split": "dev", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "2aceb616d977f96a", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "12e3d009eaf5447a", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "0168f3a14b7eb78f", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "232beb31c4cb645e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "24e72544e9ba1727", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "6d2f6c2d4ce17078", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "f4ab5cdb32f261b8", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "c08c766d41bfee56", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "dc6e3628faccd969", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "904522b2d9c1aef7", "split": "dev", "reference": 4, "errors": ["E0521"], "hints": []}
+{"crate": "just", "id": "32c0a18c9720fcb2", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": []}
+{"crate": "just", "id": "89c5a08ae6733cac", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "76fc7b436309808d", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "002c244e04d3de1a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "12c938397ba30932", "split": "dev", "reference": 0, "errors": ["E0597", "E0597", "E0382", "E0382", "E0382"], "hints": [[2, "MachineApplicable", "rejected", false], [3, "MachineApplicable", "rejected", false], [4, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "b3e237e31873aa9d", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "ff0db03b80eb4149", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "70f5a0028518f77b", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "9d0917cfd39e1e67", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "d622bbc95b9df8b3", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "rejected", false]]}
+{"crate": "just", "id": "9b0578573e8f0e7a", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "c2cdb7d0506341fc", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "df066778cb4940a3", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "92e2d3d8080ce16b", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "just", "id": "7255040584c641b2", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "f401eaa14fd5eb5a", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "ok", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "5684a6d874d219af", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "d2d0a34e90eca904", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "2d8756d0a7260fb6", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "5a230bca61b7fe54", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "just", "id": "2942820b1beac17f", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "9ef64224ac6fa90d", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "c2ac41f13e15c293", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "6a251d22fa8a9fb2", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "just", "id": "b6bc180740a0f53e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyperfine", "id": "b7b51c02b720ca5d", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "872278f65588d544", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515", "E0515"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "rejected", false]]}
+{"crate": "hyperfine", "id": "bf5510af758b8634", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "23e23f9b42028ebc", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "hyperfine", "id": "36457a07c7fc9e4d", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "hyperfine", "id": "fc2a657584ce7368", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "0b735dc2a95eb286", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyperfine", "id": "e83f07c1a6fdf184", "split": "holdout", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyperfine", "id": "da0a3593aab674c5", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "hyperfine", "id": "57968f2784446d70", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "4e5d2406ac7b3529", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "e57541c835b213dc", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "hyperfine", "id": "bbd3fa91885bada2", "split": "dev", "reference": 1, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "364c8ba0640b4f1d", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "hyperfine", "id": "a636af4ca5a451e5", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "35ff352dc333aaf8", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "hyperfine", "id": "2b22252d463cdf02", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "c99e2c3462897778", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "6acc27717f62dc83", "split": "dev", "reference": 0, "errors": ["E0505"], "hints": []}
+{"crate": "hyperfine", "id": "c8738e3d76d880bc", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "hyperfine", "id": "46bb69348493451a", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "562c98036dc241dd", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "f2ddb975adb47e80", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "hyperfine", "id": "8d5450a8472af30a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyperfine", "id": "1285ff96a8b01b69", "split": "dev", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyperfine", "id": "5e2ef89b4ec94de7", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "syn", "id": "44e9691a4280d4cd", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "5417e5378a76c658", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "48376fb8c4633ad1", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "f82cffc8ce4b38c5", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "86ce828ccc5d03cb", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "41c45f3ae63ba1e5", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "1282a1de4c21c3ce", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "cf4aa0f3afa58491", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "4cdae1dc6e9ca255", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "4d50da5479d922b1", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "3e9e8cf802338977", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "6560f9e15f11c0a4", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "0e8a56d9fd69a247", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "f5194c7d3011fc59", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "9c3a66556b44c8ba", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "082c5e189f112b35", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "8aa2d28729710194", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "4f631aa0405c8bb4", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "36d0a442a4a9f505", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "syn", "id": "7e71a28d3e30683b", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d3c789336c334f16", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "a23f69475702bd5d", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "ce3d67ae7238bd27", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "08ec77426a361b86", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "681b26e299fc516a", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d2461918c3a1749a", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "8c443f011ce4ba3a", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "e4eb8c0df2eb458a", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "b3520f3ec20b4ce8", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "164dafef6b4a49fc", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "c5bce6a9c22a29a1", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "fa5b932efd9d0292", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "e5fe42ff5812fa5e", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "87adac0a126a3cbb", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "2490d7c3693feb7e", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "9025a798d27025b1", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "e46ca5f62598088d", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "41ab56d00dac24e9", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "syn", "id": "aefecf81afbc6b43", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "fb71c19000f8cc70", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "8883bd97734228af", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d45364b0df8b1323", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "b034260626ef326e", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "f595b8451a261834", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "2cbd81ebf2c7e4ca", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "f4b13d428f23c5ba", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "74d26e6bc7e94fbe", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "73cfd36f2580a032", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "syn", "id": "e90e8e03da077d11", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "35fb040c9f26cdb7", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "05d5bb59f6de6c7d", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "syn", "id": "1a855c81253c4287", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "448812b4f4f1f81e", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d3d7689da8f01766", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "87f05ce9833db65a", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "7685d19934e072ed", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "f5bd5755f5efc4a6", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d691aa8d5e127f87", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "37b8d476505b6742", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "9332eba9353d56dc", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "0e505c6c5841261a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "47eb9a6dce7d2471", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "3481955afba74b2c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "6fa9bffe6b835af8", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "dfb5ffdeab9404a6", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "c62a86d2fcd2c7fc", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "7d23abbab7d964fc", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "ef72bb85ec7b3366", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "97ef4d14f2f3d583", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "838a8a4be677597d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "9a27b6b4059c49fb", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "90034a0ba17b12a1", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d2b5f989455219c0", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "5837a72add50092b", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "4f85106262f3111e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "563f811f4d74434d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "a3090e36806f3877", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "6f8d67174ae7d160", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "34b0a127088034ab", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "45a1fe9c2948be02", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "c89afd557cca77a5", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "34e4884c76e1302e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "2d80e59e59d0b0aa", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "9adc5aab73350ef8", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "76a1711b9acfc5eb", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "9b245fe76a18ee3e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "8e86a137f36ae651", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "7e9ce2a3789c2f51", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "b603e0d02f9355f8", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "dc9c76193072d110", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "a8f9b698a2993a91", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "0e0572cc44727ede", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "84371ba9020a7d8f", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "syn", "id": "536f3bfa57721547", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "1ff3b37a5fb35f88", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "57c4005022c30e34", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "7c3f7708c1c06903", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "8270008f5e964c50", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d5ccd7b86fe7e60d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "83ee6636aff2f781", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "9f98970316545cf9", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "ac48b12a0330bfb8", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "7fd6b676c1bc9f53", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "c3d6eef115b5fb58", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "977edb1a95ff670d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "275ce80d950dd425", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "syn", "id": "dd8ad018d1e763ae", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "b5a65f9b9ac08d44", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d6985dddb25c9905", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "b8322621f37fe31c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "c3e0c42fa04b6f67", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "9530b685acc68630", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "51d89fac65fdac6a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "b238a51e16e008da", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "b2efe708fee8c012", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "0d01b98b777afef1", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "b437ffce08d0d644", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "dcebd4c498095622", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "a00aac34042f5fad", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "bcbf47be7dbf4f40", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "0a1b3eea5b0f8e55", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d72384bd21fe51d5", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "2106b820c31dc932", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "db6b20a27fd38612", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "3922ceb90e9c6a5d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "993e26dc5a2fd13a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "a8ed0b076f4973f4", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "baaf6d873e04e404", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "639546a195a39eb4", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "a7732b831136a631", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "9f6e148c1d3af5cd", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "e107e02315f287d2", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "e4871ed8e0548416", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "6bc76511691548f1", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "0f452d3556b5dd45", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "00fe3a0f984b187d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "8ee4980ef8824142", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "892c0a0955f9331e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "e6f1f587c435a9df", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "11bef08aa8155c3a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "d6fb0a68716762da", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "0236752353f346a1", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "6ed0e651ec366fd6", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "1a680b49190ee74c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "e0ab1ab17431f951", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "76a0312ae4681eed", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "ae7ce614af812b63", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "43daba125bffa265", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "4148e236a0cb3f5f", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "540a6ad3954289ba", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "e3a5d1cd3fdf2ae1", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "764fc7434aac14ea", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "0665b44084117e7c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "fd1c3cfde9f10d53", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "syn", "id": "bb55f7f303ada182", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "a9ef6e5a899409e8", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "8536cab15e2c400b", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "56b193eea1dade80", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "8c0b1736cf9548df", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "632339d5f2ac2637", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "628b56e92314b4c2", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "dc4161d05ab29318", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "332d53a955387341", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "syn", "id": "bf80ef8e9b18e929", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "regex-syntax", "id": "754e180674ede319", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-syntax", "id": "f1035ea45a4dd497", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-syntax", "id": "3e85ac0c2335d2c7", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-syntax", "id": "d55977e9798a8425", "split": "holdout", "reference": 1, "errors": ["E0382"], "hints": []}
+{"crate": "regex-syntax", "id": "78a0ac8fce34f3b7", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-syntax", "id": "2ab2b74a1ea9703c", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-syntax", "id": "c318e7293b8507f4", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-syntax", "id": "ac2227b3f6f09c2d", "split": "dev", "reference": 0, "errors": ["E0505", "E0382"], "hints": [[0, "MachineApplicable", "rejected", false], [1, "MaybeIncorrect", "ok", false]]}
+{"crate": "regex-syntax", "id": "28dc25414c06e6d7", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": []}
+{"crate": "regex-syntax", "id": "02e98233d11fb320", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-syntax", "id": "95e48957f25a2efd", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-syntax", "id": "08cba2230e705266", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "regex-automata", "id": "803f01ab8328a3e4", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "529c25131933fa6d", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "regex-automata", "id": "75c42188a7b08b55", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "b44f5ce95b6923e9", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "d08739ef713e402d", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "a2a0413d2836ef0a", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "5192634a65a05e02", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "af38959f6eb73962", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "7f64478ad5a47b1a", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "a938c71cef290bfb", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "e60d07dcab73c1dc", "split": "holdout", "reference": 4, "errors": ["E0596"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "regex-automata", "id": "25dc40d20407e72f", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "ae81a310d87897db", "split": "holdout", "reference": 4, "errors": ["E0596"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "regex-automata", "id": "bdc425218cce170d", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": []}
+{"crate": "regex-automata", "id": "e78148c5189e9665", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "a665c29dbf3266e6", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "efed9fff6e08320e", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "regex-automata", "id": "32d43e401da65a1d", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "3e3fde124f88078d", "split": "holdout", "reference": 4, "errors": ["E0596"], "hints": [[0, "HasPlaceholders", "rejected", false]]}
+{"crate": "regex-automata", "id": "a84b3bbf8cc95662", "split": "holdout", "reference": 4, "errors": ["E0596"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "regex-automata", "id": "4eb48a729e234f5b", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "1efe7bd8826d59bf", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "7173d80b38384a81", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "052a5a854bf28cde", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "e783dfe41930936a", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "5047b008fc99c521", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "fc005f4a94df6e29", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "63bcee852beca499", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "regex-automata", "id": "5b4e461cfe3e4af3", "split": "dev", "reference": 1, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "2158d9e25688cc40", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "e5b13b0a1bf1f494", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "aea45046077289df", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "4b76cc462b329a6b", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "add92a7db084c93b", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "e090ecce6a8a6576", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "d6f8967cf350e223", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "aa0529d7ac2556ea", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "a6dbdc003adde2f5", "split": "dev", "reference": 4, "errors": ["E0596"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "regex-automata", "id": "b1f5d6151a8fa73b", "split": "dev", "reference": 4, "errors": ["E0596"], "hints": [[0, "HasPlaceholders", "rejected", false]]}
+{"crate": "regex-automata", "id": "fff355d2fabada35", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "7842ca351c24e0b6", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "a4462fa8ec64de54", "split": "dev", "reference": 4, "errors": ["E0596", "E0596"], "hints": [[0, "HasPlaceholders", "rejected", false], [1, "HasPlaceholders", "rejected", false]]}
+{"crate": "regex-automata", "id": "12c091f62732f871", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "e6b39e405f0d61cf", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "cd38797f3bfb5851", "split": "dev", "reference": 4, "errors": ["E0596"], "hints": [[0, "HasPlaceholders", "rejected", false]]}
+{"crate": "regex-automata", "id": "9e546d07b64ba868", "split": "dev", "reference": 4, "errors": ["E0502"], "hints": []}
+{"crate": "regex-automata", "id": "8b594d00f1bef0c2", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "f80912391b437a64", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "eeb6f463bd5a7f0c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "1feaee612119abad", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "3208ea1b5d5f0ab2", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "cc01e4ff0746aadf", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "d39198e655d75bd0", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "58a49e24c8416ca3", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "regex-automata", "id": "e8013ae3ead23b62", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "29906f5562dedcb1", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "9cfd9bb749e531b0", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "d18df06c9e8dbbb1", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "29880ec75c073864", "split": "dev", "reference": 1, "errors": ["E0597"], "hints": []}
+{"crate": "regex-automata", "id": "98ac502be192d722", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "1f0db1c2cbbb3ea6", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "1c7176f40967259a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "dcf23d4fafa541ff", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "ae1cb54a9abd9afa", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "913cdbb1233df53f", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "57096daa71bc49f9", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "073b6e8fcebda4de", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "b5050621793f6289", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "706941430c88394c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "147e4825201cfb17", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "007d96072f44321b", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "3df5215b22441da6", "split": "dev", "reference": 4, "errors": ["E0596"], "hints": [[0, "HasPlaceholders", "rejected", false]]}
+{"crate": "regex-automata", "id": "bd76e84def9bb916", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "29919cc032872f07", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "495fc7030f3b849b", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "b371f94a2863e325", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "eefff1b182e3217a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "regex-automata", "id": "673f13d7c96a4fd6", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "213fa6ffe9c90260", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "regex-automata", "id": "0102102eb8e36a51", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "regex-automata", "id": "a814756050a8b8bf", "split": "dev", "reference": 1, "errors": ["E0597"], "hints": []}
+{"crate": "tokio", "id": "aeea5059e0587ef3", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "34d131a09031ff9d", "split": "holdout", "reference": 1, "errors": ["E0373", "E0373"], "hints": [[0, "MachineApplicable", "ok", true], [1, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "e0971c280bd496ee", "split": "holdout", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "f582587d66c92149", "split": "holdout", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "bc164b916efb8d23", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "ab94617b90460fff", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "5fa4a29887c0ec81", "split": "holdout", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "591db0be597ffeeb", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "5452998f2dc8c538", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "901e076f0a4ecae2", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "10db715f97b9b0d4", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "79a2cdf13535f8c4", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "b5ec59a881921768", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "a0bba01eaab670b7", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "f5109f46ba4581f8", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "994432f34608cb15", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "6a2d1a9336a4e336", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "b387fd3e82f12def", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "e8bf031962ecd171", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "34bef90c850b4a0e", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "03ea02f68d2f2d5d", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "e8ecb939bdf38cf8", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "27e98c8623c6e024", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "tokio", "id": "57879773676c66a9", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "7f8a0db8ab8a2b62", "split": "holdout", "reference": 1, "errors": ["E0373", "E0373"], "hints": [[0, "MachineApplicable", "ok", true], [1, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "8fc13ab4301fc458", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "228ef908a5680a1a", "split": "holdout", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "d18f2531a30b5d49", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "5be705cd018127bd", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "4d2bc05a2703470b", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "7071d726e865e3d7", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": []}
+{"crate": "tokio", "id": "a33f67410264c966", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "f6f86aceba9a5bfc", "split": "dev", "reference": 4, "errors": ["E0521"], "hints": []}
+{"crate": "tokio", "id": "89b15fb0d25b95d3", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "b18f8f4bf56c948d", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "tokio", "id": "1cf3d042393bef87", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "77e3fef42350207e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "f608a8f038992fc5", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "bb6ce6f869ccb2d6", "split": "dev", "reference": 1, "errors": ["E0597"], "hints": []}
+{"crate": "tokio", "id": "92b8ec96affc912a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "3bc1a39097810cbf", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "tokio", "id": "ed33b42491765461", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "tokio", "id": "18d6769597c2976c", "split": "dev", "reference": 1, "errors": ["E0373", "E0373", "E0373"], "hints": [[0, "MachineApplicable", "ok", true], [1, "MachineApplicable", "ok", true], [2, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "c5e7b3aa3a1b70a9", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "tokio", "id": "6053842c19206cd5", "split": "dev", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "c8fb2743339704cf", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "fe63d6b599e1dc98", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "b3628d853514d7b8", "split": "dev", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "95103ba6d6416a56", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "b8f76a548783377c", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "d2a22ec6a286a0d2", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "67e742f3be9d6ce9", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "tokio", "id": "adfda90aa9a25618", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "f51632f4db05a1c2", "split": "dev", "reference": 1, "errors": ["E0373", "E0373"], "hints": [[0, "MachineApplicable", "ok", true], [1, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "d3c344b006bb6e3b", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "4cd65133a415c34b", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "3ce46536c8c22618", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "6e3f9d6fc6be703d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "d569c033e82d9e5f", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "5b1158383b2796ac", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "68a270cb9987ba39", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "231796f911d24bc6", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "614203f7cf7039de", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": []}
+{"crate": "tokio", "id": "0ddc8992ec818af9", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "20d2d33c43a4d2d6", "split": "dev", "reference": 4, "errors": ["E0509"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "6c569ca2217512df", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "1086959f1634d55a", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "tokio", "id": "8bea2bc75526edeb", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "015d3a44f3d870f8", "split": "dev", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "6cfad35aec98041d", "split": "dev", "reference": 1, "errors": ["E0373", "E0373"], "hints": [[0, "MachineApplicable", "ok", true], [1, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "fdf58af6cc6112ce", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "ee72904b358b333b", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": []}
+{"crate": "tokio", "id": "025e0165f561fbf4", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "86c7d69f95641a74", "split": "dev", "reference": 4, "errors": ["E0521"], "hints": []}
+{"crate": "tokio", "id": "23d918ca543d062e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "ff6c0fbfac6c8403", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "33a4e8aeb67f883b", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "4121ef49764e7689", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tokio", "id": "71dc785d3f814e6b", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "tower", "id": "87deb3f13e6e6aef", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "e113fbbfd4f71e12", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "2deb1277a69801c1", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "852396a5c2615a77", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "c1b0ec7a8dced1be", "split": "holdout", "reference": 1, "errors": ["E0597"], "hints": []}
+{"crate": "tower", "id": "21a5294d1e9358c7", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "83c17dfcee25f630", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "94ce7766bd484d62", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "399c9edd6ca075c5", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": []}
+{"crate": "tower", "id": "35cdcdfa55d5dd45", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "b41f1b80b16f9804", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "1e03511d60aefe99", "split": "holdout", "reference": 1, "errors": ["E0597"], "hints": []}
+{"crate": "tower", "id": "7ca6f4de6428a0a3", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "45c63f2195193ebd", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "ac893edc01d8af1a", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "9a44213d26fec22f", "split": "holdout", "reference": 1, "errors": ["E0382"], "hints": []}
+{"crate": "tower", "id": "a2d84f4549011e76", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "7aa8f4fcb0c4b5f4", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "ed35c2c835ef2ba7", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "14ec9c73d104b52a", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "5ec21e776f760f8d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "d56f02130cc912b4", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "acd2b942cb2cc2ba", "split": "dev", "reference": 4, "errors": ["", "E0515"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "tower", "id": "bc2a2b2d6c53b8ec", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "f28187bf1a038bc8", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "tower", "id": "a479555a4e54b1d5", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "tower", "id": "57e134f71a3a3e0b", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "2fcd817db8fa3e08", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "2c4bb54b812de632", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "6217f020535abb4d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "264910334831eaba", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "1e02212cadc1d307", "split": "dev", "reference": 1, "errors": ["E0382"], "hints": []}
+{"crate": "tower", "id": "f0397651743187d6", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "67e8a5ba5093c7bb", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "47890c53f9d7e1d4", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "29fd7b35f1bf70a8", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "75b369c935e8f30e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "e227efea7fe64b3e", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "6916f7c03e1b9807", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "c1399ec95924cc8c", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "8da47242386b1691", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "8d7d48e2d7410a8d", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "tower", "id": "6d506d8aebe0347c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "66dd71723bea6678", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "e62c5987d154c6c5", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "6e701293b11fcd68", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "632dcbcb7e5c3a23", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "03cdb888c3ceed50", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "f291830a6fbc7861", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "dc00f660f4fa4a0a", "split": "dev", "reference": 1, "errors": ["E0505"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "tower", "id": "c97da757003cda44", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": []}
+{"crate": "tower", "id": "936ae24ad74e2345", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "5291c3e9b02b3fa0", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "8287b3ac0fd9d06a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "24763b49d6a5cb6c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "9ba8248b1ccca8f6", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "28198cc57e89d1ed", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "tower", "id": "180c9247aaf8af09", "split": "dev", "reference": 1, "errors": ["E0597"], "hints": []}
+{"crate": "hyper", "id": "ec5a8ee3b2f894fa", "split": "holdout", "reference": 0, "errors": ["E0507", "E0597"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "hyper", "id": "f5fbdd412d8cf614", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": []}
+{"crate": "hyper", "id": "c0ab7623ab895bf3", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": []}
+{"crate": "hyper", "id": "c2ed37f8f770e6b1", "split": "holdout", "reference": 4, "errors": ["E0700", "E0507"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "hyper", "id": "88a8a54c6d80a257", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "b8ff80c90033fff0", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "hyper", "id": "9030c03c538c1c9e", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "77ca9bd5064a80f5", "split": "holdout", "reference": 1, "errors": ["E0310", "E0310", "E0373"], "hints": [[0, "MaybeIncorrect", "rejected", false], [1, "MaybeIncorrect", "rejected", false], [2, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "10b41161cce79c7f", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "f6dbc982a311dbcc", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "468f1cd1ce7fbf37", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "f8369defc36e8c9f", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "4ebf9bc655b80ade", "split": "dev", "reference": 4, "errors": ["E0700", "E0507", "E0507"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "hyper", "id": "1a3f9f8453df710e", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "hyper", "id": "abac48d6aeef70ce", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": []}
+{"crate": "hyper", "id": "fed85e34e0532394", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "hyper", "id": "1a5ef7b305f37c55", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": []}
+{"crate": "hyper", "id": "8c5ea4000918be4b", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "hyper", "id": "b6381bdaab427580", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "29769a67ba0e074d", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "35b5ca48a4473615", "split": "dev", "reference": 4, "errors": ["E0505", "E0507"], "hints": [[1, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "9dfe51eeda311b89", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "c2f1e1f58a175b4e", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "hyper", "id": "35353a9c7555b5d7", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "a2113d65d3d62069", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "988825ae50aa24ef", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "d00465a0e33c33d8", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "b92a872c5c2d2679", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "3b83021c74a5fbf7", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "a5f2704fb50a8d40", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "hyper", "id": "6e1054b28640d9b9", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "58d4151ba4d63a68", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "bb57a5a7bac7d7ee", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "hyper", "id": "ab752b15c46a681f", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "6cbd9d288942b9a7", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "fbdeb12866247543", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "h2", "id": "f5ab4aeccf2d858f", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "d4d2b6995ac1a455", "split": "holdout", "reference": 4, "errors": ["E0505", "E0507"], "hints": [[1, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "954b00a2d9f49376", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "h2", "id": "02a65539d41525eb", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "1cafac986bd5d57d", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "3e5037e249e31cb9", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "h2", "id": "7b5694b1f1feb2e4", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "h2", "id": "5fd9b2ff26f31c62", "split": "holdout", "reference": 4, "errors": ["E0505", "E0507"], "hints": [[1, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "712df4b41ea6ae57", "split": "holdout", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "a8aa234836a36c71", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "3130906ade08946c", "split": "dev", "reference": 4, "errors": ["E0505", "E0507"], "hints": [[1, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "ac4ad8ade74874a4", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "ok", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "h2", "id": "7c90ea99b8742e01", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "a290f7f02b8d647f", "split": "dev", "reference": 4, "errors": ["E0505", "E0507"], "hints": [[1, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "eee38959bab51596", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "e8aadb816fbe8494", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "faeefbc3d70179a2", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "f973c321bbf57ff0", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "625c630312a840f6", "split": "dev", "reference": 4, "errors": ["E0505", "E0507"], "hints": [[1, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "6d74d95766d48686", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "h2", "id": "25ad3a2835349aa3", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "h2", "id": "9bf7c76d456738cd", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "h2", "id": "2da5d1e3013561ef", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "4205ba6de4ae88f3", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "e1d219f42ab97aa3", "split": "dev", "reference": 1, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "h2", "id": "6f67fe433ed45755", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "112ef192ecfad6c5", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "17cab302c7dc04b8", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "h2", "id": "c82c7ce9ca0ae281", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "332d2c1bc5e6831a", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "028bd99d2c2c9978", "split": "dev", "reference": 4, "errors": ["E0505", "E0507"], "hints": [[1, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "2f3c7b0b151d729f", "split": "dev", "reference": 0, "errors": ["E0507", "E0507", "E0507", "E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false], [1, "MaybeIncorrect", "ok", false], [1, "MaybeIncorrect", "rejected", false], [1, "MachineApplicable", "ok", false], [2, "MaybeIncorrect", "ok", false], [2, "MaybeIncorrect", "rejected", false], [2, "MachineApplicable", "ok", false], [3, "MaybeIncorrect", "ok", false], [3, "MaybeIncorrect", "rejected", false], [3, "MachineApplicable", "ok", false]]}
+{"crate": "h2", "id": "db5119e3726d7e62", "split": "dev", "reference": 4, "errors": ["E0505", "E0507"], "hints": [[1, "MachineApplicable", "ok", true]]}
+{"crate": "h2", "id": "94b9b8e249c31ac8", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "clap_builder", "id": "419f377762ce82e4", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "c8f3b078c7520f9e", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "clap_builder", "id": "e74ae1063b50edd7", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "74d9755f69aa4aa7", "split": "holdout", "reference": 4, "errors": ["E0507", "E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "a47a08f15b264dcf", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "clap_builder", "id": "39f94b6a5bef4974", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "clap_builder", "id": "2ddc6501fab1bee7", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "431414296f304ec1", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "3944f2e4ebecc13a", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "37b840dd5d27d926", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "dc421617ffefc789", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "7c89063373313c8d", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "2b9711f38107df3f", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "32258259380019f6", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "clap_builder", "id": "c46690f728004671", "split": "holdout", "reference": 4, "errors": ["E0596", "E0596"], "hints": [[0, "HasPlaceholders", "rejected", false], [1, "HasPlaceholders", "rejected", false]]}
+{"crate": "clap_builder", "id": "97871ee7d5eafb9f", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "97b593d8ecd775de", "split": "holdout", "reference": 0, "errors": ["E0507", "E0716"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "4976b010c1474859", "split": "holdout", "reference": 4, "errors": ["E0521"], "hints": []}
+{"crate": "clap_builder", "id": "8b531da1faa6af73", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "clap_builder", "id": "d1ad79a14d19e2d4", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "141cde63bdefe015", "split": "holdout", "reference": 0, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "3f6668ce53f0b2ab", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "33f08882f9f031e3", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "9419cd9e52c77dd1", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "e4e48f1f3d375ec4", "split": "holdout", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "dfb17fd91ce7b114", "split": "holdout", "reference": 1, "errors": ["E0373"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "4aaf14b9a6992500", "split": "holdout", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "8608de9847f0eced", "split": "holdout", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "7d3de51a5c204fa9", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "64e94fb28c4d6c67", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "cec5c34c027d961b", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "clap_builder", "id": "f3585c7dc48bbe89", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "fc08022b3fb3efc4", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "8428848339e5d64b", "split": "dev", "reference": 4, "errors": ["E0596", "E0596", "E0596", "E0596", "E0596"], "hints": [[0, "HasPlaceholders", "rejected", false], [1, "HasPlaceholders", "rejected", false], [2, "HasPlaceholders", "rejected", false], [3, "HasPlaceholders", "rejected", false], [4, "HasPlaceholders", "rejected", false]]}
+{"crate": "clap_builder", "id": "0951ed5826ca9407", "split": "dev", "reference": 4, "errors": ["E0596"], "hints": [[0, "HasPlaceholders", "rejected", false]]}
+{"crate": "clap_builder", "id": "f7583813cf2c4c70", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "clap_builder", "id": "3e01e2793279a393", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "5565c5b157e3388a", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "05b82679bdce8051", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "a3378855ecc96de6", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "ok", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "237372a4272429e7", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "122250a7b90015c7", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "c3aaf115e2daa217", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "0d2c65ba2fad4b2c", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "7d6d2d895a377d0c", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "9a395b07aa781300", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "e8289cd5ed2fdfc6", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "0bee3bd20aa4b257", "split": "dev", "reference": 4, "errors": ["E0596"], "hints": [[0, "HasPlaceholders", "rejected", false]]}
+{"crate": "clap_builder", "id": "35b2095417034489", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "a2ef67bf9f8d12ee", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "clap_builder", "id": "1cf90382e2af6d75", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "clap_builder", "id": "578ac29859df64d5", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false], [0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "clap_builder", "id": "b93f641a0febcfc6", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "38686594448e0838", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "25b454fdc071ca9a", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "f324d69d2091e2e5", "split": "dev", "reference": 0, "errors": ["E0515"], "hints": []}
+{"crate": "clap_builder", "id": "38ea75855ec61a1c", "split": "dev", "reference": 4, "errors": ["E0596", "E0596"], "hints": [[0, "HasPlaceholders", "rejected", false], [1, "HasPlaceholders", "rejected", false]]}
+{"crate": "clap_builder", "id": "cd67d929f0302ea6", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": []}
+{"crate": "clap_builder", "id": "6865f28a71caef81", "split": "dev", "reference": 0, "errors": ["E0507", "E0507"], "hints": [[0, "MachineApplicable", "rejected", false], [1, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "ea727198ad950bef", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "55c0ac10cc72c678", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "eaba935426b524ef", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "b7fcf7f0749e771a", "split": "dev", "reference": 0, "errors": ["E0106"], "hints": [[0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "clap_builder", "id": "bc08a952b4fcbad2", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "6152e1e2ff7bff04", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "06029c1dc07d5497", "split": "dev", "reference": 0, "errors": ["E0507", "E0373"], "hints": [[0, "MachineApplicable", "rejected", false], [1, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "f5b1d4eca9d53947", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "645171f99f1f476a", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", true]]}
+{"crate": "clap_builder", "id": "03450c5398ae76e3", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "14eb2d18555d0791", "split": "dev", "reference": 4, "errors": ["E0382"], "hints": [[0, "MachineApplicable", "ok", true]]}
+{"crate": "clap_builder", "id": "2f963ded9e68f33f", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "4cf3231efb8bbe38", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "2c54e4f48b983c44", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "rejected", false]]}
+{"crate": "clap_builder", "id": "5abc84c3e9ae7969", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "4193b6273da35580", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "a6c59140512c6c0d", "split": "dev", "reference": 0, "errors": ["E0382"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "clap_builder", "id": "7a517b4c747f4959", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MaybeIncorrect", "ok", true], [0, "MaybeIncorrect", "rejected", false], [0, "MachineApplicable", "rejected", false]]}
+{"crate": "clap_builder", "id": "e16a647cd0b241b9", "split": "dev", "reference": 4, "errors": ["E0596", "E0596"], "hints": [[0, "HasPlaceholders", "rejected", false], [1, "HasPlaceholders", "rejected", false]]}
+{"crate": "clap_builder", "id": "2d94fa9c6c65980a", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "f149fd2241ff69d7", "split": "dev", "reference": 0, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "5ee57610565fa313", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MachineApplicable", "ok", false]]}
+{"crate": "clap_builder", "id": "1bb57531118cb5b1", "split": "dev", "reference": 4, "errors": ["E0507"], "hints": [[0, "MaybeIncorrect", "ok", false]]}
+{"crate": "clap_builder", "id": "24b3b1aa49062147", "split": "dev", "reference": 0, "errors": ["E0507", "E0515"], "hints": [[0, "MachineApplicable", "rejected", false]]}

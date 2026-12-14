@@ -1,0 +1,249 @@
+{
+  "command": "python3 bench/everyday/confirm.py --split holdout",
+  "binary": "f0a8184374f8c6f17790eee139dea21d001b924341946909732919e552b488a8",
+  "versions": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+  },
+  "split": "holdout",
+  "overall": {
+    "all_families": {
+      "offered": 211,
+      "reference": 193,
+      "clean": 210,
+      "clean_cheapest": 210,
+      "clean_new": 30,
+      "compiler_hint": 14,
+      "additional_check": 4,
+      "remaining": 1,
+      "remaining_multi_error": 1
+    },
+    "projected_hints": {
+      "offered": 203,
+      "reference": 170,
+      "clean": 197,
+      "clean_cheapest": 183,
+      "compiler_hint": 33,
+      "remaining": 6,
+      "remaining_multi_error": 6
+    }
+  },
+  "targets": {
+    "just": {
+      "all_families": {
+        "offered": 29,
+        "reference": 25,
+        "clean": 29,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 29,
+        "clean_new": 7,
+        "compiler_hint": 3,
+        "additional_check": 1
+      },
+      "projected_hints": {
+        "offered": 28,
+        "reference": 19,
+        "clean": 28,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 22,
+        "clean_new": 0,
+        "compiler_hint": 9
+      }
+    },
+    "syn": {
+      "all_families": {
+        "offered": 55,
+        "reference": 55,
+        "clean": 55,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 55,
+        "clean_new": 2
+      },
+      "projected_hints": {
+        "offered": 55,
+        "reference": 53,
+        "clean": 54,
+        "remaining": 1,
+        "remaining_multi_error": 1,
+        "clean_cheapest": 53,
+        "clean_new": 0,
+        "compiler_hint": 2
+      }
+    },
+    "hyperfine": {
+      "all_families": {
+        "offered": 9,
+        "compiler_hint": 1,
+        "clean": 9,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 9,
+        "clean_new": 3,
+        "reference": 8
+      },
+      "projected_hints": {
+        "offered": 9,
+        "compiler_hint": 4,
+        "clean": 9,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 6,
+        "clean_new": 0,
+        "reference": 5
+      }
+    },
+    "hyper": {
+      "all_families": {
+        "offered": 11,
+        "reference": 8,
+        "clean": 10,
+        "remaining": 1,
+        "remaining_multi_error": 1,
+        "clean_cheapest": 10,
+        "clean_new": 2,
+        "compiler_hint": 2,
+        "additional_check": 1
+      },
+      "projected_hints": {
+        "offered": 10,
+        "reference": 8,
+        "clean": 9,
+        "remaining": 1,
+        "remaining_multi_error": 1,
+        "clean_cheapest": 9,
+        "clean_new": 0,
+        "compiler_hint": 2
+      }
+    },
+    "h2": {
+      "all_families": {
+        "offered": 12,
+        "reference": 12,
+        "clean": 12,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 12,
+        "clean_new": 0
+      },
+      "projected_hints": {
+        "offered": 12,
+        "reference": 12,
+        "clean": 12,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 12,
+        "clean_new": 0
+      }
+    },
+    "clap_builder": {
+      "all_families": {
+        "offered": 25,
+        "reference": 21,
+        "clean": 25,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 25,
+        "clean_new": 11,
+        "compiler_hint": 3,
+        "additional_check": 1
+      },
+      "projected_hints": {
+        "offered": 22,
+        "compiler_hint": 10,
+        "clean": 18,
+        "remaining": 4,
+        "remaining_multi_error": 4,
+        "clean_cheapest": 15,
+        "clean_new": 0,
+        "reference": 12
+      }
+    },
+    "regex-syntax": {
+      "all_families": {
+        "offered": 4,
+        "reference": 4,
+        "clean": 4,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 4,
+        "clean_new": 2
+      },
+      "projected_hints": {
+        "offered": 3,
+        "compiler_hint": 1,
+        "clean": 3,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 2,
+        "clean_new": 0,
+        "reference": 2
+      }
+    },
+    "regex-automata": {
+      "all_families": {
+        "offered": 22,
+        "reference": 17,
+        "clean": 22,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 22,
+        "clean_new": 0,
+        "compiler_hint": 5
+      },
+      "projected_hints": {
+        "offered": 22,
+        "reference": 17,
+        "clean": 22,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 22,
+        "clean_new": 0,
+        "compiler_hint": 5
+      }
+    },
+    "tokio": {
+      "all_families": {
+        "offered": 27,
+        "reference": 26,
+        "clean": 27,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 27,
+        "clean_new": 2,
+        "additional_check": 1
+      },
+      "projected_hints": {
+        "offered": 26,
+        "reference": 26,
+        "clean": 26,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 26,
+        "clean_new": 0
+      }
+    },
+    "tower": {
+      "all_families": {
+        "offered": 17,
+        "reference": 17,
+        "clean": 17,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 17,
+        "clean_new": 1
+      },
+      "projected_hints": {
+        "offered": 16,
+        "reference": 16,
+        "clean": 16,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 16,
+        "clean_new": 0
+      }
+    }
+  }
+}
