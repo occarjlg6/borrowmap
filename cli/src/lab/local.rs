@@ -187,6 +187,9 @@ fn generate_in(src: &Source, file: &str, case: &Value, out: &mut Vec<Candidate>)
         );
     } else {
         fields(&near, primary, &mut offers);
+        if matches!(code, "E0499" | "E0502" | "E0503") {
+            delay(&near, primary.site.start, &mut offers);
+        }
         if matches!(code, "E0502" | "E0505" | "E0506" | "E0597") {
             snapshot(&near, primary, &mut offers);
         }
@@ -664,6 +667,72 @@ fn copy_field(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>
         field,
         &binding,
     );
+}
+
+// If an earlier binding just acquires a mutable place or constructs a lazy
+// iterator, delay that acquisition. Keep the read before the eventual write
+// or collect. Custom Deref/iterator behavior still merits an explicit review.
+fn delay(near: &Nearby<'_, '_>, pos: usize, offers: &mut Offers<'_>) {
+    fn direct(e: &Expr) -> bool {
+        match e {
+            Expr::Path(p) => p.path.get_ident().is_some(),
+            Expr::Field(f) => direct(&f.base),
+            _ => false,
+        }
+    }
+    for m in near.marks.iter().filter(|m| m.role == "origin") {
+        let Some((s, i, j)) = near.block(m.site.start, pos) else {
+            continue;
+        };
+        if i + 1 != j {
+            continue;
+        }
+        let Stmt::Local(l) = &s[i] else { continue };
+        let (Pat::Ident(id), Some(init)) = (&l.pat, &l.init) else {
+            continue;
+        };
+        if !l.attrs.is_empty() || init.diverge.is_some() || id.subpat.is_some() {
+            continue;
+        }
+        let title = match init.expr.as_ref() {
+            Expr::Reference(r) if r.mutability.is_some() && direct(&r.expr) => {
+                "Take the mutable borrow after the read"
+            }
+            Expr::MethodCall(m)
+                if matches!(m.method.to_string().as_str(), "map" | "filter" | "inspect")
+                    && matches!(m.receiver.as_ref(),Expr::MethodCall(it) if (it.method=="iter" || it.method=="iter_mut") && direct(&it.receiver) && it.args.is_empty())
+                    && matches!(m.args.first(),Some(Expr::Closure(c)) if c.capture.is_none())
+                    && m.args.len() == 1 =>
+            {
+                "Build the iterator after the read"
+            }
+            _ => continue,
+        };
+        let a = s[i].span().byte_range();
+        let b = s[j].span().byte_range();
+        let x = &offers.src[a.clone()];
+        let y = &offers.src[b.clone()];
+        if !y.ends_with(';')
+            || y.starts_with('#')
+            || syntax::uses(y, &id.ident.to_string())
+            || !offers.src[a.end..b.start].trim().is_empty()
+            || offers.src[b.end..]
+                .trim_start_matches([' ', '\t'])
+                .starts_with('/')
+            || syntax::Control::stmts(&s[i..=j])
+        {
+            continue;
+        }
+        if let (Some(first), Some(second)) = (
+            edit(offers.file, offers.src, a, y),
+            edit(offers.file, offers.src, b, x),
+        ) {
+            let mut c = Candidate::one(Kind::Delay, title, first).family(4);
+            c.edits.push(second);
+            offers.out.push(c);
+            return;
+        }
+    }
 }
 
 // Either move the blocked access down or its last use up. Bound how far

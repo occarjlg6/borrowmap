@@ -102,6 +102,7 @@ pub(super) enum CandidateKind {
     Drop,
     Move,
     Order,
+    Delay,
     EffectOrder,
     Arc,
     ThreadScope,
@@ -343,6 +344,12 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
             d.effects = "Inspect compiler edit";
             risks.push("This compiler hint has no recognized ownership transformation. Review the full diff.");
             (2, 40, "review compiler edit")
+        }
+        Delay => {
+            tier = SafetyTier::Review;
+            d.effects = "Borrow starts later";
+            risks.push("The read stays before the later use. Check any effects of evaluating the binding later.");
+            (1, 28, "delay the borrow · check the binding")
         }
         EffectOrder => {
             tier = SafetyTier::Review;
