@@ -5,33 +5,45 @@ import os
 from pathlib import Path
 import pty
 import re
+import select
 import shutil
 import struct
 import subprocess as sp
 import sys
 import tempfile
 import termios
+import threading
 
 
 def capture(binary, root, flags, env, cols=80, lines=24, stderr=True):
     master, slave = pty.openpty()
     try:
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', lines, cols, 0, 0))
-        result = sp.run([binary, *flags, '--offline'], cwd=root, stdout=sp.PIPE if stderr else slave,
-                        stderr=slave if stderr else sp.PIPE, timeout=60,
-                        env=dict(env, TERM='xterm', COLUMNS=str(cols), LINES=str(lines)))
-        # A macOS PTY discards outstanding output when the last slave closes.
-        # Drain the small fixture while we still hold the slave open.
-        os.set_blocking(master, False)
+        # Drain while running. Darwin's small PTY output buffer can
+        # fill mid-report, and closing its last slave loses unread bytes.
         chunks = []
-        while True:
-            try:
-                data = os.read(master, 8192)
-            except BlockingIOError:
-                break
-            if not data:
-                break
-            chunks.append(data)
+        done = threading.Event()
+
+        def drain():
+            while True:
+                ready = select.select([master], [], [], 0.05)[0]
+                if ready:
+                    data = os.read(master, 8192)
+                    if not data:
+                        return
+                    chunks.append(data)
+                elif done.is_set() and not select.select([master], [], [], 0)[0]:
+                    return
+
+        reader = threading.Thread(target=drain)
+        reader.start()
+        try:
+            result = sp.run([binary, *flags, '--offline'], cwd=root, stdout=sp.PIPE if stderr else slave,
+                            stderr=slave if stderr else sp.PIPE, timeout=60,
+                            env=dict(env, TERM='xterm', COLUMNS=str(cols), LINES=str(lines)))
+        finally:
+            done.set()
+            reader.join()
         return result, b''.join(chunks).replace(b'\r\n', b'\n')
     finally:
         os.close(slave)
