@@ -22,6 +22,7 @@ HARD = BENCH / "hard"
 RELEASE = ROOT / "cli/target/release/cargo-borrowmap"
 sys.path.insert(0, str(BENCH))
 from cost import RUBRIC
+from safety.run import ALL_CASES
 ARCHIVE = BENCH / "results/v4"
 
 
@@ -129,48 +130,78 @@ def scale_targets(rows):
         "many_consumers": w3["rustc"] <= 17 and w3["time_s"] < 2.4,
         "warm_clean": w4["clean"]["time_s"] < 0.30 and w4["clean"]["scratch_mb"] == 0,
         "warm_first": first["time_s"] < 1.8 and first["first_output_s"] < 0.35,
-        "scratch_disk": first["scratch_mb"] < 10,
+        "scratch_retained": first["scratch_mb"] < 10,
         "tokio_serde": timings["W5"]["borrowmap"]["time_s"] < 2,
         "instant_show": all(t["show"]["time_s"] < 0.05 and t["show"]["rustc"] == 0
                             for t in timings.values()),
     }
 
 
-def live(protected):
-    out = BENCH / ".cache" / "live"
-    out.mkdir(parents=True, exist_ok=True)
-    safety, scale, hard = (out / n for n in ["safety.json", "scale.json", "hard-all.json"])
-    digest = hashlib.sha256(RELEASE.read_bytes()).hexdigest()
-    runner = sys.executable
-    for directory in ["bench/everyday", "bench/field"]:
-        run(runner, "-B", "-m", "unittest", "discover", "-s", directory)
-    run(runner, "bench/safety/run.py", RELEASE, "--output", safety)
-    oracle = load(safety)
-    require(oracle["binary"] == digest and len(oracle["passed"]) >= 24 and not oracle["failed"],
+def contracts(path, name, size, digest, rustc):
+    panel = load(path)
+    require(panel["panel"] == name and panel["binary"] == digest and panel["rubric"] == RUBRIC
+            and panel["rustc"] == rustc, f"{name} build, compiler or rubric")
+    rows = panel["rows"]
+    counts = panel["counts"]
+    require(len(rows) == len({row["id"] for row in rows}) == size == counts["errors"],
+            f"{name} corpus")
+    require(counts["read"] == sum(row["read"] for row in rows) == size, f"{name} coverage")
+    require(counts["offered"] == sum(row["offered"] for row in rows), f"{name} offers")
+    if name != "upstream":
+        passed = sum(row["behavior"] == "passed" and row["compiles"] for row in rows)
+        require(passed == counts["behavior_passed"] == counts["offered"] and not counts["regressions"],
+                f"{name} behavioral regression")
+        require(counts["novel_within_cost_and_tested"] == sum(row["qualified"] for row in rows),
+                f"{name} qualified count")
+    return panel
+
+
+def quickfix_comparison(panel, analyzer):
+    """Compare exact resulting bytes. Missing ranges and command edits are unknown."""
+    require(panel["corpus"] == analyzer["corpus"], "quick fix corpus mismatch")
+    indexed = {r["id"]: r for r in analyzer["rows"]}
+    require(len(indexed) == len(analyzer["rows"]) and
+            set(indexed) == {r["id"] for r in panel["rows"]}, "quick fix case IDs")
+    counts = dict(comparable=0, with_edit=0, identical_after=0, qualified_distinct=0)
+    for row in panel["rows"]:
+        candidate = indexed[row["id"]]
+        if not candidate["matched"] or candidate["unsupported"]:
+            continue
+        counts["comparable"] += 1
+        counts["with_edit"] += bool(candidate["edits"])
+        identical = row.get("after_sha256") in candidate["edits"]
+        counts["identical_after"] += identical
+        counts["qualified_distinct"] += bool(row["qualified"] and not identical)
+    return {"analyzer": analyzer["version"], **counts}
+
+
+def evidence(out, protected, archived=False):
+    paired = load(out / "scale.json")
+    digest = paired["binary"]
+    rustc = paired["rustc"]
+    oracle = load(out / "safety.json")
+    require(oracle["binary"] == digest and set(oracle["passed"]) == set(ALL_CASES)
+            and not oracle["failed"],
             "behavior or workspace regression")
-    behavioral = out / "real.json"
-    run(runner, "bench/real/run.py", "--binary", RELEASE, "--output", behavioral)
-    panel = load(behavioral)
-    require(panel["binary"] == digest and panel["rubric"] == RUBRIC, "contract build or rubric")
-    scenarios = panel["counts"]
-    require(scenarios["errors"] == scenarios["read"] == 40 and scenarios["regressions"] == 0,
-            "failed behavioral contract")
-    run(runner, "bench/scale/run.py", RELEASE, "--repeats", "5", "--output", scale)
-    paired = load(scale)
-    require(paired["binary"] == digest, "scale build")
+    panel = contracts(out / "real.json", "reductions", 40, digest, rustc)
+    changes = contracts(out / "changes.json", "changes", 10, digest, rustc)
     result = {
-        "binary": digest, "rubric": RUBRIC, "rustc": paired["rustc"],
-        "safety_passed": len(oracle["passed"]), "behavioral_contracts": scenarios,
+        "binary": digest, "rubric": RUBRIC, "rustc": rustc,
+        "safety_passed": len(oracle["passed"]), "behavioral_contracts": panel["counts"],
+        "change_analogues": changes["counts"],
         "scale": {k: v["medians"] for k, v in paired["samples"].items()},
+        "latency": {k: v["latency"] for k, v in paired["samples"].items()},
+        "extra_warm_disk_run": {k: paired["samples"][k]["extra_warm_disk_run"] for k in ("W4", "W5")},
         "technical_targets": scale_targets(paired["samples"]),
     }
     # These are development regressions. A CLI offering nothing cannot
     # clear this gate, and passing it does not constitute a release trial.
-    result["technical_targets"]["contract_coverage"] = scenarios["behavior_passed"] >= 24
+    result["technical_targets"]["contract_coverage"] = panel["counts"]["behavior_passed"] >= 24
+    result["technical_targets"]["changes_coverage"] = changes["counts"]["behavior_passed"] >= 5
     if protected:
-        run(runner, "bench/hard/run.py", "--split", "all", "--output", hard)
-        total = load(hard)
-        require(total["binary"] == digest and total["rubric"] == RUBRIC, "hard build or rubric")
+        total = load(out / "hard-all.json")
+        require(total["binary"] == digest and total["rubric"] == RUBRIC and total["rustc"] == rustc,
+                "hard build, compiler or rubric")
         rows = total["runs"]["default"]
         result["hard_all"] = rows
         result["technical_targets"]["hard_complete_panel"] = (
@@ -178,8 +209,38 @@ def live(protected):
             all(r["errors"] == r["read"] == 34 and r["offered"] >= 24 and
                 not r["no_offer_unexplained"] for r in [rows["alone"], rows["together"]])
         )
-    require(digest == hashlib.sha256(RELEASE.read_bytes()).hexdigest(), "build changed during gate")
+    if archived:
+        result["upstream_compile_only"] = contracts(out / "upstream.json", "upstream", 40,
+                                                    digest, rustc)["counts"]
+        result["quickfix_comparison"] = quickfix_comparison(panel, load(out / "analyzer.json"))
     return result
+
+
+def live(protected):
+    out = BENCH / ".cache" / "live"
+    out.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(RELEASE.read_bytes()).hexdigest()
+    runner = sys.executable
+    for directory in ["bench/everyday", "bench/field", "bench/tests"]:
+        run(runner, "-B", "-m", "unittest", "discover", "-s", directory)
+    run(runner, "bench/safety/run.py", RELEASE, "--output", out / "safety.json")
+    run(runner, "bench/real/run.py", "--binary", RELEASE, "--output", out / "real.json")
+    run(runner, "bench/real/run.py", "--binary", RELEASE, "--changes", "--output", out / "changes.json")
+    run(runner, "bench/scale/run.py", RELEASE, "--repeats", "20", "--output", out / "scale.json")
+    if protected:
+        run(runner, "bench/hard/run.py", "--split", "all", "--output", out / "hard-all.json")
+    result = evidence(out, protected)
+    require(digest == result["binary"] == hashlib.sha256(RELEASE.read_bytes()).hexdigest(),
+            "build changed during gate")
+    return result
+
+
+def merge(result, current, key):
+    if "binary" in result:
+        require(result["binary"] == current["binary"] and result["rustc"] == current["rustc"]
+                and result["rubric"] == RUBRIC, "gate build, compiler or independent rubric")
+    result["technical_targets"].update(current.pop("technical_targets"))
+    result[key] = current
 
 
 def main():
@@ -206,18 +267,14 @@ def main():
     else:
         if ARCHIVE.is_dir():
             result = fresh_results(ARCHIVE, True)
+            merge(result, evidence(ARCHIVE, True, archived=True), "archive")
         else:
             result = scorecard(load(DAILY / "holdout-final.json"),
                                load(DAILY / "holdout-final-verified.json"),
                                load(HARD / "holdout-final.json"), load(DAILY / "holdout-singletons.json"))
         result["evaluation"] = "archived measurements only"
     if args.gate:
-        current = live(args.repeat)
-        if args.repeat:
-            require(result["binary"] == current["binary"] and result["rubric"] == RUBRIC,
-                    "gate build or independent rubric")
-        result["technical_targets"].update(current.pop("technical_targets"))
-        result["live"] = current
+        merge(result, live(args.repeat), "live")
     print(json.dumps(result, indent=2))
     if args.gate and not all(result["technical_targets"].values()):
         sys.exit(1)

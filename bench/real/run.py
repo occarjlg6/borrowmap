@@ -87,10 +87,13 @@ def evaluate(binary, root, record, source, authored):
     path = root / 'src/lib.rs'
     path.write_bytes(source)
     proc = sp.run([binary, '--json', '--offline'], cwd=root, capture_output=True, timeout=90,
-                  env=dict(os.environ, XDG_STATE_HOME=str(root / 'state'), CARGO_TERM_COLOR='never'))
+                  env=dict(os.environ, XDG_STATE_HOME=str(root.parent / 'state'), CARGO_TERM_COLOR='never'))
     require(path.read_bytes() == source, 'Input changed during inspection')
     require(proc.returncode in (0, 1, 3), f'CLI failed at {record["path"]}: {proc.stderr[:240]}')
+    require(not proc.stderr, f'Unexpected machine-mode diagnostics: {proc.stderr[:240]}')
     report = json.loads(proc.stdout)
+    require(report == json.loads((root / 'target/borrowmap/latest.json').read_bytes()),
+            'Machine output does not match local report')
     cases = [c for c in report['cases'] if c['code'] == row['code'] and c['title'] == error['message']]
     row['read'] = len(cases) == 1
     if not row['read']:
@@ -167,7 +170,9 @@ def main():
                   binary=upstream.digest(binary.read_bytes()) if binary else None, rows=[])
     for record, source in cases:
         with tempfile.TemporaryDirectory() as work:
-            row = evaluate(binary, Path(work), record, source, authored)
+            root = Path(work) / 'project'
+            root.mkdir()
+            row = evaluate(binary, root, record, source, authored)
             result['rows'].append(row)
             print(row['family'], row['id'], row.get('behavior', row['compiles']) if binary else 'verified', flush=True)
     if binary:

@@ -1,0 +1,13 @@
+[workspace]
+members = ["wire"]
+resolver = "2"
+
+[package]
+name = "paired"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tokio = { version = "=1.50.0", features = ["rt", "sync", "time"] }
+wire = { path = "wire" }

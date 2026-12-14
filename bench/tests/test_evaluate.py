@@ -1,0 +1,82 @@
+"""Guard the evidence pipeline with synthetic records, never protected examples."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import evaluate
+from scale.run import tails
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_safety_matrix_preserves_all_review_labels(self):
+        names = {f"C{i:02}" for i in range(1, 56)}
+        names.remove("C48")
+        names.update({"C12b", "C14b", "C30b", "C45b", "C45c", "C45d", "C48b", "R14", "links"})
+        self.assertEqual(len(names), len(evaluate.ALL_CASES))
+        self.assertEqual(names, set(evaluate.ALL_CASES))
+
+    def test_duplicates_toolchains_and_missing_tests_fail_closed(self):
+        rows = [dict(id=str(n), read=True, offered=True, compiles=True,
+                     behavior="passed", qualified=True) for n in range(2)]
+        panel = dict(binary="build", panel="reductions", rubric=evaluate.RUBRIC, rustc="compiler",
+                     rows=rows, counts=dict(errors=2, offered=2, read=2, behavior_passed=2,
+                                            regressions=0, novel_within_cost_and_tested=2))
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "panel.json"
+
+            def check(data):
+                path.write_text(json.dumps(data))
+                return evaluate.contracts(path, "reductions", 2, "build", "compiler")
+
+            self.assertEqual(check(panel), panel)
+            for record in [dict(panel, binary="older"), dict(panel, rustc="other"),
+                           dict(panel, rubric="reported-by-generator"), dict(panel, rows=rows * 2),
+                           dict(panel, rows=[rows[0], rows[0]]),
+                           dict(panel, rows=[rows[0], dict(rows[1], behavior="no_offer")]),
+                           dict(panel, rows=[rows[0], dict(rows[1], compiles=False)])]:
+                with self.assertRaises(ValueError):
+                    check(record)
+
+    def test_quickfix_unknowns_are_excluded(self):
+        rows = [dict(id=i, qualified=True, after_sha256="hash") for i in range(5)]
+        observed = [dict(id=i, matched=i != 1, unsupported=int(i == 2),
+                         edits=["hash"] if i == 3 else []) for i in reversed(range(5))]
+        panel = dict(corpus="sample", rows=rows)
+        obs = dict(corpus="sample", version="test", rows=observed)
+        self.assertEqual(evaluate.quickfix_comparison(panel, obs),
+                         dict(analyzer="test", comparable=3, with_edit=1,
+                              identical_after=1, qualified_distinct=2))
+        for invalid in [dict(obs, corpus="another"), dict(obs, rows=observed[1:]),
+                        dict(obs, rows=observed + observed)]:
+            with self.assertRaises(ValueError):
+                evaluate.quickfix_comparison(panel, invalid)
+
+    def test_p95_nearest_rank_separates_first_run(self):
+        rows = [("first-broken", dict(time_s=2000))]
+        for label in ["borrowmap", "check", "show"]:
+            rows.extend((label, dict(time_s=n)) for n in range(20, 0, -1))
+        self.assertEqual(tails(rows)["borrowmap"], dict(n=20, p95_s=19))
+
+    def test_each_scale_budget_is_binding(self):
+        def row():
+            return dict(medians=dict(borrowmap=dict(time_s=.3, rustc=6),
+                                     clean=dict(time_s=.2, scratch_mb=0),
+                                     show=dict(time_s=.01, rustc=0),
+                                     **{"first-broken": dict(first_output_s=.2, time_s=.9, scratch_mb=2)}))
+        rows = {f"W{i}": row() for i in range(1, 6)}
+        self.assertTrue(all(evaluate.scale_targets(rows).values()))
+        for case, step, field, value in [("W1", "borrowmap", "rustc", 7),
+                                         ("W2", "show", "rustc", 1),
+                                         ("W3", "borrowmap", "time_s", 2.4),
+                                         ("W4", "clean", "scratch_mb", 1),
+                                         ("W4", "first-broken", "time_s", 1.8),
+                                         ("W4", "first-broken", "scratch_mb", 10),
+                                         ("W5", "borrowmap", "time_s", 2)]:
+            changed = row()
+            changed["medians"][step][field] = value
+            self.assertFalse(all(evaluate.scale_targets({**rows, case: changed}).values()))
+        with self.assertRaises(ValueError):
+            evaluate.scale_targets({"W1": row()})

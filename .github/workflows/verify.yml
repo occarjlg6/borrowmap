@@ -47,6 +47,7 @@ jobs:
         run: |
           python -B -m unittest discover -s bench/everyday
           python -B -m unittest discover -s bench/field
+          python -B -m unittest discover -s bench/tests
           rustup toolchain install 1.89.0 --profile minimal --no-self-update
           cargo +1.89.0 check --offline --locked --all-targets --manifest-path cli/Cargo.toml
       - if: runner.os == 'Linux'

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import shutil
 import statistics
@@ -12,27 +13,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 STORE = ROOT / 'cli/fixtures/store-workspace'
-W4 = '''
-[dependencies]
-serde_json = "=1.0.157"
-syn = { version = "=2.0.119", features = ["full"] }
-'''
-W5 = '''
-[dependencies]
-tokio = { version = "=1.50.0", features = ["rt", "sync", "time"] }
-serde = { version = "=1.0.228", features = ["derive"] }
-'''
-EXTERNAL = {
-    'W4': '''let _v: serde_json::Value = serde_json::json!({"ok": true});
-    let _ast = syn::parse_str::<syn::File>("fn a() {}").unwrap();''',
-    'W5': '''let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-    #[derive(serde::Serialize)]
-    struct Payload { name: String }
-    let _ = rt.block_on(async { tokio::sync::Mutex::new(Payload { name: "test".into() }) });''',
-}
+EXTERNAL = {"W4": "json-syn", "W5": "tokio-serde"}
 
 
 def project(directory, case):
+    if case in EXTERNAL:
+        shutil.copytree(Path(__file__).parent / EXTERNAL[case], directory,
+                        ignore=shutil.ignore_patterns("target"))
+        if case == "W5":
+            # Ordinary dependencies, an unrelated broken path, and package
+            # manager links must coexist in a mixed-language checkout.
+            (directory / "node_modules").mkdir()
+            (directory / "node_modules/wire").symlink_to("../wire", target_is_directory=True)
+            (directory / "unused-link").symlink_to("missing")
+        return directory / "src/main.rs"
     if case in ('W1', 'W3'):
         shutil.copytree(STORE, directory, ignore=shutil.ignore_patterns('target'))
         if case == 'W3':
@@ -56,22 +50,55 @@ store = {{ path = "../store" }}
             (directory / 'Cargo.toml').write_text(
                 f'[workspace]\nmembers = {json.dumps(members)}\nresolver = "2"\n')
         return directory / 'app/src/report.rs'
+    assert case == 'W2', f'Unknown case {case}'
     (directory / 'src').mkdir(parents=True)
     (directory / 'Cargo.toml').write_text('[package]\nname = "paired"\nversion = "0.1.0"\n'
-                                         'edition = "2021"\n' + {'W4': W4, 'W5': W5}.get(case, ''))
+                                         'edition = "2021"\n')
     path = directory / 'src/main.rs'
-    if case == 'W2':
-        path.write_text('fn main() { let _n: u32 = false; }\n' + ''.join(
-            f'fn test_{k}(s: String) {{ drop(s); println!("{{s}}"); }}\n' for k in range(6)))
-    else:
-        path.write_text('fn use_val(s: String) { println!("{s}"); }\nfn main() {\n    ' +
-                        EXTERNAL[case] + '\n    let msg = String::from("hello");\n'
-                        '    use_val(msg);\n}\n')
+    path.write_text('fn main() { let _n: u32 = false; }\n' + ''.join(
+        f'fn test_{k}(s: String) {{ drop(s); println!("{{s}}"); }}\n' for k in range(6)))
     return path
 
 
 def size(d):
-    return round(sum(p.stat().st_size for p in d.rglob('*') if p.is_file()) / 1e6, 3)
+    # A sampled peak is a lower bound. Temporary artifacts may disappear
+    # during the walk. Report logical lengths even on a COW filesystem.
+    total = 0
+    for root, _, files in os.walk(d):
+        for name in files:
+            try:
+                total += (Path(root) / name).stat().st_size
+            except FileNotFoundError:
+                continue
+    return round(total / 1e6, 3)
+
+
+def disk_sample(cmd, cwd, scratch, env):
+    # Keep the sampler out of the timing runs. This extra warm run covers
+    # both the temporary dependency seeds and the retained build products.
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        peak = 0
+        with sp.Popen(cmd, cwd=cwd, env=env, stdout=output, stderr=errors) as proc:
+            while proc.poll() is None:
+                peak = max(peak, size(scratch))
+                time.sleep(0.01)
+            errors.seek(0)
+            err = errors.read()
+            assert proc.returncode == 1 and not err, err.decode()
+        output.seek(0)
+        data = json.load(output)
+        assert data["cases"]
+        retained = size(scratch)
+        return {"sampled_peak_mb": max(retained, peak), "retained_mb": retained,
+                "seed_units": data["seeded_units"]}
+
+
+def tails(results):
+    result = {}
+    for name in ("check", "borrowmap", "show"):
+        times = sorted(row["time_s"] for tag, row in results if tag == name)
+        result[name] = {"n": len(times), "p95_s": times[math.ceil(0.95 * len(times)) - 1]}
+    return result
 
 
 def paired(binary, base, case, repeats):
@@ -124,6 +151,7 @@ def paired(binary, base, case, repeats):
         clean = measure([*bm, '--json'], 'clean', 0)
         assert not (output / 'scratch').exists()
         results.append(('clean', clean))
+        assert source.read_text().count('use_val(msg);') == 1
         source.write_text(source.read_text().replace('use_val(msg);', 'use_val(msg);\n    println!("{msg}");'))
     measure(check, 'warmup', 101)
     measure(check, 'warmup', 101)
@@ -139,7 +167,16 @@ def paired(binary, base, case, repeats):
     medians = {}
     for label, row in results:
         medians[label] = {k: statistics.median(r[k] for tag, r in results if tag == label) for k in row}
-    return {'medians': medians, 'runs': results}
+    result = {'medians': medians, 'latency': tails(results), 'runs': results}
+    if case == "W5":
+        assert (project_dir / "unused-link").is_symlink()
+        assert (project_dir / "node_modules/wire").is_symlink()
+        assert not (output / "scratch/node_modules").exists()
+        assert not (output / "scratch/unused-link").is_symlink()
+    if case in EXTERNAL:
+        result["extra_warm_disk_run"] = disk_sample([*bm, '--json'], project_dir,
+                                                   output / 'scratch', env)
+    return result
 
 
 def main():
