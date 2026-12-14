@@ -6,7 +6,7 @@ const HELP: &str = r#"Find ownership errors and compare compiler-checked Rust re
   cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
   cargo borrowmap show <NUMBER>...       Preview changes (alias: diff)
   cargo borrowmap apply <NUMBER>...      Apply one or more compatible changes
-  cargo borrowmap audit [--diff REV] [--public] [OPTIONS]
+  cargo borrowmap audit                 Experimental clean-build checks
 
   --format short        One finding per line, suitable for an editor
   --json                Write schema 4 JSON on stdout
@@ -50,6 +50,7 @@ Examples
 const SHOW: &str = r#"cargo borrowmap show <NUMBER>... [--report ID] [--manifest-path PATH]
 
 Print full diffs, risks and evidence without running Cargo. Alias: diff.
+Use show 1 2 to compare alternatives for the same diagnostic.
 Use cargo borrowmap apply <NUMBER> to make the change after review.
 "#;
 
@@ -57,6 +58,7 @@ Use cargo borrowmap apply <NUMBER> to make the change after review.
 pub(super) struct Request {
     pub numbers: Vec<usize>,
     pub preview: bool,
+    pub compare: bool,
     pub token: Option<String>,
 }
 
@@ -113,6 +115,7 @@ pub(super) fn parse() -> Result<Options> {
                 help = if preview { SHOW } else { APPLY };
                 o.request = Some(Request {
                     preview,
+                    compare: preview,
                     ..Default::default()
                 });
             }

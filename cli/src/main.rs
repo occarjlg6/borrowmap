@@ -101,6 +101,20 @@ fn run() -> Result<i32> {
     if let Some(req) = &opt.request {
         let root = apply::locate(&start)?;
         let _guard = workspace::lock(&root)?;
+        // "show 1 2" can compare alternatives to the same error.
+        // Never create a committable Plan for that combination.
+        if req.compare && req.numbers.len() > 1 {
+            let mut selected = Vec::new();
+            for number in &req.numbers {
+                let plan = apply::load(&root, &[*number], req.token.as_deref())?;
+                selected.extend(plan.choices().cloned());
+            }
+            println!("Individual previews. Choose one alternative per diagnostic.");
+            for fix in selected {
+                terminal::show(&fix);
+            }
+            return Ok(0);
+        }
         let plan = apply::load(&root, &req.numbers, req.token.as_deref())?;
         if req.preview {
             for fix in plan.choices() {

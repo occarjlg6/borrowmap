@@ -461,7 +461,14 @@ pub fn second(s:&mut String)->String{*s}
         }
         output = Some(text);
     }
+    let compare = dir.invoke(&["show", &a, &alt, "--report", id]);
+    assert!(compare.status.success(), "{compare:?}");
+    let rendered = String::from_utf8(compare.stdout).unwrap();
+    assert_eq!(rendered.matches("--- a/src/lib.rs").count(), 2);
+    assert!(rendered.contains("one alternative"));
+    assert_eq!(dir.read("src/lib.rs"), source);
     for args in [
+        vec!["apply", "--dry-run", &a, &alt],
         vec!["apply", &a, &a],
         vec!["apply", &a, &alt],
         vec!["apply", &a, "999"],
