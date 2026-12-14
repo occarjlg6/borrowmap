@@ -1,0 +1,343 @@
+use cargo_borrowmap::{apply, workspace};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new() -> Temp {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "bm-apply-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&dir).unwrap();
+        let temp = Temp(dir.canonicalize().unwrap());
+        temp.put("src/a.rs", "/* ν */ abc\r\n");
+        temp.put("src/b.rs", "first\nsecond\n");
+        temp
+    }
+    fn put(&self, file: &str, data: &str) {
+        let path = self.0.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    }
+    fn read(&self, file: &str) -> String {
+        fs::read_to_string(self.0.join(file)).unwrap()
+    }
+    fn invoke(&self, args: &[&str]) -> std::process::Output {
+        std::process::Command::new(env!("CARGO_BIN_EXE_cargo-borrowmap"))
+            .current_dir(&self.0)
+            .env("CARGO_NET_OFFLINE", "true")
+            .arg("borrowmap")
+            .args(args)
+            .output()
+            .unwrap()
+    }
+    fn edit(&self, file: &str, from: &str, to: &str) -> Value {
+        let src = self.read(file);
+        let start = src.find(from).unwrap();
+        json!({"file":file, "hash":apply::hash(src.as_bytes()), "before":from,
+             "replacement":to, "start":start,"end":start+from.len()})
+    }
+    fn report(&self, fixes: Value) {
+        let bytes =
+            serde_json::to_vec(&json!({"workspace": self.0, "cases":[{"fixes":fixes}]})).unwrap();
+        workspace::write_private(&self.0.join("target/borrowmap/latest.json"), &bytes).unwrap();
+        apply::seal(&self.0, &bytes).unwrap();
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = apply::invalidate(&self.0);
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn sha256_known_answers() {
+    // Includes the FIPS two-block padding case.
+    assert_eq!(
+        apply::hash(b""),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        apply::hash(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        apply::hash(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    );
+    assert_eq!(
+        apply::hash(&vec![b'a'; 1_000_000]),
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+    );
+}
+
+#[test]
+fn scratch_restores_interrupted_changes_but_preserves_the_build_and_unchanged_files() {
+    let root = Temp::new();
+    let guard = workspace::lock(&root.0).unwrap();
+    assert!(workspace::lock(&root.0).is_err());
+    root.put(".git/config", "private");
+    root.put("target/generated.rs", "build output");
+    let scratch = workspace::sync(&root.0).unwrap();
+    assert!(!scratch.join(".git").exists());
+    assert!(!scratch.join("target/generated.rs").exists());
+    let stable = scratch.join("src/a.rs");
+    let old = fs::metadata(&stable).unwrap().modified().unwrap();
+    fs::write(scratch.join("target/keep"), "warm").unwrap();
+    fs::write(scratch.join("generated.rs"), "stale").unwrap();
+    workspace::replace(&scratch, "src/b.rs", "interrupted!\n").unwrap();
+    root.put("src/new.rs", "new");
+    assert_eq!(scratch, workspace::sync(&root.0).unwrap());
+    assert_eq!(fs::metadata(stable).unwrap().modified().unwrap(), old);
+    assert_eq!(
+        fs::read_to_string(scratch.join("src/b.rs")).unwrap(),
+        root.read("src/b.rs")
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.join("target/keep")).unwrap(),
+        "warm"
+    );
+    assert!(!scratch.join("generated.rs").exists());
+    assert_eq!(
+        fs::read_to_string(scratch.join("src/new.rs")).unwrap(),
+        "new"
+    );
+    root.put("src/new.rs", "xyz"); // same length
+    workspace::sync(&root.0).unwrap();
+    assert_eq!(
+        fs::read_to_string(scratch.join("src/new.rs")).unwrap(),
+        "xyz"
+    );
+    fs::remove_file(root.0.join("src/new.rs")).unwrap();
+    workspace::sync(&root.0).unwrap();
+    assert!(!scratch.join("src/new.rs").exists());
+    drop(guard);
+    assert!(workspace::lock(&root.0).is_ok());
+}
+
+#[test]
+fn exact_edit_only_once_across_files_including_utf8_and_crlf() {
+    let root = Temp::new();
+    let _guard = workspace::lock(&root.0).unwrap();
+    let a = root.edit("src/a.rs", "ν", "hello");
+    let a2 = root.edit("src/a.rs", "abc", "🦀");
+    let b = root.edit("src/b.rs", "second", "changed");
+    root.report(json!([
+        {"number":1,"check":"partial","edits":[b]},
+        {"number":2,"check":"ok","edits":[a,a2,b]},
+        {"number":3,"check":"rejected","edits":[a]}
+    ]));
+    for n in [0, 1, 3, 4] {
+        assert!(apply::run(&root.0, n).is_err());
+    }
+    apply::run(&root.0, 2).unwrap();
+    assert_eq!(root.read("src/a.rs"), "/* hello */ 🦀\r\n");
+    assert_eq!(root.read("src/b.rs"), "first\nchanged\n");
+    assert!(apply::run(&root.0, 2).is_err());
+}
+
+#[test]
+fn stale_or_untrusted_report_prevents_all_writes() {
+    let root = Temp::new();
+    let _guard = workspace::lock(&root.0).unwrap();
+    let a = root.edit("src/a.rs", "abc", "xyz");
+    let b = root.edit("src/b.rs", "second", "changed");
+    let src = root.read("src/a.rs");
+    let report = json!([{"number":1,"check":"ok","edits":[a,b]}]);
+    root.report(report.clone());
+    root.put("src/b.rs", "third\nsecond\n"); // unrelated edit, byte offsets and fragment still match
+    assert!(apply::run(&root.0, 1).unwrap_err().contains("Stale"));
+    assert_eq!(root.read("src/a.rs"), src);
+    assert_eq!(fs::read_dir(root.0.join("src")).unwrap().count(), 2);
+    root.put("src/b.rs", "first\nsecond\n");
+    let path = "target/borrowmap/latest.json";
+    root.put(path, &root.read(path).replace("xyz", "forged"));
+    assert!(apply::run(&root.0, 1)
+        .unwrap_err()
+        .contains("Report changed"));
+    root.report(report);
+    apply::invalidate(&root.0).unwrap();
+    assert!(apply::run(&root.0, 1).is_err());
+    assert_eq!(root.read("src/a.rs"), src);
+    assert_eq!(root.read("src/b.rs"), "first\nsecond\n");
+}
+
+#[test]
+fn invalid_offsets_overlapping_edits_and_repeated_choices() {
+    let root = Temp::new();
+    let _guard = workspace::lock(&root.0).unwrap();
+    let a = root.edit("src/a.rs", "abc", "xyz");
+    for key in ["start", "end", "before", "replacement", "hash"] {
+        let mut bad = a.clone();
+        bad[key] = Value::Null;
+        root.report(json!([{"number":1,"check":"ok","edits":[bad]}]));
+        assert!(apply::run(&root.0, 1).is_err());
+    }
+    let mut bad = a.clone();
+    bad["start"] = json!(4); // Inside ν.
+    root.report(json!([{"number":1,"check":"ok","edits":[bad]}]));
+    assert!(apply::run(&root.0, 1).is_err());
+    root.report(json!([{"number":1,"check":"ok","edits":[a,a]}]));
+    assert!(apply::run(&root.0, 1).is_err());
+    root.report(
+        json!([{"number":1,"check":"ok","edits":[a]},{"number":1,"check":"ok","edits":[a]}]),
+    );
+    assert!(apply::run(&root.0, 1).is_err());
+    assert_eq!(root.read("src/a.rs"), "/* ν */ abc\r\n");
+}
+
+#[test]
+fn rejects_aliases_even_in_an_authenticated_report() {
+    let root = Temp::new();
+    let _guard = workspace::lock(&root.0).unwrap();
+    let mut a = root.edit("src/a.rs", "abc", "xyz");
+    let absolute = root.0.join("src/a.rs");
+    for path in [
+        absolute.to_str().unwrap(),
+        "src/../src/a.rs",
+        "./src/a.rs",
+        "target/e.rs",
+        ".git/hook.rs",
+        "src/Cargo.toml",
+    ] {
+        a["file"] = json!(path);
+        root.report(json!([{"number":1,"check":"ok","edits":[a]}]));
+        assert!(apply::run(&root.0, 1).is_err());
+    }
+    assert_eq!(root.read("src/a.rs"), "/* ν */ abc\r\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn no_writes_through_links_or_special_files() {
+    use std::os::unix::fs::symlink;
+    let root = Temp::new();
+    let victim = Temp::new();
+    symlink(&victim.0, root.0.join("target")).unwrap();
+    assert!(workspace::lock(&root.0).is_err());
+    fs::remove_file(root.0.join("target")).unwrap();
+    let _guard = workspace::lock(&root.0).unwrap();
+    let scratch = workspace::sync(&root.0).unwrap();
+    symlink(victim.0.join("src"), scratch.join("alias")).unwrap();
+    assert!(workspace::replace(&scratch, "alias/a.rs", "changed").is_err());
+    fs::remove_file(scratch.join("src/b.rs")).unwrap();
+    fs::hard_link(victim.0.join("src/b.rs"), scratch.join("src/b.rs")).unwrap();
+    assert!(workspace::sync(&root.0).is_err());
+    for name in ["src/alias.rs", "src/link.rs"] {
+        if name == "src/alias.rs" {
+            fs::hard_link(victim.0.join("src/a.rs"), root.0.join(name)).unwrap();
+        } else {
+            symlink(victim.0.join("src/a.rs"), root.0.join(name)).unwrap();
+        }
+        let edit = root.edit(name, "abc", "xyz");
+        root.report(json!([{"number":1,"check":"ok","edits":[edit]}]));
+        assert!(apply::run(&root.0, 1).is_err());
+    }
+    assert_eq!(victim.read("src/a.rs"), "/* ν */ abc\r\n");
+    assert_eq!(victim.read("src/b.rs"), "first\nsecond\n");
+}
+
+#[test]
+fn cli_applies_the_last_accepted_patch_and_detects_a_stale_buffer() {
+    let root = Temp::new();
+    root.put(
+        "Cargo.toml",
+        "[package]\nname=\"temperature\"\nversion=\"0.0.0\"\nedition=\"2021\"\n",
+    );
+    let src = r#"
+pub struct Names(pub Vec<String>);
+pub fn lengths(names: &Names) -> Vec<usize> {
+    let mut buffer = vec![];
+    for name in names.0.into_iter() {
+        buffer.push(name.len());
+    }
+    buffer
+}
+"#;
+    root.put("src/lib.rs", src);
+    let failed = root.invoke(&["--json"]);
+    assert_eq!(
+        failed.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&failed.stderr)
+    );
+    let report: Value = serde_json::from_slice(&failed.stdout).unwrap();
+    let fix = &report["cases"][0]["fixes"][0];
+    assert_eq!(fix["check"], "ok");
+    let number = fix["number"].as_u64().unwrap().to_string();
+    let edits = &fix["edits"];
+    assert_eq!(edits[0]["hash"], apply::hash(src.as_bytes()));
+    assert!(edits[0].get("original").is_none());
+    let changed = format!("{src}// Incoming change\n");
+    root.put("src/lib.rs", &changed);
+    assert_eq!(root.invoke(&["apply", &number]).status.code(), Some(2));
+    assert_eq!(root.read("src/lib.rs"), changed);
+    root.put("src/lib.rs", src);
+    let applied = root.invoke(&["apply", &number]);
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    assert_ne!(root.read("src/lib.rs"), src);
+    assert_eq!(root.invoke(&["apply", &number]).status.code(), Some(2));
+    assert_eq!(root.invoke(&["--json"]).status.code(), Some(0));
+}
+
+#[test]
+fn tests_require_opt_in_and_respect_package_scope_and_features() {
+    let root = Temp::new();
+    root.put(
+        "Cargo.toml",
+        "[workspace]\nmembers=[\"web\",\"worker\"]\nresolver=\"2\"\n",
+    );
+    for package in ["web", "worker"] {
+        root.put(
+            &format!("{package}/Cargo.toml"),
+            &format!("[package]\nname=\"{package}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[features]\nextra=[]\n"),
+        );
+        root.put(
+            &format!("{package}/src/lib.rs"),
+            r#"#[test]
+fn proof() {
+    std::fs::write("ran-test", "yes").unwrap();
+    assert!(cfg!(feature = "extra"));
+}"#,
+        );
+    }
+    let scratch = root.0.join("target/borrowmap/scratch");
+    let plain = root.invoke(&["--json"]);
+    assert!(
+        plain.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plain.stderr)
+    );
+    assert!(!scratch.join("web/ran-test").exists());
+    let scoped = root.invoke(&[
+        "--json",
+        "--tests",
+        "--",
+        "--workspace",
+        "--exclude",
+        "worker",
+        "--features",
+        "extra",
+    ]);
+    assert!(
+        scoped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&scoped.stderr)
+    );
+    let report: Value = serde_json::from_slice(&scoped.stdout).unwrap();
+    assert_eq!(report["tests"]["summary"], "1 passed · 0 failed");
+    assert!(scratch.join("web/ran-test").is_file());
+    assert!(!scratch.join("worker/ran-test").exists());
+    assert!(!root.0.join("web/ran-test").exists());
+}

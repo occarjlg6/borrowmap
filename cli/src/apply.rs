@@ -1,0 +1,252 @@
+//! Applying an edit is a separate, explicit action. Authenticate the latest
+//! report against a receipt kept outside the project, then check every file
+//! before writing. Neither the report nor its receipt contains whole files.
+use crate::{list, workspace};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+type Result<T> = std::result::Result<T, String>;
+
+// SHA-256 per FIPS 180-4, sections 4.2.2, 5 and 6.2. Unkeyed file integrity
+// only. The CLI intentionally adds no platform-specific hash utility or crate.
+pub fn hash(bytes: &[u8]) -> String {
+    #[rustfmt::skip]
+    const K: [u32;64] = [
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
+    ];
+    let mut state: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let (blocks, tail) = bytes.as_chunks::<64>();
+    let mut end = [0; 128];
+    let last = if tail.len() < 56 { 64 } else { 128 };
+    end[..tail.len()].copy_from_slice(tail);
+    end[tail.len()] = 0x80;
+    end[last - 8..last].copy_from_slice(&((bytes.len() as u64).wrapping_mul(8)).to_be_bytes());
+    let (padding, _) = end[..last].as_chunks::<64>();
+    for block in blocks.iter().chain(padding) {
+        let mut w = [0u32; 64];
+        for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {
+            *word = u32::from_be_bytes(*bytes);
+        }
+        for i in 16..64 {
+            let x = w[i - 15];
+            let y = w[i - 2];
+            let s0 = x.rotate_right(7) ^ x.rotate_right(18) ^ (x >> 3);
+            let s1 = y.rotate_right(17) ^ y.rotate_right(19) ^ (y >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let ch = (e & f) ^ (!e & g);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t1 = h
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let t2 = s0.wrapping_add(maj);
+            [a, b, c, d, e, f, g, h] = [t1.wrapping_add(t2), a, b, c, d.wrapping_add(t1), e, f, g];
+        }
+        for (word, part) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *word = word.wrapping_add(part);
+        }
+    }
+    use std::fmt::Write as _;
+    let mut digest = String::with_capacity(64);
+    for part in state {
+        write!(digest, "{part:08x}").unwrap();
+    }
+    digest
+}
+
+/// This receipt detects replaced JSON, including replacement of the edits
+/// and their file hashes together. It cannot protect against code already
+/// executing with the developer's permissions.
+fn receipt(root: &Path) -> Result<PathBuf> {
+    let dir = env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            if cfg!(windows) {
+                env::var_os("LOCALAPPDATA").map(PathBuf::from)
+            } else {
+                env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state"))
+            }
+        })
+        .filter(|p| p.is_absolute())
+        .ok_or("No state directory for the analysis receipt")?;
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    if dir.starts_with(&root) {
+        return Err("Use a state directory outside the workspace".into());
+    }
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = dir
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        .join("borrowmap");
+    if dir.starts_with(&root) {
+        return Err("Use a state directory outside the workspace".into());
+    }
+    workspace::private_dir(&dir)?;
+    Ok(dir.join(hash(root.as_os_str().as_encoded_bytes())))
+}
+
+pub fn invalidate(root: &Path) -> Result<()> {
+    match fs::remove_file(receipt(root)?) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+pub fn seal(root: &Path, bytes: &[u8]) -> Result<()> {
+    workspace::write_private(&receipt(root)?, hash(bytes).as_bytes())
+}
+
+fn selected(report: &Value, n: usize) -> Result<&[Value]> {
+    let mut numbered = list(&report["cases"])
+        .iter()
+        .flat_map(|case| list(&case["fixes"]))
+        .filter(|fix| fix["number"].as_u64() == Some(n as u64));
+    let fix = numbered
+        .next()
+        .ok_or_else(|| format!("No fix numbered {n} in the latest report."))?;
+    let edits = list(&fix["edits"]);
+    if n == 0 || numbered.next().is_some() || fix["check"] != "ok" || edits.is_empty() {
+        return Err("Select one compiler-accepted fix by number.".into());
+    }
+    Ok(edits)
+}
+
+struct Change<'a> {
+    file: &'a str,
+    original: String,
+    updated: String,
+    staged: workspace::Pending,
+}
+
+fn prepare<'a>(root: &Path, file: &'a str, mut edits: Vec<&Value>) -> Result<Change<'a>> {
+    let path = workspace::destination(root, file)?;
+    let perms = path.metadata().map_err(|e| e.to_string())?.permissions();
+    if perms.readonly() {
+        return Err(format!("Read-only file: {file:?}"));
+    }
+    let original = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let digest = hash(original.as_bytes());
+    let mut updated = original.clone();
+    edits.sort_by_key(|e| std::cmp::Reverse(e["start"].as_u64()));
+    let mut previous = None;
+    for edit in edits {
+        if edit["hash"] != digest {
+            return Err(format!(
+                "Stale analysis. {file:?} changed. Run cargo borrowmap again."
+            ));
+        }
+        let offset = |k: &str| {
+            edit[k]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or("Invalid byte offset")
+        };
+        let (start, end) = (offset("start")?, offset("end")?);
+        if previous.is_some_and(|p| start == p || end > p)
+            || original.get(start..end)
+                != Some(edit["before"].as_str().ok_or("Missing source text")?)
+        {
+            return Err(format!("Invalid or overlapping edits in {file:?}"));
+        }
+        updated.replace_range(
+            start..end,
+            edit["replacement"].as_str().ok_or("Missing edit")?,
+        );
+        previous = Some(start);
+    }
+    if original == updated {
+        return Err(format!("Empty change in {file:?}"));
+    }
+    let staged = workspace::Pending::stage(&path, updated.as_bytes(), Some(perms), true)?;
+    Ok(Change {
+        file,
+        original,
+        updated,
+        staged,
+    })
+}
+
+fn unchanged(root: &Path, file: &str, expected: &str) -> Result<PathBuf> {
+    let path = workspace::destination(root, file)?;
+    if workspace::source(root, file).as_deref() != Some(expected) {
+        return Err(format!(
+            "Concurrent change to {file:?}. Rerun cargo borrowmap."
+        ));
+    }
+    Ok(path)
+}
+
+pub fn run(root: &Path, n: usize) -> Result<()> {
+    let report_path = root.join("target/borrowmap/latest.json");
+    let bytes = workspace::read_private(&report_path, 64 * 1024 * 1024)?;
+    if workspace::read_private(&receipt(root)?, 64)? != hash(&bytes).as_bytes() {
+        return Err("Report changed. Rerun cargo borrowmap before applying.".into());
+    }
+    let report: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let recorded = report["workspace"]
+        .as_str()
+        .ok_or("Report missing workspace")?;
+    if Path::new(recorded).canonicalize().ok()
+        != Some(root.canonicalize().map_err(|e| e.to_string())?)
+    {
+        return Err("Report belongs to another workspace".into());
+    }
+    let mut files = BTreeMap::new();
+    for edit in selected(&report, n)? {
+        let file = edit["file"].as_str().ok_or("Missing filename")?;
+        files.entry(file).or_insert_with(Vec::new).push(edit);
+    }
+    // Stage and validate all files before replacing the first. Each rename
+    // is atomic. If a later rename fails, revert only files still matching
+    // what we wrote; never overwrite a later edit to roll back a batch.
+    let pending = files
+        .into_iter()
+        .map(|(f, e)| prepare(root, f, e))
+        .collect::<Result<Vec<_>>>()?;
+    invalidate(root)?;
+    let mut done: Vec<(&str, String, String)> = Vec::new();
+    for Change {
+        file,
+        original,
+        updated,
+        staged,
+    } in pending
+    {
+        let commit = unchanged(root, file, &original).and_then(|path| staged.commit(&path));
+        if let Err(mut msg) = commit {
+            for (file, before, after) in done.into_iter().rev() {
+                if let Err(e) = unchanged(root, file, &after)
+                    .and_then(|_| workspace::replace(root, file, &before))
+                {
+                    msg.push_str(&format!(" Could not roll back {file:?}: {e}"));
+                }
+            }
+            return Err(msg);
+        }
+        done.push((file, original, updated));
+    }
+    Ok(())
+}

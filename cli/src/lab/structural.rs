@@ -1,0 +1,773 @@
+//! Structural candidates. Restrict rewrites to the affected function and use
+//! the original source for every subexpression. Only a separate compiler run
+//! can establish whether a candidate resolves the reported diagnostic.
+use super::*;
+use syn::{spanned::Spanned, visit::Visit, Block, Expr, Pat, Signature, Stmt, Type};
+
+pub(super) fn guidance(case: &Value) -> String {
+    let title = case["title"].as_str().unwrap_or_default();
+    let message = case["rendered"].as_str().unwrap_or(title);
+    let code = case["code"].as_str().unwrap_or_default();
+    match (code, case["kind"].as_str().unwrap_or_default()) {
+        (_, "send") if message.contains("Guard") =>
+            "Limit the guard to a block before .await. Keep only the data the future needs across suspension.",
+        (_, "send") =>
+            "Inspect captures and values live across .await. Move ownership into the task or use a thread-safe shared type.",
+        ("E0515", _) if [".lock(", ".borrow(", ".read(", ".write("].iter().any(|s| message.contains(s)) =>
+            "A reference cannot outlive its guard. Return the guard, copy the result, or let the caller supply a closure.",
+        ("E0515", _) =>
+            "The backing storage ends here. Return owned data, borrow storage supplied by the caller, or keep offsets into an owned buffer.",
+        ("E0373" | "E0521", _) =>
+            "Check what escapes into the closure. Use scoped work if it can finish here, or transfer an owned value.",
+        ("E0499", _) if message.contains("split_at_mut") =>
+            "Establish that the indices differ and are in bounds. Consider splitting the slice or handling the error from get_disjoint_mut.",
+        ("E0499" | "E0502" | "E0503" | "E0506", _) =>
+            "Separate the read and update phases, or pass only the field that the callee needs.",
+        (_, "move") =>
+            "Check whether the consuming API could take a reference, or transfer ownership only after the last read.",
+        (_, "lifetime") if message.contains("'static") =>
+            "If the API permits borrowing, give the returned object the capture’s lifetime. Otherwise move owned captures into it.",
+        (_, "lifetime") =>
+            "Check which argument backs the result. Tie the output to that input, or return owned data.",
+        _ => "Review the compiler spans and the ownership contract at the call boundary.",
+    }.into()
+}
+
+type Location = (usize, usize);
+fn position(pin: &Value) -> Option<Location> {
+    Some((
+        pin["line"].as_u64()? as usize,
+        pin["col"].as_u64()? as usize,
+    ))
+}
+fn contains(node: &impl Spanned, point: Location) -> bool {
+    let (a, b) = (node.span().start(), node.span().end());
+    (a.line, a.column + 1) <= point && point < (b.line, b.column + 1)
+}
+
+pub(super) fn generate(root: &Path, case: &Value, out: &mut Vec<Candidate>) {
+    let code = case["code"].as_str().unwrap_or_default();
+    let is_send = case["kind"] == "send";
+    if !(is_send
+        || matches!(
+            code,
+            "E0499" | "E0502" | "E0515" | "E0373" | "E0521" | "E0382" | "E0507" | ""
+        ))
+    {
+        return;
+    }
+    // A move out of an ordinary field or path is already handled by the
+    // borrow and compiler suggestion families.
+    let msg = case["rendered"].as_str().unwrap_or_default();
+    if matches!(code, "E0382" | "E0507")
+        && !["closure", "loop", "coroutine", "async block"]
+            .iter()
+            .any(|word| msg.contains(word))
+    {
+        return;
+    }
+    let Some(pin) = list(&case["pins"]).iter().find(|p| p["primary"] == true) else {
+        return;
+    };
+    let (Some(file), Some(at)) = (pin["file"].as_str(), position(pin)) else {
+        return;
+    };
+    let Some(src) = source(root, file) else {
+        return;
+    };
+    let Ok(ast) = syn::parse_file(&src) else {
+        return;
+    };
+    let mut plans = Plans {
+        src: &src,
+        file,
+        case,
+        code,
+        at,
+        out,
+    };
+    plans.visit_file(&ast);
+}
+
+struct Plans<'a> {
+    src: &'a str,
+    file: &'a str,
+    case: &'a Value,
+    code: &'a str,
+    at: Location,
+    out: &'a mut Vec<Candidate>,
+}
+
+impl Plans<'_> {
+    fn text(&self, node: &impl Spanned) -> &str {
+        &self.src[node.span().byte_range()]
+    }
+    fn propose(&mut self, n: u8, title: &str, changes: Vec<(Range<usize>, String)>) {
+        let mut edits = vec![];
+        for (range, replacement) in changes {
+            let Some(e) = edit(self.file, self.src, range, &replacement) else {
+                return;
+            };
+            edits.push(e);
+        }
+        let Some(last) = edits.pop() else { return };
+        let mut c = Candidate::one(title, "", last).family(n);
+        c.edits.extend(edits);
+        if c.changes().is_ok() {
+            self.out.push(c);
+        }
+    }
+
+    fn function(&mut self, sig: &Signature, body: &Block) {
+        if !contains(body, self.at) && !contains(sig, self.at) {
+            return;
+        }
+        if self.case["kind"] == "send" {
+            if self.case["rendered"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Rc<")
+            {
+                let mut rc = RcPaths::default();
+                rc.visit_signature(sig);
+                rc.visit_block(body);
+                self.propose(8, "Share across threads with Arc", rc.0);
+            }
+            return;
+        }
+        if self.code == "E0515" {
+            self.owned_result(sig, body);
+        }
+        if matches!(self.code, "" | "E0521") {
+            self.capture_argument(sig, body);
+        }
+        self.visit_block(body);
+    }
+
+    // Only change a direct reference or an optional reference. A struct
+    // containing a reference needs a decision about its representation.
+    fn owned_result(&mut self, sig: &Signature, body: &Block) -> Option<()> {
+        let syn::ReturnType::Type(_, ret) = &sig.output else {
+            return None;
+        };
+        let (reference, optional) = match ret.as_ref() {
+            Type::Reference(r) => (r, false),
+            Type::Path(path) if path.path.segments.last()?.ident == "Option" => {
+                let syn::PathArguments::AngleBracketed(args) =
+                    &path.path.segments.last()?.arguments
+                else {
+                    return None;
+                };
+                let syn::GenericArgument::Type(Type::Reference(r)) = args.args.first()? else {
+                    return None;
+                };
+                (r, true)
+            }
+            _ => return None,
+        };
+        if reference.mutability.is_some() {
+            return None;
+        }
+        let owned = match reference.elem.as_ref() {
+            Type::Slice(s) => format!("Vec<{}>", self.text(&s.elem)),
+            Type::Path(p) if p.path.is_ident("str") => "String".to_owned(),
+            ty => self.text(ty).to_owned(),
+        };
+        let Stmt::Expr(tail, semi) = body.stmts.last()? else {
+            return None;
+        };
+        let e = if let Expr::Return(r) = tail {
+            r.expr.as_deref()?
+        } else if semi.is_none() {
+            tail
+        } else {
+            return None;
+        };
+        if !contains(e, self.at) {
+            return None;
+        }
+        let after = if optional {
+            format!("({}).map(::std::borrow::ToOwned::to_owned)", self.text(e))
+        } else {
+            format!("({}).to_owned()", self.text(e))
+        };
+        self.propose(
+            7,
+            "Return an owned value",
+            vec![
+                (reference.span().byte_range(), owned),
+                (e.span().byte_range(), after),
+            ],
+        );
+        Some(())
+    }
+
+    fn capture_argument(&mut self, sig: &Signature, body: &Block) -> Option<()> {
+        let Stmt::Expr(Expr::Call(call), None) = body.stmts.last()? else {
+            return None;
+        };
+        if !contains(call, self.at) || !self.text(&call.func).ends_with("Box::new") {
+            return None;
+        }
+        let Expr::Closure(c) = call.args.first()? else {
+            return None;
+        };
+        let pins = list(&self.case["pins"]);
+        for input in &sig.inputs {
+            let syn::FnArg::Typed(a) = input else {
+                continue;
+            };
+            let (Pat::Ident(p), Type::Reference(r)) = (a.pat.as_ref(), a.ty.as_ref()) else {
+                continue;
+            };
+            if r.mutability.is_some()
+                || !pins.iter().any(|pin| {
+                    pin["file"] == self.file && position(pin).is_some_and(|at| contains(a, at))
+                })
+            {
+                continue;
+            }
+            let name = &p.ident;
+            let prefix = if c.capture.is_some() { "" } else { "move " };
+            let replacement = format!(
+                "{{ let {name} = {name}.to_owned(); {prefix}{} }}",
+                self.text(c)
+            );
+            self.propose(
+                7,
+                "Capture owned data in the boxed closure",
+                vec![(c.span().byte_range(), replacement)],
+            );
+        }
+        Some(())
+    }
+}
+
+impl<'ast> Visit<'ast> for Plans<'_> {
+    fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
+        self.function(&f.sig, &f.block);
+    }
+    fn visit_impl_item_fn(&mut self, f: &'ast syn::ImplItemFn) {
+        self.function(&f.sig, &f.block);
+    }
+    fn visit_trait_item_fn(&mut self, f: &'ast syn::TraitItemFn) {
+        if let Some(b) = &f.default {
+            self.function(&f.sig, b);
+        }
+    }
+    fn visit_block(&mut self, b: &'ast Block) {
+        if contains(b, self.at) {
+            match self.code {
+                "E0499" | "E0502" => {
+                    for pair in b.stmts.windows(2) {
+                        if contains(&pair[1], self.at) {
+                            self.split(pair);
+                        }
+                    }
+                    self.entry(&b.stmts);
+                }
+                "E0373" | "E0521" => {
+                    self.scope(b);
+                }
+                _ => {}
+            }
+        }
+        syn::visit::visit_block(self, b);
+    }
+    fn visit_expr(&mut self, e: &'ast Expr) {
+        if matches!(self.code, "E0382" | "E0507") {
+            self.copy_move(e);
+        }
+        if matches!(self.code, "E0499" | "E0502") && contains(e, self.at) {
+            self.split_expr(e);
+        }
+        syn::visit::visit_expr(self, e);
+    }
+}
+
+#[derive(Default)]
+struct RcPaths(Vec<(Range<usize>, String)>);
+impl<'ast> Visit<'ast> for RcPaths {
+    fn visit_path(&mut self, p: &'ast syn::Path) {
+        let mut names = vec![];
+        for part in &p.segments {
+            names.push(part.ident.to_string());
+            if part.ident == "Rc"
+                && (names.len() == 1
+                    || names == ["std", "rc", "Rc"]
+                    || names == ["alloc", "rc", "Rc"])
+            {
+                let range = p.span().byte_range().start..part.ident.span().byte_range().end;
+                self.0.push((range, "::std::sync::Arc".to_owned()));
+            }
+        }
+        syn::visit::visit_path(self, p);
+    }
+}
+
+// Ask for both elements in one checked call. It rejects duplicate or
+// out-of-bounds indices at run time. The candidate must disclose that cost.
+fn indexed(e: &Expr) -> Option<(&Expr, &Expr)> {
+    match e {
+        Expr::Reference(r) if r.mutability.is_some() => {
+            let Expr::Index(i) = r.expr.as_ref() else {
+                return None;
+            };
+            Some((&i.expr, &i.index))
+        }
+        Expr::MethodCall(m) if m.method == "unwrap" => {
+            let Expr::MethodCall(g) = m.receiver.as_ref() else {
+                return None;
+            };
+            (g.method == "get_mut").then_some((g.receiver.as_ref(), g.args.first()?))
+        }
+        _ => None,
+    }
+}
+fn place(e: &Expr) -> bool {
+    match e {
+        Expr::Path(_) => true,
+        Expr::Field(f) => place(&f.base),
+        _ => false,
+    }
+}
+impl Plans<'_> {
+    fn disjoint(&self, a: &Expr, b: &Expr) -> Option<String> {
+        let (base, i) = indexed(a)?;
+        let (other, j) = indexed(b)?;
+        if !place(base) || self.text(base) != self.text(other) || self.text(i) == self.text(j) {
+            return None;
+        }
+        Some(format!(
+            "{}.get_disjoint_mut([{}, {}]).expect(\"distinct in-bounds indices\")",
+            self.text(base),
+            self.text(i),
+            self.text(j)
+        ))
+    }
+
+    fn split(&mut self, pair: &[Stmt]) -> Option<()> {
+        let [Stmt::Local(a), Stmt::Local(b)] = pair else {
+            return None;
+        };
+        let (Pat::Ident(l), Pat::Ident(r)) = (&a.pat, &b.pat) else {
+            return None;
+        };
+        if !a.attrs.is_empty() || !b.attrs.is_empty() || l.ident == r.ident {
+            return None;
+        }
+        let call = self.disjoint(&a.init.as_ref()?.expr, &b.init.as_ref()?.expr)?;
+        let range = a.span().byte_range().start..b.span().byte_range().end;
+        let replacement = format!("let [{}, {}] = {call};", self.text(l), self.text(r));
+        self.replace_access(range, replacement);
+        Some(())
+    }
+    fn split_expr(&mut self, e: &Expr) -> Option<()> {
+        let (a, b, body) = match e {
+            Expr::Tuple(t) if t.elems.len() == 2 => {
+                (&t.elems[0], &t.elems[1], "(left, right)".to_owned())
+            }
+            Expr::Call(c) if c.args.len() == 2 && matches!(c.func.as_ref(), Expr::Path(_)) => (
+                &c.args[0],
+                &c.args[1],
+                format!("{}(left, right)", self.text(&c.func)),
+            ),
+            _ => return None,
+        };
+        let call = self.disjoint(a, b)?;
+        self.replace_access(
+            e.span().byte_range(),
+            format!("{{ let [left, right] = {call}; {body} }}"),
+        );
+        Some(())
+    }
+    fn replace_access(&mut self, range: Range<usize>, replacement: String) {
+        if !has_comments(&self.src[range.clone()]) {
+            self.propose(
+                6,
+                "Check both indices (panics on overlap or out of bounds)",
+                vec![(range, replacement)],
+            );
+        }
+    }
+}
+
+fn has_comments(s: &str) -> bool {
+    s.contains("//") || s.contains("/*")
+}
+
+fn one_expr(block: &Block) -> Option<&Expr> {
+    let [Stmt::Expr(e, _)] = block.stmts.as_slice() else {
+        return None;
+    };
+    Some(e)
+}
+fn returned(e: &Expr) -> Option<&Expr> {
+    match e {
+        Expr::Return(r) => r.expr.as_deref(),
+        _ => Some(e),
+    }
+}
+fn hit_returns_lookup(pat: &Pat, body: &Expr) -> bool {
+    let Pat::TupleStruct(some) = pat else {
+        return false;
+    };
+    if !some.path.is_ident("Some") || some.elems.len() != 1 {
+        return false;
+    }
+    let Pat::Ident(binding) = &some.elems[0] else {
+        return false;
+    };
+    let body = if let Expr::Block(b) = body {
+        one_expr(&b.block)
+    } else {
+        Some(body)
+    };
+    matches!(body.and_then(returned),Some(Expr::Path(p)) if p.path.is_ident(&binding.ident))
+}
+fn lookup(e: &Expr) -> Option<(&Expr, &Expr)> {
+    match e {
+        Expr::Reference(r) => lookup(&r.expr),
+        Expr::Index(i) => Some((&i.expr, &i.index)),
+        Expr::MethodCall(m) if m.method == "unwrap" || m.method == "expect" => lookup(&m.receiver),
+        Expr::MethodCall(m) if m.method == "get" || m.method == "get_mut" => {
+            Some((&m.receiver, m.args.first()?))
+        }
+        _ => None,
+    }
+}
+
+fn key_base(e: &Expr) -> &Expr {
+    match e {
+        Expr::Reference(r) => key_base(&r.expr),
+        Expr::MethodCall(m)
+            if m.args.is_empty()
+                && (m.method == "clone" || m.method == "to_owned" || m.method == "to_string") =>
+        {
+            key_base(&m.receiver)
+        }
+        _ => e,
+    }
+}
+
+impl Plans<'_> {
+    // Replace a complete lookup / insert / lookup sequence. A match with a
+    // different miss key or extra branch effects must not lose those effects.
+    fn entry(&mut self, stmts: &[Stmt]) {
+        for (i, s) in stmts.iter().enumerate() {
+            let Stmt::Expr(e, _) = s else { continue };
+            match e {
+                Expr::If(test) => {
+                    let Expr::Let(cond) = test.cond.as_ref() else {
+                        continue;
+                    };
+                    let Some(hit) = one_expr(&test.then_branch) else {
+                        continue;
+                    };
+                    if !hit_returns_lookup(&cond.pat, hit) {
+                        continue;
+                    }
+                    if let Some((_, branch)) = &test.else_branch {
+                        if let Expr::Block(miss) = branch.as_ref() {
+                            self.combine(
+                                &cond.expr,
+                                &miss.block.stmts,
+                                e.span().byte_range(),
+                                matches!(hit, Expr::Return(_)),
+                            );
+                        }
+                    } else if matches!(hit, Expr::Return(_)) && i + 3 == stmts.len() {
+                        self.combine(
+                            &cond.expr,
+                            &stmts[i + 1..],
+                            s.span().byte_range().start..stmts[i + 2].span().byte_range().end,
+                            true,
+                        );
+                    }
+                }
+                Expr::Match(m)
+                    if m.arms.len() == 2
+                        && m.arms
+                            .iter()
+                            .all(|a| a.guard.is_none() && a.attrs.is_empty()) =>
+                {
+                    for (hit, miss) in [(&m.arms[0], &m.arms[1]), (&m.arms[1], &m.arms[0])] {
+                        let Expr::Block(b) = miss.body.as_ref() else {
+                            continue;
+                        };
+                        if hit_returns_lookup(&hit.pat, &hit.body) {
+                            self.combine(&m.expr, &b.block.stmts, e.span().byte_range(), false);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn combine(
+        &mut self,
+        query: &Expr,
+        miss: &[Stmt],
+        range: Range<usize>,
+        early: bool,
+    ) -> Option<()> {
+        let [Stmt::Expr(Expr::MethodCall(set), Some(_)), Stmt::Expr(end, _)] = miss else {
+            return None;
+        };
+        if !contains(set, self.at) && !contains(end, self.at) {
+            return None;
+        }
+        if set.method != "insert" || set.args.len() != 2 || has_comments(&self.src[range.clone()]) {
+            return None;
+        }
+        let (map, q) = lookup(query)?;
+        let (last, k) = lookup(returned(end)?)?;
+        let key = &set.args[0];
+        let val = &set.args[1];
+        let base = key_base(key);
+        if !place(map)
+            || self.text(map) != self.text(last)
+            || self.text(map) != self.text(&set.receiver)
+            || !(place(base) || matches!(base, Expr::Lit(_)))
+            || self.text(key_base(q)) != self.text(base)
+            || self.text(key_base(k)) != self.text(base)
+        {
+            return None;
+        }
+        let value = self.text(val);
+        if value.contains('?') || value.contains("return") || value.contains("await") {
+            return None;
+        }
+        let get = if matches!(val, Expr::Lit(_)) {
+            format!("or_insert({value})")
+        } else {
+            format!("or_insert_with(|| {value})")
+        };
+        // An owned key often needed cloning solely for the final lookup.
+        // Prefer consuming it when the miss branch no longer uses it.
+        let key = match key {
+            Expr::MethodCall(m)
+                if m.method == "clone"
+                    && !value
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .any(|name| name == self.text(base)) =>
+            {
+                base
+            }
+            k => k,
+        };
+        let replacement = format!("{}.entry({}).{get}", self.text(map), self.text(key));
+        let replacement = if early {
+            format!("return {replacement};")
+        } else {
+            replacement
+        };
+        self.propose(
+            6,
+            "Use one map entry for lookup and insertion",
+            vec![(range, replacement)],
+        );
+        Some(())
+    }
+
+    fn copy_move(&mut self, e: &Expr) -> Option<()> {
+        let capture = matches!(e,Expr::Closure(c) if c.capture.is_some())
+            || matches!(e,Expr::Async(a) if a.capture.is_some());
+        if !capture && !place(e) {
+            return None;
+        }
+        let start = e.span().start();
+        let targeted = list(&self.case["pins"]).iter().any(|p| {
+            let label = p["label"].as_str().unwrap_or_default();
+            p["file"] == self.file
+                && position(p) == Some((start.line, start.column + 1))
+                && (label.contains("moved") || label.contains("previous iteration"))
+        });
+        if !targeted {
+            return None;
+        }
+        let variable = self.case["title"].as_str()?.split('`').nth(1)?;
+        let text = self.text(e);
+        if capture && syn::parse_str::<syn::Ident>(variable).is_ok() {
+            let clone = format!("{{ let {variable} = {variable}.clone(); {text} }}");
+            self.propose(
+                7,
+                "Clone before transferring ownership to the closure",
+                vec![(e.span().byte_range(), clone)],
+            );
+        } else if !capture
+            && self.code == "E0382"
+            && text == variable
+            && self.case["rendered"].as_str()?.contains("loop")
+            && !self.case["rendered"]
+                .as_str()?
+                .contains("moved into closure")
+        {
+            self.propose(
+                7,
+                "Clone the moved value on each iteration",
+                vec![(e.span().byte_range(), format!("{text}.clone()"))],
+            );
+        }
+        Some(())
+    }
+
+    // Only direct thread spawns at the same block level can share a scope.
+    // Keep earlier declarations outside the scope so the borrowed locals
+    // outlive all handles. Skip control flow that could cross the new closure.
+    fn scope(&mut self, b: &Block) -> Option<()> {
+        let mut calls = vec![];
+        for stmt in &b.stmts {
+            let mut expr = match stmt {
+                Stmt::Local(l) => match &l.init {
+                    Some(init) => init.expr.as_ref(),
+                    None => continue,
+                },
+                Stmt::Expr(e, _) => e,
+                _ => continue,
+            };
+            while let Expr::MethodCall(m) = expr {
+                expr = &m.receiver;
+            }
+            let Expr::Call(call) = expr else { continue };
+            let Expr::Path(p) = call.func.as_ref() else {
+                continue;
+            };
+            let name = self.text(p).trim_start_matches("::");
+            if matches!(name, "std::thread::spawn" | "thread::spawn")
+                || (name == "spawn" && self.src.contains("use std::thread::spawn"))
+            {
+                calls.push((stmt, call));
+            }
+        }
+        if !calls.iter().any(|(_, call)| contains(*call, self.at)) {
+            return None;
+        }
+        let range =
+            calls.first()?.0.span().byte_range().start..b.stmts.last()?.span().byte_range().end;
+        let mut rest = self.src[range.clone()].to_owned();
+        if [
+            "return",
+            "break",
+            "continue",
+            "?",
+            "await",
+            "__borrow_scope",
+        ]
+        .iter()
+        .any(|word| rest.contains(word))
+        {
+            return None;
+        }
+        for (_, call) in calls.iter().rev() {
+            let callee = call.func.span().byte_range();
+            rest.replace_range(
+                callee.start - range.start..callee.end - range.start,
+                "__borrow_scope.spawn",
+            );
+        }
+        let indent = self.src[..range.start]
+            .rsplit('\n')
+            .next()?
+            .chars()
+            .take_while(|c| c.is_whitespace())
+            .collect::<String>();
+        let replacement =
+            format!("::std::thread::scope(|__borrow_scope| {{\n{indent}{rest}\n{indent}}})");
+        self.propose(
+            8,
+            "Join the threads within the borrow's scope",
+            vec![(range, replacement)],
+        );
+        Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn propose(src: &str, code: &str, needle: &str, detail: &str) -> Option<String> {
+        let start = src.find(needle).unwrap();
+        let col = src[..start].chars().count() + 1;
+        let case = json!({"kind":if detail.contains("Send") {"send"}else{""},"title":detail,"rendered":detail,"pins":[{"file":"unit.rs","primary":true,"label":detail,"line":1,"col":col}]});
+        let mut out = vec![];
+        Plans {
+            src,
+            file: "unit.rs",
+            case: &case,
+            code,
+            at: (1, col),
+            out: &mut out,
+        }
+        .visit_file(&syn::parse_file(src).unwrap());
+        out.first()
+            .map(|plan| plan.changes().unwrap().remove("unit.rs").unwrap())
+    }
+
+    #[test]
+    fn lazy_entry_preserves_key_and_value() {
+        let src =
+            "fn f() { if let Some(v)=x.get(&k){return v;} x.insert(k.clone(),work()); &x[&k] }";
+        let result = propose(src, "E0502", "x.insert", "").unwrap();
+        assert!(result.contains("entry(k).or_insert_with(|| work())"));
+        for changed in [
+            src.replace("x[&k]", "x[&other]"),
+            src.replace("k.clone()", "next()"),
+            src.replace("work()", "work()?"),
+        ] {
+            assert!(propose(&changed, "E0502", "x.insert", "").is_none());
+        }
+    }
+
+    #[test]
+    fn distinct_indices_require_a_single_place() {
+        let src = "fn f(){ let β=&mut bag.fields[x]; let α=&mut bag.fields[y]; }";
+        let result = propose(src, "E0499", "&mut bag.fields[y]", "").unwrap();
+        assert!(result.contains("[β, α] = bag.fields.get_disjoint_mut([x, y])"));
+        let alias = src.replace("[y]", "[x]");
+        assert!(propose(&alias, "E0499", "let α", "").is_none());
+    }
+
+    #[test]
+    fn return_only_changes_direct_or_optional_references() {
+        let src = "fn f()->Option<&str> { lock.read().unwrap().get() }";
+        let result = propose(src, "E0515", "lock", "").unwrap();
+        assert!(result.contains("Option<String>"));
+        assert!(result.contains("ToOwned::to_owned"));
+        assert!(propose(&src.replace("Option", "TextView"), "E0515", "lock", "").is_none());
+    }
+
+    #[test]
+    fn captures_are_cloned_before_the_move() {
+        let src = "fn f(){ consume(move || drop(name)); }";
+        let result = propose(
+            src,
+            "E0382",
+            "move ||",
+            "value moved into closure here: `name`",
+        )
+        .unwrap();
+        assert!(result.contains("let name = name.clone(); move ||"));
+        let src = "fn f(){ create(Rc::new(1)) } fn g(){ create(Rc::new(2)) }";
+        let result = propose(src, "", "create(", "Rc<usize> is not Send").unwrap();
+        assert!(result.contains("::std::sync::Arc::new(1)"));
+        assert!(result.contains("Rc::new(2)"));
+    }
+
+    #[test]
+    fn scope_keeps_borrowed_local_outside() {
+        let src = "fn f(){ let path=load(); std::thread::spawn(|| read(&path)).join().unwrap() }";
+        let result = propose(src, "E0373", "||", "").unwrap();
+        assert!(result.contains("let path=load(); ::std::thread::scope"));
+        assert!(result.contains(".spawn(|| read(&path)).join()"));
+        assert!(propose(
+            &src.replace("std::thread", "tokio::task"),
+            "E0373",
+            "||",
+            ""
+        )
+        .is_none());
+    }
+}

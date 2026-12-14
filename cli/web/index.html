@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>BorrowMap · Local report</title>
+  <style><!--STYLE--></style>
+</head>
+<body>
+  <header>
+    <div class="top">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M5 5v14m0-7c9 0 6-7 14-7M5 12c9 0 6 7 14 7"/>
+        <circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/>
+      </svg>
+      <b>BorrowMap</b>
+      <span class="slash">/</span><code id="workspace"></code>
+      <span class="meta" id="compiler"></span>
+      <button id="theme" type="button"></button>
+    </div>
+  </header>
+  <main>
+    <nav id="switcher" aria-label="Compiler diagnostics"></nav>
+    <section id="case" aria-label="Selected diagnostic">
+      <noscript>Enable JavaScript to inspect this local report.</noscript>
+    </section>
+    <footer id="footer"></footer>
+  </main>
+  <div id="notice" role="status"></div>
+  <script type="application/json" id="report"><!--REPORT--></script>
+  <script><!--APP--></script>
+</body>
+</html>

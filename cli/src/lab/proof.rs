@@ -1,0 +1,264 @@
+//! Match errors across byte edits, never by their ordinal in Cargo output.
+use super::*;
+use syn::{spanned::Spanned, visit::Visit};
+
+// A cfg-disabled statement must not receive credit for compiling. Inject
+// unique missing macro names after its attributes. Probe all sites together,
+// retaining only errors emitted at the exact altered locations.
+#[derive(Default)]
+struct Sites {
+    items: Vec<(Range<usize>, usize)>,
+}
+impl<'ast> Visit<'ast> for Sites {
+    fn visit_stmt(&mut self, s: &'ast syn::Stmt) {
+        let span = s.span().byte_range();
+        let offset = match s {
+            syn::Stmt::Local(l) => l.let_token.span.byte_range().start,
+            syn::Stmt::Expr(_, _) | syn::Stmt::Macro(_) => span.start,
+            _ => return syn::visit::visit_stmt(self, s),
+        };
+        self.items.push((span, offset));
+        syn::visit::visit_stmt(self, s);
+    }
+}
+type Key = (String, usize);
+pub(super) fn live(
+    ctx: &mut Lab<'_>,
+    jobs: &[Job],
+    report: &Value,
+    cache: &BTreeMap<String, Vec<rank::Function>>,
+) -> Result<Vec<bool>> {
+    let mut files = BTreeMap::new();
+    let mut probes: BTreeMap<Key, Value> = BTreeMap::new();
+    let mut used = vec![];
+    let mut hit = BTreeSet::new();
+    for j in jobs {
+        let mut sites = vec![];
+        for e in &j.c.edits {
+            let file = name(&e["file"]);
+            let src = name(&e["original"]);
+            let start = e["start"].as_u64().unwrap() as usize;
+            let map = files.entry(file.to_string()).or_insert_with(|| {
+                let mut m = Sites::default();
+                if let Ok(ast) = syn::parse_file(src) {
+                    m.visit_file(&ast)
+                }
+                m
+            });
+            let statement = map
+                .items
+                .iter()
+                .filter(|(r, _)| r.contains(&start))
+                .min_by_key(|(r, _)| r.len());
+            let at = statement
+                .map(|(_, n)| *n)
+                .or_else(|| rank::find(&cache[file], start).map(|f| f.body + 1))
+                .unwrap_or(start);
+            // A probe preceding an outer attribute can be checked while the edited
+            // expression is excluded. Without a safe insertion point, fail closed.
+            if src.get(at..).is_none_or(|s| s.starts_with('#')) {
+                sites.clear();
+                break;
+            }
+            let key = (file.to_owned(), at);
+            // For a failing build, rustc has already proved that a reported
+            // expression is active. Reuse that evidence for the same statement.
+            // An audit has no diagnostic evidence and must always run the probe.
+            let end = e["end"].as_u64().unwrap() as usize;
+            if !ctx.opt.audit
+                && list(&report["cases"][j.idx]["pins"]).iter().any(|p| {
+                    if p["file"] != file || p["role"] == "suggestion" {
+                        return false;
+                    }
+                    let (Some(a), Some(b)) = (p["byte_start"].as_u64(), p["byte_end"].as_u64())
+                    else {
+                        return false;
+                    };
+                    let (a, b) = (a as usize, b as usize);
+                    (a <= start && end <= b)
+                        || statement.is_some_and(|(r, _)| {
+                            r.contains(&a) && end <= r.end && !src[r.clone()].contains("#[")
+                        })
+                })
+            {
+                hit.insert(key.clone());
+            } else if !probes.contains_key(&key) {
+                let marker = format!("__borrowmap_site_{}!(); ", probes.len());
+                let Some(patch) = edit(file, src, at..at, &marker) else {
+                    sites.clear();
+                    break;
+                };
+                probes.insert(key.clone(), patch);
+            }
+            sites.push(key)
+        }
+        used.push(sites);
+    }
+
+    // Limit batches so rustc's diagnostic limits do not hide later locations.
+    let mut batches = vec![probes.into_iter().collect::<Vec<_>>()];
+    while let Some(entries) = batches.pop() {
+        for chunk in entries.chunks(48) {
+            let c = Candidate {
+                edits: chunk.iter().map(|(_, e)| e.clone()).collect(),
+                family: 0,
+                title: String::new(),
+                origin: String::new(),
+            };
+            let run = ctx.trial(&c, vec![], "Check that edited sites are active")?;
+            for m in run.diagnostics() {
+                let msg = name(&m["message"]);
+                for ((file, offset), e) in chunk {
+                    let token = name(&e["replacement"]).split('!').next().unwrap();
+                    if !msg.contains(&format!("'{token}'"))
+                        && !msg.contains(&format!("{bt}{token}{bt}", bt = char::from(96)))
+                    {
+                        continue;
+                    }
+                    let expected = offset
+                        + chunk
+                            .iter()
+                            .filter(|((f, o), _)| f == file && o < offset)
+                            .map(|(_, p)| name(&p["replacement"]).len())
+                            .sum::<usize>();
+                    if list(&m["spans"]).iter().any(|s| {
+                        s["is_primary"] == true
+                            && s["byte_start"] == expected
+                            && Path::new(name(&s["file_name"])).ends_with(file)
+                    }) {
+                        hit.insert((file.clone(), *offset));
+                    }
+                }
+            }
+            // A deliberately broken dependency suppresses every diagnostic from
+            // the crates above it. Repeat just the missed probes, by package.
+            let pkgs = chunk
+                .iter()
+                .map(|((f, _), _)| ctx.package(f))
+                .collect::<BTreeSet<_>>();
+            if pkgs.len() > 1 {
+                for pkg in pkgs {
+                    let missed = chunk
+                        .iter()
+                        .filter(|(k, _)| !hit.contains(k) && ctx.package(&k.0) == pkg)
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    if !missed.is_empty() {
+                        batches.push(missed);
+                    }
+                }
+            }
+        }
+    }
+    Ok(used
+        .into_iter()
+        .map(|keys| !keys.is_empty() && keys.iter().all(|k| hit.contains(k)))
+        .collect())
+}
+
+pub(super) fn translated(file: &str, n: usize, c: &Candidate) -> usize {
+    let mut shift = 0i64;
+    for e in c.edits.iter().filter(|e| e["file"] == file) {
+        let start = e["start"].as_u64().unwrap() as usize;
+        let end = e["end"].as_u64().unwrap() as usize;
+        if n >= end {
+            shift += name(&e["replacement"]).len() as i64 - (end - start) as i64
+        } else if n > start {
+            shift -= (n - start) as i64;
+        }
+    }
+    (n as i64 + shift).max(0) as usize
+}
+fn issues(report: &Value) -> impl Iterator<Item = &Value> {
+    list(&report["cases"]).iter().chain(list(&report["other"]))
+}
+fn same(a: &Value, b: &Value, c: &Candidate) -> bool {
+    if a["package"] != b["package"] || a["code"] != b["code"] || a["title"] != b["title"] {
+        return false;
+    }
+    let (a, b) = (primary(a), primary(b));
+    a["file"] == b["file"]
+        && b["byte_start"]
+            == translated(
+                name(&a["file"]),
+                a["byte_start"].as_u64().unwrap_or_default() as usize,
+                c,
+            )
+}
+pub(super) fn judge(
+    before: &Value,
+    after: &Value,
+    target: &Value,
+    c: &Candidate,
+    funcs: &BTreeMap<String, Vec<rank::Function>>,
+    batch: bool,
+) -> Value {
+    let mut existing = issues(before).collect::<Vec<_>>();
+    let mut fresh = vec![];
+    let mut remains = None;
+    for a in issues(after) {
+        if let Some(i) = existing.iter().position(|b| same(b, a, c)) {
+            let old = existing.remove(i);
+            if old["id"] == target["id"] {
+                remains = Some(a)
+            }
+        } else {
+            fresh.push(a)
+        }
+    }
+    let p = primary(target);
+    let file = name(&p["file"]);
+    let f = funcs
+        .get(file)
+        .and_then(|fs| rank::find(fs, p["byte_start"].as_u64().unwrap_or_default() as usize));
+    let local = |v: &&Value| {
+        let q = primary(v);
+        let at = q["byte_start"].as_u64().unwrap_or_default() as usize;
+        q["file"] == file
+            && f.is_some_and(|f| {
+                translated(file, f.start, c) <= at && at < translated(file, f.end, c)
+            })
+    };
+    if remains.is_none() {
+        remains = fresh
+            .iter()
+            .find(|a| local(a) && a["title"] == target["title"] && a["code"] == target["code"])
+            .copied()
+    }
+    // A type error can hide borrow errors in unrelated functions. Reject
+    // locally failing candidates now. Recheck all apparently successful
+    // edits without them before accepting even one of those edits.
+    if batch && !fresh.is_empty() {
+        fresh.retain(local);
+        if fresh.is_empty() && remains.is_none() {
+            return json!({"check":"retry"});
+        }
+    }
+    let count = issues(after).count();
+    let status = if remains.is_some() {
+        "rejected"
+    } else if fresh.is_empty() {
+        "ok"
+    } else if fresh.iter().all(local) {
+        "partial"
+    } else {
+        "rejected"
+    };
+    let proof = match status {
+        "ok" if count == 0 => "rustc ok".to_string(),
+        "ok" => format!(
+            "resolved · {count} other error{}",
+            if count == 1 { "" } else { "s" }
+        ),
+        "partial" => "new error in same function".to_string(),
+        _ if remains.is_some() => "original error remains".to_string(),
+        _ => "new error elsewhere".to_string(),
+    };
+    let error = fresh
+        .iter()
+        .find(|v| local(v))
+        .copied()
+        .or(remains)
+        .or_else(|| fresh.first().copied());
+    json!({"check":status,"proof":proof,"error":error.map(|a|&a["rendered"]),"new_errors":fresh.iter().map(|f|json!({"code":f["code"],"title":f["title"],"location":primary(f)})).collect::<Vec<_>>(),"remaining":count})
+}

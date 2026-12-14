@@ -1,0 +1,144 @@
+//! Exercise the real check and the scratch copy without registry dependencies.
+use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+struct Project(PathBuf);
+impl Project {
+    fn new(source: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "bm-audit-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&path).unwrap();
+        let project = Self(path);
+        fs::write(
+            project.0.join("Cargo.toml"),
+            "[package]\nname='lean'\nversion='0.1.0'\nedition='2021'\n",
+        )
+        .unwrap();
+        fs::create_dir(project.0.join("src")).unwrap();
+        fs::write(project.0.join("src/lib.rs"), source).unwrap();
+        project
+    }
+    fn audit(&self, flags: &[&str]) -> Value {
+        let output = Command::new(env!("CARGO_BIN_EXE_cargo-borrowmap"))
+            .args(["borrowmap", "audit", "--json"])
+            .args(flags)
+            .args(["--", "--offline"])
+            .current_dir(&self.0)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+}
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = cargo_borrowmap::apply::invalidate(&self.0);
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn audit_only_lists_checks_that_pass_and_only_offers_copy_patches() {
+    let source = r#"pub fn redundant(x: String) -> String { x.clone() }
+pub fn essential(x: String) -> (String,String) { (x.clone(), x) }
+#[cfg(any())]
+fn excluded(x: String) -> String { x.clone() }
+fn length(x: &mut String) -> usize { x.len() }
+pub fn api(x: &mut String) -> usize { length(x) + x.len() }
+pub fn read(x: &mut String) -> usize { x.len() }
+"#;
+    let project = Project::new(source);
+    let report = project.audit(&[]);
+    let findings = report["cases"].as_array().unwrap();
+    assert_eq!(findings.len(), 2, "{report}");
+    let copy = findings.iter().find(|c| c["category"] == "copy").unwrap();
+    assert_eq!(copy["pins"][0]["line"], 1);
+    assert_eq!(copy["fixes"][0]["edits"][0]["before"], ".clone()");
+    let private = findings
+        .iter()
+        .find(|c| c["category"] == "private")
+        .unwrap();
+    assert_eq!(private["pins"][0]["line"], 5);
+    assert!(private["fixes"][0]["edits"].as_array().unwrap().is_empty());
+    assert_eq!(private["fixes"][0]["patch"], "");
+    assert!(private["fixes"][0]["number"].is_null());
+    let report = project.audit(&["--public"]);
+    let public = report["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["category"] == "public" && c["pins"][0]["line"] == 7)
+        .unwrap();
+    assert!(public["fixes"][0]["edits"].as_array().unwrap().is_empty());
+    assert_eq!(
+        fs::read_to_string(project.0.join("src/lib.rs")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn diff_checks_only_changed_lines_and_tests_can_disprove_equivalence() {
+    // The second clone type-checks as a move, but its custom Clone has
+    // observable behavior. Keep the unrelated, unchanged clone out of scope.
+    let before = r#"pub fn unchanged(x: String) -> String { x.clone() }
+pub struct Count(u8);
+impl Clone for Count { fn clone(&self) -> Self { Count(self.0 + 1) } }
+pub fn next(x: Count) -> Count { x }
+#[test] fn increments() { assert_eq!(next(Count(0)).0, 1); }
+"#;
+    let project = Project::new(before);
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(&project.0)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .args([
+                "-c",
+                "user.name=BorrowMap test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=.no-hooks",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    git(&["init", "--quiet"]);
+    git(&["add", "--", "src/lib.rs"]);
+    git(&["commit", "--quiet", "-m", "fixture"]);
+    let after = before.replace("Count { x }", "Count { x.clone() }");
+    fs::write(project.0.join("src/lib.rs"), &after).unwrap();
+    let report = project.audit(&["--diff", "HEAD", "--tests"]);
+    assert_eq!(report["examined"], 1, "{report}");
+    assert_eq!(report["cases"][0]["pins"][0]["line"], 4);
+    assert_eq!(report["tests"]["passed"], 1);
+    assert_eq!(
+        report["cases"][0]["fixes"][0]["tests"]["new_failures"], 1,
+        "{report}"
+    );
+    assert_eq!(
+        fs::read_to_string(project.0.join("src/lib.rs")).unwrap(),
+        after
+    );
+}
