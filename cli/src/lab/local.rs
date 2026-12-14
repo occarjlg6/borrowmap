@@ -777,7 +777,20 @@ fn delay(near: &Nearby<'_, '_>, pos: usize, offers: &mut Offers<'_>) {
         if !l.attrs.is_empty() || init.diverge.is_some() || id.subpat.is_some() {
             continue;
         }
+        let mut kind = Kind::Delay;
         let title = match init.expr.as_ref() {
+            Expr::MethodCall(first)
+                if direct(&first.receiver)
+                    && first.args.is_empty()
+                    && matches!(&s[j], Stmt::Local(next) if next.attrs.is_empty()
+                    && matches!(next.init.as_ref().map(|i|i.expr.as_ref()),
+                        Some(Expr::MethodCall(second)) if second.args.is_empty()
+                            && second.receiver.span().byte_range().contains(&pos)
+                            && offers.src[first.receiver.span().byte_range()] == offers.src[second.receiver.span().byte_range()])) =>
+            {
+                kind = Kind::EffectOrder;
+                "Call the second method before taking the first borrow"
+            }
             Expr::Reference(r) if r.mutability.is_some() && direct(&r.expr) => {
                 "Take the mutable borrow after the read"
             }
@@ -810,7 +823,7 @@ fn delay(near: &Nearby<'_, '_>, pos: usize, offers: &mut Offers<'_>) {
             edit(offers.file, offers.src, a, y),
             edit(offers.file, offers.src, b, x),
         ) {
-            let mut c = Candidate::one(Kind::Delay, title, first).family(4);
+            let mut c = Candidate::one(kind, title, first).family(4);
             c.edits.push(second);
             offers.out.push(c);
             return;

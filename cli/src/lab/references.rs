@@ -9,7 +9,10 @@ fn covers(node: &impl Spanned, at: usize) -> bool {
 
 pub(super) fn generate(ctx: &mut Lab<'_>, case: &Value, out: &mut Vec<Candidate>) -> Option<()> {
     let code = name(&case["code"]);
-    if !matches!(code, "E0499" | "E0502" | "E0503" | "E0716" | "E0597") {
+    if !matches!(
+        code,
+        "E0499" | "E0502" | "E0503" | "E0716" | "E0597" | "E0521"
+    ) {
         return None;
     }
     let conflict = primary(case);
@@ -44,8 +47,14 @@ impl<'a> Visit<'a> for References<'_> {
         };
         if matches!(self.code, "E0499" | "E0502") {
             self.argument(&b.stmts[i]);
+            if self.code == "E0499" {
+                self.materialize_read(&b.stmts[i..]);
+            }
         }
         match self.code {
+            "E0521" => {
+                self.captured_element(&b.stmts[i]);
+            }
             "E0597" if i > 0 => {
                 self.box_value(&b.stmts[i - 1], &b.stmts[i]);
             }
@@ -310,18 +319,148 @@ impl References<'_> {
 impl References<'_> {
     // Only the entire expression of a statement is unconditionally
     // evaluated. Never move an argument out of a branch, &&, loop or guard.
+    // A closure escaping into a 'static API needs the element, not
+    // necessarily the slice. Do not lift arbitrary code out of the callback.
+    fn captured_element(&mut self, stmt: &Stmt) -> Option<()> {
+        let call = match stmt {
+            Stmt::Expr(Expr::Call(c), _) => c,
+            Stmt::Local(l) if l.attrs.is_empty() => {
+                let Expr::Call(c) = l.init.as_ref()?.expr.as_ref() else {
+                    return None;
+                };
+                c
+            }
+            _ => return None,
+        };
+        if !call.attrs.is_empty()
+            || call.args.len() != 1
+            || !matches!(call.func.as_ref(), Expr::Path(_))
+        {
+            return None;
+        }
+        let Expr::Closure(f) = call.args.first()? else {
+            return None;
+        };
+        if !f.inputs.is_empty() || f.capture.is_none() || f.asyncness.is_some() {
+            return None;
+        }
+        let value = match f.body.as_ref() {
+            Expr::Call(c) if c.args.len() == 1 && matches!(c.func.as_ref(), Expr::Path(_)) => {
+                c.args.first()?
+            }
+            value => value,
+        };
+        let Expr::Index(index) = value else {
+            return None;
+        };
+        if !matches!(index.index.as_ref(), Expr::Lit(_))
+            || !matches!(index.expr.as_ref(), Expr::Path(_))
+        {
+            return None;
+        }
+        self.extract(
+            stmt,
+            &[value],
+            "element",
+            Kind::EarlyRead,
+            "Capture the indexed value before creating the closure",
+        )
+    }
+
+    // A second method borrow can overlap a read of the first resource,
+    // such as cache.insert(key, items.len()-1). Only collapse a repeated
+    // read when the very next expression is the identical tail value.
+    fn materialize_read(&mut self, stmts: &[Stmt]) -> Option<()> {
+        let [stmt @ Stmt::Expr(Expr::MethodCall(call), Some(_)), rest @ ..] = stmts else {
+            return None;
+        };
+        if !covers(&call.receiver, self.at) || call.args.len() > 2 || !call.attrs.is_empty() {
+            return None;
+        }
+        let arg = call.args.last()?;
+        let read = match arg {
+            Expr::Binary(b)
+                if matches!(b.op, syn::BinOp::Sub(_) | syn::BinOp::Add(_))
+                    && matches!(b.right.as_ref(), Expr::Lit(_)) =>
+            {
+                b.left.as_ref()
+            }
+            e => e,
+        };
+        let Expr::MethodCall(m) = read else {
+            return None;
+        };
+        if m.method != "len"
+            || !m.args.is_empty()
+            || !matches!(m.receiver.as_ref(), Expr::Path(_))
+            || !list(&self.case["pins"]).iter().any(|p| {
+                p["file"] == self.file
+                    && p["role"] == "last_use"
+                    && p["byte_start"]
+                        .as_u64()
+                        .is_some_and(|n| covers(&m.receiver, n as usize))
+            })
+        {
+            return None;
+        }
+        let mut reads = vec![arg];
+        if let [Stmt::Expr(tail, None)] = rest {
+            if self.text(tail) == self.text(arg) {
+                reads.push(tail);
+            }
+        }
+        self.extract(
+            stmt,
+            &reads,
+            "size",
+            Kind::EarlyRead,
+            "Save the length calculation before borrowing again",
+        )
+    }
+
     fn argument(&mut self, stmt: &Stmt) -> Option<()> {
         let mut expr = match stmt {
             Stmt::Local(l) if l.attrs.is_empty() => &*l.init.as_ref()?.expr,
             Stmt::Expr(e, _) => e,
             _ => return None,
         };
-        let start = stmt.span().byte_range().start;
-        if self.src[start..].starts_with('#') {
-            return None;
-        }
         let (value, preferred, kind, title) = loop {
             match expr {
+                Expr::Binary(b)
+                    if matches!(
+                        b.op,
+                        syn::BinOp::AddAssign(_)
+                            | syn::BinOp::SubAssign(_)
+                            | syn::BinOp::MulAssign(_)
+                            | syn::BinOp::DivAssign(_)
+                            | syn::BinOp::RemAssign(_)
+                            | syn::BinOp::BitXorAssign(_)
+                            | syn::BinOp::BitAndAssign(_)
+                            | syn::BinOp::BitOrAssign(_)
+                            | syn::BinOp::ShlAssign(_)
+                            | syn::BinOp::ShrAssign(_)
+                    ) =>
+                {
+                    let (Expr::Index(lhs), Expr::Index(rhs)) = (b.left.as_ref(), b.right.as_ref())
+                    else {
+                        return None;
+                    };
+                    if !covers(rhs, self.at)
+                        || !self.origins().any(|at| covers(lhs, at))
+                        || !matches!(lhs.expr.as_ref(), Expr::Path(_))
+                        || self.text(&lhs.expr) != self.text(&rhs.expr)
+                        || !matches!(lhs.index.as_ref(), Expr::Lit(_) | Expr::Path(_))
+                        || !matches!(rhs.index.as_ref(), Expr::Lit(_) | Expr::Path(_))
+                    {
+                        return None;
+                    }
+                    break (
+                        b.right.as_ref(),
+                        "operand",
+                        Kind::EarlyRead,
+                        "Read the right operand before updating the collection",
+                    );
+                }
                 Expr::Assign(a)
                     if matches!(a.right.as_ref(), Expr::Lit(_) | Expr::Path(_))
                         || matches!(a.right.as_ref(),Expr::Unary(u) if matches!(u.op,syn::UnOp::Neg(_))
@@ -386,8 +525,27 @@ impl References<'_> {
                     let Expr::Reference(first) = c.args.first()? else {
                         return None;
                     };
-                    if first.mutability.is_some()
-                        || !self.origins().any(|at| covers(first, at))
+                    if first.mutability.is_some() {
+                        let input = c.args.last()?;
+                        let Expr::Reference(shared) = input else {
+                            return None;
+                        };
+                        if shared.mutability.is_some()
+                            || !covers(shared, self.at)
+                            || !self.origins().any(|at| covers(first, at))
+                            || !matches!(shared.expr.as_ref(), Expr::Field(_))
+                            || syntax::Control::expr(input)
+                        {
+                            return None;
+                        }
+                        break (
+                            input,
+                            "field",
+                            Kind::EarlyRead,
+                            "Borrow the field before passing the mutable argument",
+                        );
+                    }
+                    if !self.origins().any(|at| covers(first, at))
                         || !matches!(first.expr.as_ref(),Expr::Unary(d) if matches!(d.op,syn::UnOp::Deref(_)) && matches!(d.expr.as_ref(),Expr::Path(_)))
                         || !matches!(c.args.last()?, Expr::Closure(f) if covers(f,self.at))
                     {
@@ -403,19 +561,32 @@ impl References<'_> {
                 _ => return None,
             }
         };
+        self.extract(stmt, &[value], preferred, kind, title)
+    }
+
+    fn extract(
+        &mut self,
+        stmt: &Stmt,
+        reads: &[&Expr],
+        preferred: &str,
+        kind: Kind,
+        title: &str,
+    ) -> Option<()> {
+        let start = stmt.span().byte_range().start;
+        if self.src[start..].starts_with('#') {
+            return None;
+        }
         let id = [preferred, "local_value", "input_value"]
             .into_iter()
             .find(|id| !syntax::uses(self.src, id))?;
         let prefix = format!(
             "let {id} = {};{}",
-            self.text(value),
+            self.text(*reads.first()?),
             local::indent(self.src, start)
         );
-        self.propose(
-            kind,
-            title,
-            &[(start..start, &prefix), (value.span().byte_range(), id)],
-        )
+        let mut edits = vec![(start..start, prefix.as_str())];
+        edits.extend(reads.iter().map(|value| (value.span().byte_range(), id)));
+        self.propose(kind, title, &edits)
     }
 
     fn take_option(&mut self, e: &syn::ExprIf) -> Option<()> {

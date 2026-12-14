@@ -105,6 +105,7 @@ pub(super) enum CandidateKind {
     Delay,
     Temporary,
     Argument,
+    EarlyRead,
     MoveValue,
     Reuse,
     Lookup,
@@ -350,6 +351,13 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
             d.effects = "Inspect compiler edit";
             risks.push("This compiler hint has no recognized ownership transformation. Review the full diff.");
             (2, 40, "review compiler edit")
+        }
+        EarlyRead => {
+            tier = SafetyTier::Review;
+            d.effects = "Evaluates the read earlier";
+            d.panic = "Bounds checks may run earlier";
+            risks.push("The value is read once before the other operation. Check when the read and any bounds checks should happen.");
+            (3, 23, "save the input · check timing")
         }
         Argument => {
             tier = SafetyTier::Review;

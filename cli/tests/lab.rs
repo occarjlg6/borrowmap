@@ -583,3 +583,46 @@ fn lazy(x:&mut Vec<u8>,p:bool)->bool {p && x.get({x.push(0);1}).is_some()}
         .unwrap();
     assert!(list(&lazy["fixes"]).iter().all(|f| f["kind"] != "Argument"));
 }
+
+#[test]
+fn computing_inputs_early_always_requires_review() {
+    let source = r#"
+struct Registry<'a> { versions: &'a (String, u8) }
+fn record(_: &mut Registry, _: &str) {}
+fn save(r: &mut Registry) { record(&mut *r, &r.versions.0); }
+
+fn sum(v: &mut Vec<std::num::Wrapping<u32>>, i: usize, j: usize) {
+    let operand = 3;
+    v[i] += v[j];
+    assert_eq!(operand, 3);
+}
+fn job(f: impl FnOnce() -> usize + 'static) -> Box<dyn FnOnce() -> usize> { Box::new(f) }
+fn later(items: &[usize]) -> Box<dyn FnOnce() -> usize> {
+    job(move || items[0])
+}
+fn next(i: usize) -> usize { i + 1 }
+fn skip(v: &mut Vec<std::num::Wrapping<u32>>, i: usize) {
+    v[next(i)] += v[next(i+1)];
+}
+"#;
+    let project = Fixture::new("earlier", source);
+    let r = cli(&project.0, &[]);
+    let cases = list(&r["cases"]);
+    for (name, needed) in [
+        ("save", "let field = &r.versions.0;"),
+        ("sum", "let local_value = v[j];"),
+        ("later", "let element = items[0];"),
+    ] {
+        let c = cases.iter().find(|c| c["function"] == name).unwrap();
+        let choice = list(&c["fixes"])
+            .iter()
+            .find(|f| f["number"].is_number() && f["patch"].as_str().unwrap().contains(needed))
+            .unwrap_or_else(|| panic!("missing {needed} in {}", c["fixes"]));
+        assert_eq!(choice["tier"], "review");
+        assert!(!list(&choice["risks"]).is_empty());
+    }
+    let effectful = cases.iter().find(|c| c["function"] == "skip").unwrap();
+    assert!(list(&effectful["fixes"])
+        .iter()
+        .all(|f| f["kind"] != "EarlyRead"));
+}
