@@ -103,6 +103,9 @@ pub(super) enum CandidateKind {
     Move,
     Order,
     Delay,
+    Temporary,
+    Reuse,
+    Lookup,
     EffectOrder,
     Arc,
     ThreadScope,
@@ -344,6 +347,25 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
             d.effects = "Inspect compiler edit";
             risks.push("This compiler hint has no recognized ownership transformation. Review the full diff.");
             (2, 40, "review compiler edit")
+        }
+        Temporary => {
+            tier = SafetyTier::Review;
+            d.effects = "Longer-lived temporary";
+            risks.push("The fallback is still evaluated eagerly. Check evaluation order and the later drop.");
+            (1, 21, "named temporary · later drop")
+        }
+        Reuse => {
+            tier = SafetyTier::Review;
+            d.effects = "Uses an existing reference";
+            risks.push("Confirm the reference points to the intended value, including inside the callback or macro.");
+            (0, 20, "reuse the existing borrow")
+        }
+        Lookup => {
+            tier = SafetyTier::Review;
+            d.effects = "Reads by shared iteration";
+            d.panic = "Index must still be valid";
+            risks.push("Check the index comes from the same unmodified collection. Only the return path borrows it mutably.");
+            (3, 25, "borrow mutably at the return")
         }
         Delay => {
             tier = SafetyTier::Review;

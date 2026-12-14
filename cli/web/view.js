@@ -17,7 +17,7 @@
   const div = (cls, ...parts) => el('div', cls, ...parts);
   const code = (text) => el('code', '', text);
   const $ = (sel) => document.querySelector(sel);
-  const primary = (c) => c.pins.find((p) => p.primary) || c.pins[0];
+  const primary = (c) => c.pins.find((p) => p.macro_call) || c.pins.find((p) => p.primary) || c.pins[0];
   const where = (p) => (p.file_only ? p.file : [p.file, p.line, p.col || 1].join(':'));
   function button(cls, label, action) {
     const b = el('button', cls, label);
@@ -141,7 +141,7 @@
   const accent = (p) =>
     p.role === 'signature'
       ? 'tie'
-      : p.primary
+      : p.primary || p.macro_call
         ? 'error'
         : ['last_use', 'bound', 'scope_end'].includes(p.role)
           ? 'tail'
@@ -192,7 +192,7 @@
     });
     if (nav.childElementCount) area.append(nav);
     for (const [file, pins] of files) {
-      const pin = pins.find((p) => p.primary) || pins[0];
+      const pin = pins.find((p) => p.macro_call) || pins.find((p) => p.primary) || pins[0];
       const lines = new Map();
       for (const p of pins) for (const row of p.context || []) lines.set(row.line, row.text);
       for (const p of pins) lines.set(p.line, p.text);
@@ -230,7 +230,7 @@
         src.append(visible(text.slice(cursor).join('')));
         if (!raw && external) src.append(el('em', 'muted', 'External source unavailable locally'));
         else if (!raw && pin.file_only) src.append(el('em', 'muted', 'File-level diagnostic'));
-        const tone = marks.find((p) => p.primary) || marks[0];
+        const tone = marks.find((p) => p.macro_call || p.primary) || marks[0];
         const stamp = span('gutter', pin.file_only ? '·' : String(line));
         const row = div('row ' + (tone ? (audit ? 'tail' : accent(tone)) : 'context'), stamp, src);
         for (const p of marks) {

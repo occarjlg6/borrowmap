@@ -107,9 +107,10 @@ fn location(p: &Value) -> String {
 }
 
 fn primary(case: &Value) -> &Value {
-    list(&case["pins"])
-        .iter()
-        .find(|p| p["primary"] == true)
+    let pins = list(&case["pins"]);
+    pins.iter()
+        .find(|p| p["macro_call"] == true)
+        .or_else(|| pins.iter().find(|p| p["primary"] == true))
         .unwrap_or(&case["pins"][0])
 }
 

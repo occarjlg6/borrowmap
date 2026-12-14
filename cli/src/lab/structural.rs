@@ -10,6 +10,7 @@ use syn::{spanned::Spanned, visit::Visit, Block, Expr, Pat, Signature, Stmt, Typ
 struct Guidance {
     pos: usize,
     loop_source: Option<String>,
+    record: Option<String>,
     method: Option<String>,
     binding: Option<String>,
     closure: bool,
@@ -18,6 +19,12 @@ struct Guidance {
 }
 
 impl<'a> Visit<'a> for Guidance {
+    fn visit_expr_struct(&mut self, e: &'a syn::ExprStruct) {
+        if e.span().byte_range().contains(&self.pos) {
+            self.record = e.path.segments.last().map(|p| p.ident.to_string());
+        }
+        syn::visit::visit_expr_struct(self, e);
+    }
     fn visit_expr_for_loop(&mut self, e: &'a syn::ExprForLoop) {
         if e.body.span().byte_range().contains(&self.pos) {
             let mut receiver = e.expr.as_ref();
@@ -107,6 +114,10 @@ fn specific(ctx: &mut Lab<'_>, case: &Value) -> Option<String> {
             Some(format!("The iterator keeps `{v}` borrowed. If the removal decision depends only on each element, consider `{v}.retain(...)`. Otherwise collect the keys to remove after the loop.")),
         ("E0499"|"E0502", _, _) if g.indices.is_some() =>
             Some(format!("Check whether the two accesses to `{}` overlap. For disjoint slices, use `split_at_mut`. For indices, validate bounds and distinctness first.",g.indices?)),
+        ("E0382",Some(_),_) if g.call.is_some() && pins.iter().any(|p| name(&p["label"]).contains("previous iteration")) =>
+            Some(format!("`{}` takes this value on each iteration. Let it borrow if it only reads. If each destination stores a value, choose whether to duplicate the payload or share ownership.", g.call?)),
+        ("E0515",_,_) if g.record.is_some() =>
+            Some(format!("A field of `{}` borrows local storage. Store the owned value in the field or have the caller provide the storage. Adding a lifetime cannot extend the local value.", g.record?)),
         ("E0382",_,_) if g.call.is_some() =>
             Some(format!("Check if `{}` needs ownership. If it only reads its argument, let it take a reference and update its callers. Otherwise decide which use needs a separate owned value.",g.call?)),
         ("E0515",_,_) if g.closure =>
@@ -364,12 +375,30 @@ impl Plans<'_> {
         let Stmt::Expr(Expr::Call(call), None) = body.stmts.last()? else {
             return None;
         };
-        if !contains(call, self.at) || !self.text(&call.func).ends_with("Box::new") {
-            return None;
+        // A tuple/newtype constructor can wrap the boxed closure.
+        let mut call = call;
+        loop {
+            if call.args.len() != 1 || !contains(call, self.at) {
+                return None;
+            }
+            let Expr::Path(p) = call.func.as_ref() else {
+                return None;
+            };
+            let mut path = p.path.segments.iter().rev();
+            if path.next()?.ident == "new" && path.next()?.ident == "Box" {
+                break;
+            }
+            let Expr::Call(inner) = call.args.first()? else {
+                return None;
+            };
+            call = inner;
         }
         let Expr::Closure(c) = call.args.first()? else {
             return None;
         };
+        if c.asyncness.is_some() {
+            return None;
+        }
         let pins = list(&self.case["pins"]);
         for input in &sig.inputs {
             let syn::FnArg::Typed(a) = input else {
@@ -387,10 +416,18 @@ impl Plans<'_> {
             }
             let name = &p.ident;
             let prefix = if c.capture.is_some() { "" } else { "move " };
-            let replacement = format!(
-                "{{ let {name} = {name}.to_owned(); {prefix}{} }}",
-                self.text(c)
-            );
+            // Keep the callback's original &str interface for Pattern and
+            // other generic APIs which do not coerce an owned String.
+            let replacement = if matches!(r.elem.as_ref(),Type::Path(t) if t.path.is_ident("str")) {
+                let body = c.body.span().byte_range();
+                let head = &self.src[c.span().byte_range().start..body.start];
+                format!("{{ let {name} = {name}.to_owned(); {prefix}{head}{{ let {name} = {name}.as_str(); {} }} }}", self.text(&c.body))
+            } else {
+                format!(
+                    "{{ let {name} = {name}.to_owned(); {prefix}{} }}",
+                    self.text(c)
+                )
+            };
             self.propose(
                 7,
                 Kind::Owned,

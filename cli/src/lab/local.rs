@@ -126,7 +126,7 @@ impl Offers<'_> {
     }
 }
 
-fn indent(src: &str, at: usize) -> String {
+pub(super) fn indent(src: &str, at: usize) -> String {
     let prefix = &src[..at];
     let padding = prefix.rsplit('\n').next().unwrap_or("");
     if padding.trim().is_empty() {

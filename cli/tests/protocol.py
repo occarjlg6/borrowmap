@@ -28,6 +28,9 @@ def main():
             raise RuntimeError(run.stderr.decode())
         output = json.loads(run.stdout)
         validate.validate(output)
+        for case in output["cases"]:
+            for fix in case["fixes"]:
+                assert fix["modified_files"] == sorted({e["file"] for e in fix["edits"]})
         saved = json.loads((project / "target/borrowmap/latest.json").read_text())
         if saved != output:
             raise ValueError("JSON and on-disk report diverged")

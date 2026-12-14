@@ -157,7 +157,7 @@
     },
     "fix": {
       "type": "object",
-      "required": ["title", "origin", "family", "class", "cost", "check", "proof", "patch", "edits", "kind", "tier", "dimensions", "risks", "addresses", "patch_id"],
+      "required": ["title", "origin", "family", "class", "cost", "check", "proof", "patch", "edits", "kind", "tier", "dimensions", "risks", "addresses", "patch_id", "modified_files"],
       "properties": {
         "title": {"type": "string"},
         "origin": {"enum": ["rustc", "borrowmap"]},
@@ -183,6 +183,7 @@
         "tier": {"enum": ["local", "review", "blocked"]},
         "risks": {"$ref": "#/$defs/names"},
         "addresses": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+        "modified_files": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"type": "string", "minLength": 1}},
         "patch_id": {"$ref": "#/$defs/hash"},
         "verified_solo": {"type": "boolean"},
         "verified_dependents": {"$ref": "#/$defs/names"},

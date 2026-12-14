@@ -124,6 +124,33 @@ fn suggestions(root: &Path, message: &Value) -> Vec<Value> {
     }).collect()
 }
 
+/// Include a locally verifiable invocation when rustc points into the macro
+/// definition. Keep the original expansion span as separate compiler evidence.
+/// A proc macro can choose its spans, so this is never an edit by itself.
+fn invocation<'a>(root: &Path, mut span: &'a Value) -> Option<&'a Value> {
+    let mut local = None;
+    while let Some(call) = span.get("expansion").and_then(|e| e.get("span")) {
+        span = call;
+        let (Some(file), Some(lo), Some(hi)) = (
+            call["file_name"].as_str(),
+            call["byte_start"].as_u64(),
+            call["byte_end"].as_u64(),
+        ) else {
+            continue;
+        };
+        if let Some(text) = workspace::source(root, file) {
+            if lo < hi
+                && text
+                    .get(lo as usize..hi as usize)
+                    .is_some_and(|s| s.contains('!'))
+            {
+                local = Some(call);
+            }
+        }
+    }
+    local
+}
+
 /// Return one case per diagnostic with primary evidence. The main command
 /// de-duplicates the same error emitted for multiple Cargo targets.
 pub fn diagnostic(root: &Path, package: &str, message: &Value) -> Option<Value> {
@@ -138,7 +165,9 @@ pub fn diagnostic(root: &Path, package: &str, message: &Value) -> Option<Value> 
         .iter()
         .position(|s| s["is_primary"] == true)
         .unwrap_or(0);
-    let head = spans.get(primary)?;
+    let expanded = spans.get(primary)?;
+    let call = invocation(root, expanded);
+    let head = expanded;
     let id = format!(
         "{}:{}:{}:{code}",
         head["file_name"].as_str()?,
@@ -161,6 +190,26 @@ pub fn diagnostic(root: &Path, package: &str, message: &Value) -> Option<Value> 
             )
         })
         .collect();
+    if let Some(site) = call {
+        // Keep the compiler's exact primary and id. A direct argument span
+        // inside println! is already more precise than the invocation.
+        let direct = expanded["file_name"] == site["file_name"]
+            && (site["byte_start"].as_u64()..site["byte_end"].as_u64())
+                .contains(&expanded["byte_start"].as_u64());
+        if !direct {
+            let explanation = pins[primary]["label"].as_str().unwrap_or(title);
+            let mut caller = pin(
+                root,
+                site,
+                false,
+                &format!("In this macro call · {explanation}"),
+            );
+            caller["macro_call"] = json!(true);
+            caller["role"] = json!("conflict");
+            pins[primary]["role"] = json!("context");
+            pins.push(caller);
+        }
+    }
     // In particular, Send's cause, suspension point and bound are nested
     // under notes. Suggestions are edits, not additional incident locations.
     for child in list(&message["children"]) {
@@ -260,6 +309,9 @@ pub fn normalize_paths(root: &Path, message: &mut Value) {
                 map.insert(raw.to_owned(), name.clone());
                 v["file_name"] = json!(name);
             }
+        }
+        if let Some(call) = v.get_mut("expansion").and_then(|e| e.get_mut("span")) {
+            spans(root, call, map);
         }
         for key in ["spans", "children"] {
             if let Some(items) = v.get_mut(key).and_then(Value::as_array_mut) {

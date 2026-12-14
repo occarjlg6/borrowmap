@@ -488,3 +488,55 @@ fn no_fix_guidance_names_the_collection_in_the_actual_loop() {
         "{hint}"
     );
 }
+
+#[test]
+fn compiler_sites_constrain_reference_and_callback_changes() {
+    for (name, body, kind, fragment) in [
+        ("fallback",r#"fn label(n:u32, cached:&Option<String>)->usize {
+ let value=cached.as_ref().unwrap_or(&format!("row {n}"));
+ value.len()
+}"#,"Temporary","let fallback = format!("),
+        ("branch", "fn choose(value:&mut i32, flip:bool)->&mut i32 {let n=&mut *value; if flip { *n=-*n; n } else { value } }","Reuse","else { n }"),
+        ("callback",r#"struct Counter(u32); impl Counter {
+ fn edit(&mut self, f:impl FnOnce(&mut Self)){ f(self); }
+ fn run(&mut self){ self.edit(|c| println!("self.0={}", self.0)); }
+}"#,"Reuse",r#"println!("self.0={}", c.0)"#),
+        ("macro",r#"macro_rules! capacity { ($x:expr)=> { $x.limit.max(2) }; }
+struct Buf { limit:usize }
+impl Buf {
+ fn grow(&mut self, n:usize){self.limit=n;}
+ fn run(&mut self){let buf=&mut *self; buf.grow(capacity!(self));}
+}"#,"Reuse","capacity!(buf)"),
+        ("lookup",r#"fn find(values:&mut [Option<u16>])->&mut Option<u16> {
+  for (pos, item) in values.iter_mut().enumerate() {
+    let Some(n) = item else {return item};
+    assert!(*n!=0);
+  }
+  &mut values[0]
+}"#,"Lookup","return &mut values[pos]"),
+        ("box",r#"struct Rule(Box<dyn Fn(&str)->bool>);
+fn rule(suffix:&str)->Rule{Rule(Box::new(move |s| s.ends_with(suffix)))}"#,"Owned","suffix.as_str()"),
+        ("visitor",r#"fn each(ids:&[u16], mut read:impl FnMut(&u16)) {for id in ids {read(id);}}
+fn collect(ids:&[u16])->Vec<&u16>{let mut out=vec![]; each(ids,|id|out.push(id));out}"#,
+            "Signature","FnMut(&'items u16)"),
+    ] {
+        let dir = Fixture::new(name,body);
+        let r = cli(&dir.0,&[]);
+        let c=&r["cases"][0];
+        let fix=&c["fixes"][0];
+        assert_eq!(fix["kind"],kind,"{name} {c}");
+        assert_eq!(fix["number"],1,"{name} {c}");
+        assert!(fix["patch"].as_str().unwrap().contains(fragment),"{name} {fix}");
+        if matches!(kind,"Temporary"|"Reuse"|"Lookup"){
+            assert_eq!(fix["tier"],"review");
+        }
+        if name=="macro" || name=="fallback"{
+            let pins = list(&c["pins"]);
+            let primary = pins.iter().find(|p|p["primary"]==true).unwrap();
+            let caller = pins.iter().find(|p|p["macro_call"]==true).unwrap();
+            assert_eq!(caller["file"],"src/lib.rs");
+            assert_ne!(primary["byte_start"],caller["byte_start"]);
+            assert!(c["id"].as_str().unwrap().starts_with(primary["file"].as_str().unwrap()));
+        }
+    }
+}

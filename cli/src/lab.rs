@@ -6,6 +6,7 @@ mod local;
 mod parameter;
 mod proof;
 mod rank;
+mod references;
 mod scope;
 mod structural;
 mod syntax;
@@ -292,9 +293,10 @@ fn name(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
 fn primary(case: &Value) -> &Value {
-    list(&case["pins"])
-        .iter()
-        .find(|p| p["primary"] == true)
+    let pins = list(&case["pins"]);
+    pins.iter()
+        .find(|p| p["macro_call"] == true)
+        .or_else(|| pins.iter().find(|p| p["primary"] == true))
         .unwrap_or(&Value::Null)
 }
 
@@ -553,8 +555,14 @@ impl Job {
         } else {
             c.title.clone()
         };
-        let fix = json!({"title":title,"patch_id":apply::hash(patch.as_bytes()),"origin":c.origin,"cost":cost,"class":class,"family":c.family,
-     "patch":patch,"edits":edits,"tests":null,"kind":format!("{:?}",c.kind),"tier":assessment.tier.label(),"risks":assessment.risks,"dimensions":assessment.dimensions.report()});
+        let files = c.edits.iter().map(|e| &e.file).collect::<BTreeSet<_>>();
+        let fix = json!({
+            "title":title, "patch_id":apply::hash(patch.as_bytes()), "origin":c.origin,
+            "cost":cost, "class":class, "family":c.family, "patch":patch, "edits":edits,
+            "modified_files":files, "tests":null, "kind":format!("{:?}",c.kind),
+            "tier":assessment.tier.label(), "risks":assessment.risks,
+            "dimensions":assessment.dimensions.report()
+        });
         Self {
             c,
             idx,
@@ -637,12 +645,14 @@ impl Lab<'_> {
                 if self.opt.max >= 2 {
                     lens::inspect(self, case, &mut options)?;
                     options.extend(parameter::helper(self, case));
+                    options.extend(parameter::callback(self, case));
                 }
                 if self.opt.max >= 1 {
                     local::generate(self, case, &mut options);
                 }
                 if self.opt.max >= 6 {
                     idioms::generate(self, case, &mut options);
+                    references::generate(self, case, &mut options);
                     structural::generate(self, case, &mut options);
                 }
             }

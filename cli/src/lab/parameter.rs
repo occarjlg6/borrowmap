@@ -150,3 +150,94 @@ pub(super) fn helper(ctx: &mut Lab<'_>, case: &Value) -> Option<Candidate> {
     }
     hit.then_some(c)
 }
+
+/// A visitor taking a shared slice and an elided `impl FnMut(&T)`
+/// usually promises a callback valid for *any* lifetime. A caller retaining
+/// an element needs the input lifetime. Restrict changes to one unambiguous
+/// private helper and keep explicit higher-ranked bounds untouched.
+pub(super) fn callback(ctx: &mut Lab<'_>, case: &Value) -> Option<Candidate> {
+    if case["code"] != "E0521" {
+        return None;
+    }
+    let pin = primary(case);
+    let at = pin["byte_start"].as_u64()? as usize;
+    let file = pin["file"].as_str()?;
+    let src = ctx.original(file)?;
+    let tree = syntax::parse(&src).ok()?;
+    let mut scan = Calls::default();
+    scan.visit_file(&tree);
+    let call = scan.calls.iter().find(|call| {
+        matches!(call.args.last(),
+        Some(Expr::Closure(f)) if f.body.span().byte_range().contains(&at))
+    })?;
+    let Expr::Path(path) = call.func.as_ref() else {
+        return None;
+    };
+    let name = path.path.get_ident()?;
+    let mut defs = scan.functions.iter().filter(|f| f.sig.ident == *name);
+    let f = defs.next()?;
+    let sig = &f.sig;
+    if defs.next().is_some()
+        || scan.shadows.contains(&name.to_string())
+        || call.args.len() != 2
+        || !matches!(f.vis, syn::Visibility::Inherited)
+        || sig.inputs.len() != 2
+        || !sig.generics.params.is_empty()
+        || sig.abi.is_some()
+        || sig.unsafety.is_some()
+        || sig.asyncness.is_some()
+        || !matches!(sig.output, syn::ReturnType::Default)
+    {
+        return None;
+    }
+    let (FnArg::Typed(seq), FnArg::Typed(callback)) = (sig.inputs.first()?, sig.inputs.last()?)
+    else {
+        return None;
+    };
+    let (Type::Reference(slice), Type::ImplTrait(bound)) = (&*seq.ty, &*callback.ty) else {
+        return None;
+    };
+    let Type::Slice(items) = &*slice.elem else {
+        return None;
+    };
+    let syn::TypeParamBound::Trait(t) = bound.bounds.first()? else {
+        return None;
+    };
+    let trait_name = t.path.segments.last()?;
+    let syn::PathArguments::Parenthesized(parameters) = &trait_name.arguments else {
+        return None;
+    };
+    let Type::Reference(item) = parameters.inputs.first()? else {
+        return None;
+    };
+    if slice.lifetime.is_some()
+        || item.lifetime.is_some()
+        || slice.mutability.is_some()
+        || item.mutability.is_some()
+        || t.lifetimes.is_some()
+        || parameters.inputs.len() != 1
+        || !matches!(
+            trait_name.ident.to_string().as_str(),
+            "Fn" | "FnMut" | "FnOnce"
+        )
+        || src[items.elem.span().byte_range()] != src[item.elem.span().byte_range()]
+    {
+        return None;
+    }
+    let lt = ["'items", "'data", "'input"]
+        .into_iter()
+        .find(|lt| !src.contains(lt))?;
+    let pos = sig.ident.span().byte_range().end;
+    let mut c = Candidate::one(
+        Kind::Signature,
+        "Tie the callback argument to the input slice lifetime",
+        edit(file, &src, pos..pos, &format!("<{lt}>"))?,
+    )
+    .family(2);
+    for reference in [slice, item] {
+        let start = reference.and_token.span.byte_range().end;
+        c.edits
+            .push(edit(file, &src, start..start, &format!("{lt} "))?);
+    }
+    Some(c)
+}
