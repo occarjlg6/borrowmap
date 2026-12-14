@@ -60,8 +60,12 @@ Every command refreshes `bench/field/private/metrics.json`. Run
 `python3 bench/field/log.py summary` to refresh it after time passes.
 
 The first five metrics are counts over `errors`, including missed cases.
-For schema 3 compiler reports, the first fix with `check == "ok"` in report
-order is the offer. Partial, rejected and unverified fixes never qualify.
+For schema 4 the offer is the first numbered fix with `check == "ok"`.
+The legacy schema 3 reader uses the first accepted fix. Both estimate cost
+from the actual text changes with [the independent scorer](../cost.py).
+A swap or an unrecognized edit is unrated. It cannot count as cheapest.
+Partial, rejected, unverified and blocked fixes receive no credit in schema 4.
+Keep a record of the rubric version when comparing observations across releases.
 
 | Metric | Measurement |
 | --- | --- |
@@ -97,3 +101,12 @@ directory to discard the entire study. Do not commit or upload it.
 
 Check the script with `python3 -B -m unittest discover -s bench/field -v`.
 Tests use synthetic records in temporary directories, independent of the study.
+
+## External sessions after Gate 1
+
+Use an unoccupied local directory for each [moderated session](../../docs/Field-study.md).
+For instance, `python3 bench/field/tasks.py 1 bench/field/private/session-01`
+creates a fresh five-workspace kit and a blank `moderator.csv`. Nothing is
+observed automatically. Never send the notes, personal identifiers or a
+participant’s repository to the project. Test the fixtures with
+`python3 -B -m unittest discover -s bench/field`.

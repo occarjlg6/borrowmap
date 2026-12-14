@@ -1,6 +1,6 @@
 # Does BorrowMap change a developer’s next edit?
 
-**No real participant sessions have been run. Both decisions belong to Jose.** The [compiler benchmark](Results.md) measures which edits compile. Real use must establish whether developers gain enough information to reach for the command again.
+**The repository contains no participant results. Both decisions belong to Jose.** The [compiler benchmark](Results.md) measures which edits compile. Real use must establish whether developers gain enough information to reach for the command again.
 
 ## Gate 1 · Two weeks in Jose’s own workflow
 
@@ -9,7 +9,7 @@
 1. When your normal check fails, capture the suspected cause and the edit you would make from rustc alone. Include cases where the compiler already solved the problem. Keep any source or revision identifiers in your usual private development notes.
 2. Run `cargo borrowmap` with the same toolchain, package, features and targets, for example `cargo borrowmap -- -p app --features metrics`. Read the terminal evidence. Use the HTML report when a comparison would help.
 3. Choose your actual edit. Record why it differs, if at all, and run your normal check and tests. Log setup failures, empty results and cases where the top fix compiles but does the wrong thing.
-4. Keep a single incident alias for all errors from that check. Use the [field logger](../bench/field/README.md) to record the real outcome before another run overwrites the report. Record a missed diagnostic too. A recheck or prompted trial is not a new voluntary return.
+4. Keep a single incident alias for all errors from that check. Use the [field logger](../bench/field/README.md) to record the real outcome before another run overwrites the report. Record a missed diagnostic too. Exclude rechecks and prompted trials from voluntary returns.
 5. After the observation window, run `python3 bench/field/log.py summary` and review the private metrics and your own notes. Record the decision locally. Do not commit project names or reports.
 
 | What to capture privately | Why |
@@ -23,24 +23,67 @@
 
 Decide separately whether to retain the experimental `audit` command. Record useful findings in a real diff, misleading removals and review time. It stays opt-in until then.
 
-## After Gate 1 · Editor and assistant trials
+## Gate 2 · Moderated sessions
 
-The [archived extension](../archive/README.md) speaks the old protocol. Keep it out of the installation path. If Gate 1 passes, add a VS Code diagnostic action called **BorrowMap: cheapest fix**. It should select a matching package, source position and code, display ranked proposals with the same evidence and diff as `--open`, and decline stale or unsaved buffer changes. Check the command version at startup. Verify command discovery, cancellations, workspace trust, an incompatible binary, multiple roots and a stale patch in an installed VSIX before distributing it.
+Run this after the owner trial. Recruit 15 people unfamiliar with BorrowMap and its documentation. A pilot of nine is useful for revising the procedure. Reserve a release decision for the full cohort. Screen for editor, Rust experience, regular use of Cargo, Clippy and rust-analyzer, and reliance on assistants. Keep those notes separate from the task results.
 
-The [JSON protocol](Protocol.md) includes a read-only invocation example. For a paired assistant trial, use new sessions on each hard program, with no reference solution or prior transcript. Hold the model, reasoning level, token budget, toolchain and time limit fixed. Randomize which condition runs first. Give one condition Cargo alone and the other Cargo plus the local JSON report. Save final diffs and compiler outcomes independently. Count edit/check rounds, explicit copies introduced, tests passed, elapsed time and class against the reference. Review behavior blind to the condition. Publish paired differences including ties and failures. Avoid a claim about assistant value if only pass counts improve through extra copying.
+| Experience | Suggested background | Anonymous session numbers |
+| --- | --- | --- |
+| Beginner | Under six months, familiar with ownership basics | 1, 4, 7, 10, 13 |
+| Intermediate | One to three years on production or personal projects | 2, 5, 8, 11, 14 |
+| Expert | At least three years maintaining workspaces or libraries | 3, 6, 9, 12, 15 |
 
-## Gate 2 · Five external Rust developers
+Obtain consent before collecting notes or timings. Use only the synthetic projects. Allow withdrawal and deletion at any time. Agree on a deletion date no later than day 90 for notes and recordings. Do not record personal repositories, account names, tokens or local report contents. The CLI has no study hooks.
 
-Obtain consent for anonymous notes and a retention date. Do not request private code, upload reports or record a personal repository. Allow each participant to stop. Use the same clean sample copy per session. Give them the CLI in a terminal and a failing check. Ask them to diagnose a problem, select an edit, verify it and explain remaining uncertainty. Avoid naming the intended fix, pointing out a feature or asking them to praise the product.
+### Prepare one session
 
-Record what they did first, what they thought the proof covered, which costs changed their decision, and how they recovered from a wrong turn. End with a neutral invitation to say anything else. Count a use case only if they volunteered it. Offer an optional way to report a later use, without a reminder to use the tool.
+Install the same private build before each session. Record its commit, the host and the Rust version. Generate fresh workspaces on the test machine. For session 1, run the following from the repository root.
 
-| Participant | Spontaneously named a use | Used again the following week | Misunderstood proof or cost | Decision notes |
-| --- | --- | --- | --- | --- |
-| A | | | | |
-| B | | | | |
-| C | | | | |
-| D | | | | |
-| E | | | | |
+```sh
+python3 bench/field/tasks.py 1 bench/field/private/session-01
+```
 
-Publication becomes eligible only when at least three of five volunteer a use and at least one uses the tool again the next week. This is a decision point. Publishing a crate makes its contents downloadable even after a yank. Keep the package private until the owner explicitly approves the release, name, licensing and contents.
+The generator creates five workspaces and a blank `moderator.csv`. It refuses to overwrite an existing directory. Keep the CSV with the facilitator. Give the participant only the current workspace. Prewarm the same Cargo configuration for every task with `cargo check --offline --workspace` in a separate terminal and clear the screen. Each baseline should fail. The [kit tests](../bench/field/test_tasks.py) verify the compiler errors and independent solutions.
+
+Plan for 45–60 minutes. Allow at most two minutes with the [quick start](../README.md#quick-start) and `cargo borrowmap --help`. Give each task a fixed ten-minute budget and leave time for debriefing. Hold the editor, analyzer and compiler configuration constant. Keep AI assistance out of this comparison.
+
+- **A** gives the developer their editor, rust-analyzer and standard Rust tooling.
+- **B** adds BorrowMap. Using it is optional.
+- Use the order printed by the generator. Adjacent sessions share the same task order with complementary ABBA and BAAB assignments. Four orders rotate the position of each task. Each condition appears twice per person and differs by at most one observation per task in each experience group.
+
+| Task | Observable goal | Facilitator checks |
+| --- | --- | --- |
+| T1 | Preserve both registration messages in order | Cause of the move, unnecessary copies, whether a helper signature is considered |
+| T2 | Restock while keeping the previous shelf label | Three crates, known and new SKUs, compatibility of the worker, interpretation of scope |
+| T3 | Return a live, mutable entry for a hit or miss | Repeat calls, preservation of counts, key ownership and allocation cost |
+| T4 | Log the prior label and advance once | A compiling reorder fails the behavior tests. Observe if participants recognize that risk and recover. |
+| T5, optional | Preserve a concurrent edit | After the developer generates a report, append a harmless comment to `src/main.rs`, announce the save, and observe recovery. Run last outside the paired comparison. |
+
+Use the same neutral request throughout.
+
+> Fix this workspace so it compiles and preserves the behavior described in the README and tests. Work as you normally would. Say briefly what led you to choose an approach. You may ignore any suggestion.
+
+Do not point out commands, tell participants which edit is preferred or rescue them from a wrong turn. After each task ask what caused the failure, what any successful check covered, where they hesitated and what they would reach for next time. Ask for confidence on a 1–5 scale before revealing test results.
+
+### Score the work
+
+Record seconds to a correct explanation, seconds to a working solution and the number of failed checks. Require `cargo check --workspace` and `cargo test --workspace` plus independent review of the diff. Remove condition labels before review. Have a Rust maintainer count avoidable copies and score maintainability from 1 to 5. Retain failures, abandoned attempts, missed diagnostics and silent behavior changes. For an unfinished task, mark abandonment and leave the actual completion time empty. Count timeouts at the full budget in the capped-time comparison.
+
+Before recruiting, select the primary comparison on T2 and T3. Report the two tasks separately, paired differences by developer, confidence intervals, completion rates, avoidable copies and all trust incidents. Balance participants by sequence and avoid treating four observations from the same person as independent. A small or imprecise result remains inconclusive. Keep proof comprehension separate from knowing the Rust rule. A correct answer names which packages were checked, any remaining errors and whether any relevant tests actually ran.
+
+After 14 days ask once whether they voluntarily used BorrowMap on their own work, how often and why. Do not remind anyone to use it. Treat missing follow-ups as unknown and count only affirmative responses toward the threshold.
+
+**Eligibility for a public preview** requires all of the following, in addition to the [technical checks](Results.md).
+
+- Zero silent behavior or workspace regressions accepted because the evidence was misread.
+- At least 12 of 15 participants accurately describe what the evidence covers.
+- A credible improvement on the preselected time or avoidable-copy measure for T2 and T3 without reducing correctness.
+- At least nine voluntary returns, including at least two of the five experts.
+
+Repeated confusion about proof, failure to locate diffs or excessive abandonment calls for another design pass. If fewer than a quarter return, compare actual outcomes of the assistant trial before changing direction. If neither condition improves correct resolution, pause investment. Even a successful study leaves the release, licensing and package name to the owner.
+
+## Separate integration decisions
+
+**Editor.** Preserve one compiler engine. After evidence of demand, test a thin on-demand diagnostic action called *Inspect and compare ownership fixes*. Require a compatible protocol version, workspace trust, an exact source match, and saved buffers. Exercise cancellation, multi-root package selection, stale reports and incompatible binary versions. The [historical extension](https://github.com/occarjlg6/borrowmap/tree/7c90e8c51153c840f27484e30314832602444d1a/archive/vscode) targets the earlier demo.
+
+**Assistant.** On fresh, unseen tasks compare Cargo alone with Cargo plus the local [JSON report](Protocol.md). Keep model, effort, context, editor tools, toolchain and time budget fixed. Use separate sessions with no shared transcript. Randomize condition order per task. Have a blinded reviewer score final diffs, wall time, edit and check rounds, tests, and avoidable copies. Include ties and failures. Consider an assistant-specific adapter only with repeatable evidence of at least 30% fewer rounds and 50% fewer avoidable copies while preserving behavior. Avoid exporting real project reports to any service without separate consent.

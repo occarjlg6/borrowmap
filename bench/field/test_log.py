@@ -39,6 +39,15 @@ class StudyTest(unittest.TestCase):
                            "--chosen", "release earlier", "--class", str(rank),
                            "--rustc", "no", "--insight", insight, *options)
 
+    def test_schema_four_only_counts_available_edits(self):
+        report = json.loads(self.report.read_text())
+        report['schema'] = 4
+        report['cases'][0]['fixes'][1]['tier'] = 'blocked'
+        report['cases'][0]['fixes'][2].update(number=1, tier='local')
+        self.report.write_text(json.dumps(report))
+        self.assertEqual(log.first_accepted(self.report, 1), ('E0502', 4))
+        self.assertEqual(log.first_accepted(self.report, 2), ('E0382', None))
+
     def test_independent_cost_and_blocked_results(self):
         report = json.loads(self.report.read_bytes())
         report["schema"] = 4
