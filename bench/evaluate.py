@@ -1,11 +1,15 @@
-"""Verify the stored scorecard, or rerun the independent checks in ignored storage.
+"""Print the archived scorecard or run live checks in ignored storage.
 
-The no-argument mode reads aggregate scores only and does not compile anything.
+No arguments reads aggregates only. --gate always builds the current checkout,
+runs behavioral oracles, validates the scoring code and measures W1-W5.
+Only --repeat --holdout --singletons --gate also gates the protected datasets.
 Use --repeat on a trusted evaluation machine, with an independent operator for
 --holdout. Cargo can run build scripts from the selected packages.
 """
 
 import argparse
+import hashlib
+import os
 import json
 from pathlib import Path
 import subprocess
@@ -15,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "bench"
 DAILY = BENCH / "everyday" / "results"
 HARD = BENCH / "hard"
+RELEASE = ROOT / "cli/target/release/cargo-borrowmap"
+RUBRIC = "changed-tokens-v1"
+ARCHIVE = BENCH / "results/v4"
 
 
 def load(path):
@@ -31,6 +38,9 @@ def scorecard(daily, verified, hard, singles=None):
     require(daily["binary"] == hard["binary"] == verified["binary"], "build mismatch")
     require(daily["split"] == hard["split"] == verified["split"], "split mismatch")
     require(daily["versions"]["rustc"] == hard["rustc"], "toolchain")
+    components = [daily, verified, hard] + ([singles] if singles else [])
+    rubric = daily.get("rubric", "legacy")
+    require(all(c.get("rubric", "legacy") == rubric for c in components), "mixed cost rubrics")
     h = hard["runs"]["default"]
     d = daily["overall"]
     replay = verified["overall"]
@@ -63,6 +73,7 @@ def scorecard(daily, verified, hard, singles=None):
         "hard_offer_parity": h["offered_mismatches"] == 0,
     }
     return {
+        "rubric": rubric,
         "split": daily["split"],
         "binary": daily["binary"],
         "rustc": hard["rustc"],
@@ -76,27 +87,87 @@ def scorecard(daily, verified, hard, singles=None):
     }
 
 
-def repeat(holdout, singles):
+def run(*cmd):
+    # The benchmark collects timings and artifacts from one default location.
+    env = dict(os.environ)
+    for var in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"]:
+        env.pop(var, None)
+    subprocess.run(cmd, check=True, cwd=ROOT, env=env, stdout=sys.stderr)
+
+
+def fresh_results(out, singles):
+    return scorecard(load(out / "everyday.json"), load(out / "everyday-verified.json"),
+                     load(out / "hard.json"), load(out / "single.json") if singles else None)
+
+
+def repeat(holdout, singles, resume):
     split = "holdout" if holdout else "dev"
     out = BENCH / ".cache" / split
     out.mkdir(parents=True, exist_ok=True)
-    daily, verified, hard, panel = (
-        out / name for name in ("everyday.json", "everyday-verified.json", "hard.json", "single.json")
-    )
-
-    def run(*cmd):
-        subprocess.run(cmd, check=True, cwd=ROOT, stdout=sys.stderr)
-
-    run("cargo", "build", "--release", "--locked", "--manifest-path", "cli/Cargo.toml")
+    daily, hard, panel = (out / n for n in ("everyday.json", "hard.json", "single.json"))
     runner = (sys.executable, "bench/everyday/run.py")
+    extra = ["--resume"] if resume else []
     run(*runner, "--collect", "--floor", "--out", out / "baseline.json")
-    run(*runner, "--split", split, "--out", daily)
+    run(*runner, "--split", split, "--out", daily, *extra)
     run(sys.executable, "bench/everyday/confirm.py", "--report", daily)
     run(sys.executable, "bench/hard/run.py", "--split", split, "--output", hard)
     if singles:
-        run(*runner, "--split", split, "--batch", "1", "--out", panel)
-    result = scorecard(load(daily), load(verified), load(hard), load(panel) if singles else None)
+        run(*runner, "--split", split, "--batch", "1", "--out", panel, *extra)
+    result = fresh_results(out, singles)
     (out / "scorecard.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
+def scale_targets(rows):
+    require(set(rows) == {"W1", "W2", "W3", "W4", "W5"}, "incomplete scale panel")
+    timings = {case: result["medians"] for case, result in rows.items()}
+    w1, w3, w4 = timings["W1"]["borrowmap"], timings["W3"]["borrowmap"], timings["W4"]
+    first = w4["first-broken"]
+    return {
+        "store": w1["rustc"] <= 6 and w1["time_s"] < 0.70,
+        "many_consumers": w3["rustc"] <= 17 and w3["time_s"] < 2.4,
+        "warm_clean": w4["clean"]["time_s"] < 0.30 and w4["clean"]["scratch_mb"] == 0,
+        "warm_first": first["time_s"] < 1.8 and first["first_output_s"] < 0.35,
+        "scratch_disk": first["scratch_mb"] < 10,
+        "tokio_serde": timings["W5"]["borrowmap"]["time_s"] < 2,
+        "instant_show": all(t["show"]["time_s"] < 0.05 and t["show"]["rustc"] == 0
+                            for t in timings.values()),
+    }
+
+
+def live(protected):
+    out = BENCH / ".cache" / "live"
+    out.mkdir(parents=True, exist_ok=True)
+    safety, scale, hard = (out / n for n in ["safety.json", "scale.json", "hard-all.json"])
+    digest = hashlib.sha256(RELEASE.read_bytes()).hexdigest()
+    runner = sys.executable
+    for directory in ["bench/everyday", "bench/field"]:
+        run(runner, "-B", "-m", "unittest", "discover", "-s", directory)
+    run(runner, "bench/safety/run.py", RELEASE, "--output", safety)
+    oracle = load(safety)
+    require(oracle["binary"] == digest and len(oracle["passed"]) >= 24 and not oracle["failed"],
+            "behavior or workspace regression")
+    run(runner, "bench/scale/run.py", RELEASE, "--repeats", "5", "--output", scale)
+    paired = load(scale)
+    require(paired["binary"] == digest, "scale build")
+    result = {
+        "binary": digest, "rubric": RUBRIC, "rustc": paired["rustc"],
+        "safety_passed": len(oracle["passed"]),
+        "scale": {k: v["medians"] for k, v in paired["samples"].items()},
+        "technical_targets": scale_targets(paired["samples"]),
+    }
+    if protected:
+        run(runner, "bench/hard/run.py", "--split", "all", "--output", hard)
+        total = load(hard)
+        require(total["binary"] == digest and total["rubric"] == RUBRIC, "hard build or rubric")
+        rows = total["runs"]["default"]
+        result["hard_all"] = rows
+        result["technical_targets"]["hard_complete_panel"] = (
+            rows["offered_mismatches"] == 0 and
+            all(r["errors"] == r["read"] == 34 and r["offered"] >= 24 and
+                not r["no_offer_unexplained"] for r in [rows["alone"], rows["together"]])
+        )
+    require(digest == hashlib.sha256(RELEASE.read_bytes()).hexdigest(), "build changed during gate")
     return result
 
 
@@ -105,21 +176,37 @@ def main():
     parser.add_argument("--repeat", action="store_true", help="Build and measure the dev split")
     parser.add_argument("--holdout", action="store_true", help="Use protected cases for an evaluation")
     parser.add_argument("--singletons", action="store_true", help="Also time each mutation separately")
-    parser.add_argument("--gate", action="store_true", help="Fail if any technical target is missed or unknown")
+    parser.add_argument("--resume", action="store_true", help="Reuse matching raw mutation measurements")
+    parser.add_argument("--gate", action="store_true", help="Run live safety, scorer and scale checks")
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("Assertions must be enabled")
+    if args.repeat and args.gate and not (args.singletons and args.holdout):
+        parser.error("For a protected gate use --repeat --holdout --singletons --gate")
+    if not args.repeat and (args.holdout or args.singletons or args.resume):
+        parser.error("Use --repeat to select fresh evaluations")
+    if args.repeat or args.gate:
+        run("cargo", "build", "--release", "--locked", "--manifest-path", "cli/Cargo.toml")
     if args.repeat:
-        if args.gate and not (args.singletons and args.holdout):
-            parser.error("A fresh --gate needs --holdout and --singletons")
-        result = repeat(args.holdout, args.singletons)
+        result = repeat(args.holdout, args.singletons, args.resume)
+        result["evaluation"] = "fresh" if not args.resume else "replayed where cached"
+    elif args.gate:
+        result = {"evaluation": "live smoke and scale only", "technical_targets": {}}
     else:
-        if args.holdout or args.singletons:
-            parser.error("Use --repeat to select fresh evaluations")
-        result = scorecard(
-            load(DAILY / "holdout-final.json"),
-            load(DAILY / "holdout-final-verified.json"),
-            load(HARD / "holdout-final.json"),
-            load(DAILY / "holdout-singletons.json"),
-        )
+        if ARCHIVE.is_dir():
+            result = fresh_results(ARCHIVE, True)
+        else:
+            result = scorecard(load(DAILY / "holdout-final.json"),
+                               load(DAILY / "holdout-final-verified.json"),
+                               load(HARD / "holdout-final.json"), load(DAILY / "holdout-singletons.json"))
+        result["evaluation"] = "archived measurements only"
+    if args.gate:
+        current = live(args.repeat)
+        if args.repeat:
+            require(result["binary"] == current["binary"] and result["rubric"] == RUBRIC,
+                    "gate build or independent rubric")
+        result["technical_targets"].update(current.pop("technical_targets"))
+        result["live"] = current
     print(json.dumps(result, indent=2))
     if args.gate and not all(result["technical_targets"].values()):
         sys.exit(1)

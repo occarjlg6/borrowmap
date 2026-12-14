@@ -1,5 +1,6 @@
 """Paired local Cargo/BorrowMap measurements. No network or edits to the checkout."""
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -148,9 +149,11 @@ def main():
     parser.add_argument('--repeats', type=int, default=5)
     parser.add_argument('--output', type=Path)
     opt = parser.parse_args()
+    if not __debug__ or opt.repeats < 1:
+        parser.error('Assertions must be enabled and repeats must be positive')
     if os.name == 'nt':
         parser.error('The compiler invocation counter requires a POSIX host')
-    data = {'rustc': sp.check_output(['rustc', '-V'], text=True).strip(), 'samples': {}}
+    data = {'binary': hashlib.sha256(opt.binary.read_bytes()).hexdigest(), 'rustc': sp.check_output(['rustc', '-V'], text=True).strip(), 'samples': {}}
     with tempfile.TemporaryDirectory() as td:
         for case in opt.cases:
             result = paired(opt.binary.resolve(), Path(td), case, opt.repeats)
