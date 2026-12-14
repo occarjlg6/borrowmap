@@ -222,13 +222,24 @@ fn plain(path: &Path) -> bool {
         .is_ok_and(|m| workspace::ordinary(&m))
 }
 
-fn exclusive(path: &Path) -> Option<File> {
+// A close can leave a lock active until the OS reclaims the last reference
+// to the open file. In particular, a second pass on macOS may still see a
+// busy file. Unlock explicitly before closing on every path out of a trial.
+struct TrialLock(File);
+
+impl Drop for TrialLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+fn exclusive(path: &Path) -> Option<TrialLock> {
     if !plain(path) {
         return None;
     }
     let file = File::options().read(true).write(true).open(path).ok()?;
     file.try_lock().ok()?;
-    Some(file)
+    Some(TrialLock(file))
 }
 
 #[cfg(test)]
@@ -276,10 +287,10 @@ mod tests {
         assert!(!part.exists(), "idle graph was not trimmed");
         fs::write(&part, "next").unwrap();
         for lock in &locks {
-            let busy = exclusive(lock).unwrap();
+            let _busy =
+                exclusive(lock).unwrap_or_else(|| panic!("did not release {}", lock.display()));
             trim_trials(&root);
             assert!(part.exists(), "workspace in use");
-            busy.unlock().unwrap();
         }
         trim_trials(&root);
         assert!(!part.exists(), "graph still present after releasing locks");
