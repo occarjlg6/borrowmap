@@ -294,3 +294,131 @@ mod local {
     assert_eq!(fix["class"], 1);
     assert_eq!(fix["cost"], "scope change · earlier drop");
 }
+
+#[test]
+fn everyday_rewrites_run_at_the_actual_compiler_location() {
+    let cases=[
+        ("snapshot",r#"fn f(){let mut n=10;let before=&n;n=20;println!("{before} {n}");}"#,"Snapshot","before=n"),
+        ("words",r#"fn f(mut words:Vec<String>){let first=&words[0];words.clear();println!("{first}");}"#,"Clone","words[0].clone()"),
+        ("maybe",r#"fn f(mut v:Vec<String>){if let Some(x)=v.first(){v.clear();println!("{x}");}}"#,"Clone","first().cloned()"),
+        ("call",r#"fn log(s:String){println!("{s}");}
+fn f(s:String){log(s);log(s);}"#,"Signature","log(&s);log(&s)"),
+        ("vec",r#"fn print(x:Vec<String>){println!("{x:?}");}
+fn f(items:Vec<String>){print(items);print(items);}"#,"Signature","&[String]"),
+        ("option",r#"fn append(v:Option<&mut String>){if let Some(x)=v{x.push('!');}}
+fn f(){let mut x=String::new();let opt=Some(&mut x);append(opt);append(opt);}"#,"Borrow","opt.as_deref_mut()"),
+        ("slice","fn f(v:&mut [i32],i:usize){let a=&v[..i];let b=&mut v[i..];b[0]+=a[0];}","Split","v.split_at_mut(i)"),
+        ("map","fn f(v:&mut std::collections::HashMap<String,usize>){for key in v.keys(){if key.is_empty(){v.remove(key);}}}","Retain","v.retain(|key, _| !(key.is_empty()))"),
+        ("slot",r#"fn f(x:&mut Option<String>)->&str{if let Some(y)=x.as_ref(){return y;}*x=Some("missing".into());x.as_ref().unwrap()}"#,"Initialize","x.get_or_insert_with("),
+        ("async","use std::sync::Mutex;fn send(_:impl Send){} async fn work(m:&Mutex<i32>){let mut guard=m.lock().unwrap();*guard+=1; async{}.await;}fn f(){send(work(&Mutex::new(0)));}","Scope","*guard+=1; }"),
+        ("owned",r#"fn f(_prefix:&str,id:usize)->&str { let s=format!("badge-{id}"); s.as_str() }"#,"Signature","; s }"),
+    ];
+    for (name, src, kind, fragment) in cases {
+        let dir = Fixture::new(name, src);
+        let r = cli(&dir.0, &[]);
+        let choice = &r["cases"][0]["fixes"][0];
+        assert_eq!(choice["number"], 1, "{name}: {choice}");
+        assert_eq!(choice["kind"], kind, "{name}: {choice}");
+        assert!(
+            choice["patch"].as_str().unwrap().contains(fragment),
+            "{name}: {choice}"
+        );
+        let edits = list(&choice["edits"]);
+        assert!(edits
+            .windows(2)
+            .all(|p| p[0]["start"].as_u64() <= p[1]["start"].as_u64()));
+    }
+}
+
+#[test]
+fn thread_scope_preserves_question_marks_newlines_and_shared_patch_identity() {
+    let src = r#"use std::thread;
+fn f() {
+    let v = vec![1, 2, 3];
+    let a = thread::spawn(|| println!("sum? {}", v.iter().sum::<i32>()));
+    let b = thread::spawn(|| println!("len = {}", v.len()));
+    a.join().unwrap();
+    b.join().unwrap();
+}
+"#
+    .replace('\n', "\r\n");
+    let dir = Fixture::new("thread", &src);
+    let r = cli(&dir.0, &[]);
+    let scoped = list(&r["cases"])
+        .iter()
+        .flat_map(|c| list(&c["fixes"]))
+        .filter(|f| f["kind"] == "ThreadScope")
+        .collect::<Vec<_>>();
+    assert_eq!(scoped.len(), 2, "{r}");
+    assert!(scoped[0]["number"].is_number() && scoped[0]["number"] == scoped[1]["number"]);
+    assert_eq!(list(&scoped[0]["addresses"]).len(), 2);
+    let new = scoped[0]["edits"][0]["replacement"].as_str().unwrap();
+    assert!(
+        new.contains("thread::scope(|scope| {\r\n        let a = scope.spawn"),
+        "{new}"
+    );
+    assert!(!new.replace("\r\n", "").contains('\n'));
+    assert_eq!(
+        list(&r["trace"])
+            .iter()
+            .filter(|t| t["purpose"] == "Join the threads within the borrow's scope")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn guard_used_after_await_and_comments_block_structural_changes() {
+    let dir = Fixture::new(
+        "guard",
+        r#"use std::sync::Mutex;
+fn send(_:impl Send){} async fn work(m:&Mutex<i32>){let mut guard=m.lock().unwrap();async{}.await;*guard+=1;}
+fn f(){send(work(&Mutex::new(0)));}"#,
+    );
+    let r = cli(&dir.0, &[]);
+    assert!(!list(&r["cases"][0]["fixes"])
+        .iter()
+        .any(|f| f["kind"] == "Scope"));
+    assert!(r["cases"][0]["guidance"]
+        .as_str()
+        .unwrap()
+        .contains("reacquire"));
+}
+
+#[test]
+fn honors_declared_msrv_and_source_preambles() {
+    let dir = Fixture::new(
+        "msrv",
+        "fn f(x:&mut [u32],i:usize,j:usize){let a=&mut x[i];let b=&mut x[j];*b+=*a;}",
+    );
+    let manifest = dir.0.join("Cargo.toml");
+    let mut toml = fs::read_to_string(&manifest).unwrap();
+    toml.push_str("\nrust-version='1.82'\n");
+    fs::write(manifest, toml).unwrap();
+    let r = cli(&dir.0, &[]);
+    let fix = &r["cases"][0]["fixes"][0];
+    assert!(
+        fix["patch"].as_str().unwrap().contains("split_at_mut"),
+        "{fix}"
+    );
+    assert!(fix["number"].is_number());
+    for prefix in ["\u{feff}", "#!/usr/bin/env rust-script\n"] {
+        let path = dir.0.join("src/lib.rs");
+        let body = r#"fn f(mut v:Vec<String>){let x=&v[0];v.clear();println!("{x}");}"#;
+        fs::write(&path, format!("{prefix}{body}")).unwrap();
+        let r = cli(&dir.0, &[]);
+        let first = &r["cases"][0]["fixes"][0];
+        assert_eq!(first["number"], 1);
+        assert!(Command::new(env!("CARGO_BIN_EXE_cargo-borrowmap"))
+            .args(["apply", "1"])
+            .current_dir(&dir.0)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            format!("{prefix}{}", body.replace("&v[0]", "v[0].clone()"))
+        );
+    }
+}

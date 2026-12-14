@@ -40,7 +40,7 @@ pub(super) fn live(
             let start = e.range.start;
             let map = files.entry(file.to_string()).or_insert_with(|| {
                 let mut m = Sites::default();
-                if let Ok(ast) = syn::parse_file(src) {
+                if let Ok(ast) = syntax::parse(src) {
                     m.visit_file(&ast)
                 }
                 m

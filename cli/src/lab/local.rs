@@ -1,7 +1,7 @@
 //! Syntax-guided alternatives at rustc's reported locations. Never infer that
 //! an edit works from a method name, a type's spelling or an error label.
 //! The caller checks the resulting program and classifies the actual diff.
-use super::{edit, list, Candidate, Kind, Lab, Source};
+use super::{edit, list, syntax, Candidate, Kind, Lab, Source};
 use serde_json::Value;
 use std::ops::Range;
 use syn::{spanned::Spanned, visit::Visit, Block, Expr, FnArg, ImplItem, ItemImpl, Pat, Stmt};
@@ -166,7 +166,7 @@ fn generate_in(src: &Source, file: &str, case: &Value, out: &mut Vec<Candidate>)
     let Some(primary) = marks.iter().find(|m| m.role == "conflict") else {
         return;
     };
-    let Ok(syntax) = syn::parse_file(src) else {
+    let Ok(syntax) = syntax::parse(src) else {
         return;
     };
     let mut near = Nearby {
@@ -187,6 +187,9 @@ fn generate_in(src: &Source, file: &str, case: &Value, out: &mut Vec<Candidate>)
         );
     } else {
         fields(&near, primary, &mut offers);
+        if matches!(code, "E0502" | "E0505" | "E0506" | "E0597") {
+            snapshot(&near, primary, &mut offers);
+        }
         if matches!(code, "E0503" | "E0502") {
             copy_field(&near, primary, &mut offers);
         }
@@ -268,7 +271,7 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
                     | "ok_or_else"
             )
         {
-            projections(receiver.end, offers);
+            projections(receiver.clone(), near, offers);
             if mutable && option {
                 offers.propose(
                     5,
@@ -301,8 +304,17 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
             "&"
         };
         offers.propose(1, Kind::Borrow, "Borrow the value", at..at, prefix);
+        if matches!(expr, Expr::Field(_)) && code == "E0382" {
+            offers.propose(
+                7,
+                Kind::Clone,
+                "Copy only the moved field",
+                range.end..range.end,
+                ".clone()",
+            );
+        }
         if convertible && !matches!(expr, Expr::Unary(_)) {
-            projections(range.end, offers);
+            projections(range.clone(), near, offers);
         }
         if mutable {
             let val = &offers.src[range.clone()];
@@ -332,7 +344,32 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
     }
 }
 
-fn projections(end: usize, offers: &mut Offers<'_>) {
+fn projections(range: Range<usize>, near: &Nearby<'_, '_>, offers: &mut Offers<'_>) {
+    let end = range.end;
+    let receiver = &offers.src[range.clone()];
+    let binding = near
+        .bindings
+        .iter()
+        .find(|id| id.ident == receiver && id.ident.span().byte_range().end <= range.start);
+    // Option<&mut T> needs a mutable binding to reborrow its contents.
+    // Use the binding rustc identified, never a textual search for its name.
+    let make_mut = binding
+        .filter(|id| id.mutability.is_none() && id.by_ref.is_none())
+        .and_then(|id| {
+            let at = id.ident.span().byte_range().start;
+            edit(offers.file, offers.src, at..at, "mut ")
+        });
+    for (title, replacement) in [
+        ("Reborrow the inner value mutably", ".as_mut()"),
+        ("Reborrow the mutable reference", ".as_deref_mut()"),
+    ] {
+        if let Some(e) = edit(offers.file, offers.src, end..end, replacement) {
+            let mut c = Candidate::one(Kind::Borrow, title, e).family(1);
+            c.edits.extend(make_mut.clone());
+            offers.out.push(c);
+        }
+    }
+
     offers.propose(
         1,
         Kind::Borrow,
@@ -500,6 +537,91 @@ fn fields(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>) {
     }
 }
 
+/// Preserve when a value was observed. Restrict changes to a binding's
+/// initializer containing rustc's borrow site. Never turn a write through
+/// a reference into a write to an unrelated copy.
+fn snapshot(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>) {
+    let locals = near
+        .blocks
+        .iter()
+        .flat_map(|b| &b.stmts)
+        .filter_map(|s| match s {
+            Stmt::Local(l) => Some(l.init.as_ref()?.expr.as_ref()),
+            _ => None,
+        });
+    let patterns = near.exprs.iter().filter_map(|e| match e {
+        Expr::Let(l) => Some(l.expr.as_ref()),
+        _ => None,
+    });
+    for init in locals.chain(patterns) {
+        let span = init.span().byte_range();
+        if span.end > primary.site.start
+            || !near
+                .marks
+                .iter()
+                .any(|m| m.role == "origin" && span.contains(&m.site.start))
+        {
+            continue;
+        }
+        let text = &offers.src[span.clone()];
+        if text.contains("//") || text.contains("/*") {
+            continue;
+        }
+        match init {
+            Expr::Reference(r) if r.mutability.is_none() && place(&r.expr) => {
+                let value = &offers.src[r.expr.span().byte_range()];
+                if matches!(r.expr.as_ref(),Expr::Index(idx) if matches!(idx.index.as_ref(),Expr::Range(_)))
+                {
+                    continue;
+                }
+                let base = if matches!(r.expr.as_ref(), Expr::Unary(_)) {
+                    format!("({value})")
+                } else {
+                    value.to_string()
+                };
+                offers.propose(
+                    3,
+                    Kind::Snapshot,
+                    "Keep the value before the change",
+                    span.clone(),
+                    value,
+                );
+                offers.propose(
+                    7,
+                    Kind::Clone,
+                    "Clone the value before the change",
+                    span.clone(),
+                    &format!("{base}.clone()"),
+                );
+                // Keep a reference to a temporary copy when the remaining
+                // code needs the original reference type.
+                offers.propose(
+                    7,
+                    Kind::Owned,
+                    "Borrow an owned snapshot",
+                    span,
+                    &format!("&{base}.to_owned()"),
+                );
+            }
+            Expr::MethodCall(call)
+                if matches!(
+                    call.method.to_string().as_str(),
+                    "first" | "last" | "get" | "as_ref" | "find" | "front" | "back"
+                ) =>
+            {
+                offers.propose(
+                    7,
+                    Kind::Clone,
+                    "Clone the optional value",
+                    span.end..span.end,
+                    ".cloned()",
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
 fn copy_field(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>) {
     let Some(expr) = near
         .exprs
@@ -658,7 +780,7 @@ fn shorten(near: &Nearby<'_, '_>, primary: &Mark<'_>, code: &str, offers: &mut O
                     Kind::Scope,
                     "Limit the guard to a block",
                     start..end,
-                    &format!("{{ {segment} }}"),
+                    &syntax::block(offers.src, &block.stmts[i..j], segment.into()),
                 );
             }
             return;
@@ -830,11 +952,17 @@ mod tests {
             r#"pub fn show(t:&mut Vec<u8>){let r=&t[0]; t.push(5); let a=r+1; println!("{r} {a}");}"#,
             &[r#"let a=r+1; println!("{r} {a}"); t.push(5);"#],
         );
-        assert!(candidates(
+        let choices = candidates(
             r#"pub fn note(t:&mut Vec<u8>){let r=&t[0]; t.push(5); // before printing
-                println!("{r}");}"#
-        )
-        .is_empty());
+                println!("{r}");}"#,
+        );
+        assert!(choices.iter().any(|c| c.kind == Kind::Snapshot));
+        for candidate in choices {
+            assert!(!matches!(candidate.kind, Kind::Order | Kind::EffectOrder));
+            assert!(
+                candidate.changes().unwrap()["<anon>"].contains("t.push(5); // before printing")
+            );
+        }
     }
 
     #[test]

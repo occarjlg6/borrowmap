@@ -153,7 +153,7 @@ pub(super) fn candidates(
         let Some(src) = source(root, &file) else {
             continue;
         };
-        let Ok(ast) = syn::parse_file(&src) else {
+        let Ok(ast) = syntax::parse(&src) else {
             continue;
         };
         let mut scan = Scan {
@@ -512,7 +512,7 @@ mod tests {
             public: false,
             sites: vec![],
         };
-        scan.visit_file(&syn::parse_file(src).unwrap());
+        scan.visit_file(&syntax::parse(src).unwrap());
         let edits = scan
             .sites
             .iter()
@@ -548,7 +548,7 @@ mod tests {
             public: false,
             sites: vec![],
         };
-        scan.visit_file(&syn::parse_file(src).unwrap());
+        scan.visit_file(&syntax::parse(src).unwrap());
         assert_eq!(scan.sites.len(), 1);
         assert!(src[..scan.sites[0].range.start].ends_with("y"));
     }
@@ -561,7 +561,7 @@ mod tests {
             public: false,
             sites: vec![],
         };
-        scan.visit_file(&syn::parse_file(src).unwrap());
+        scan.visit_file(&syntax::parse(src).unwrap());
         assert_eq!(scan.sites.len(), 2);
         let explicit = &scan.sites[0];
         let (inner, parens) = explicit.keep.as_ref().unwrap();

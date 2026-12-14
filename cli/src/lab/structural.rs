@@ -10,7 +10,7 @@ pub(super) fn guidance(case: &Value) -> String {
     let code = case["code"].as_str().unwrap_or_default();
     match (code, case["kind"].as_str().unwrap_or_default()) {
         (_, "send") if message.contains("Guard") =>
-            "Limit the guard to a block before .await. Keep only the data the future needs across suspension.",
+            "Release the guard before .await. If later code still needs the lock, extract the required value first and reacquire it afterwards. Check that the operation can tolerate intervening writes.",
         (_, "send") =>
             "Inspect captures and values live across .await. Move ownership into the task or use a thread-safe shared type.",
         ("E0515", _) if [".lock(", ".borrow(", ".read(", ".write("].iter().any(|s| message.contains(s)) =>
@@ -19,6 +19,10 @@ pub(super) fn guidance(case: &Value) -> String {
             "The backing storage ends here. Return owned data, borrow storage supplied by the caller, or keep offsets into an owned buffer.",
         ("E0373" | "E0521", _) =>
             "Check what escapes into the closure. Use scoped work if it can finish here, or transfer an owned value.",
+        ("E0499"|"E0502",_) if message.contains("returning this value") =>
+            "An early return keeps the loan tied to the input lifetime. Find the index first with iter().position(...), then borrow that element only on the return path. On a miss, mutate before taking a new reference.",
+        ("E0502",_) if message.contains("for loop") =>
+            "Iteration holds a shared borrow. For removals, use retain. For additions, record what to append and extend the collection once iteration finishes.",
         ("E0499", _) if message.contains("split_at_mut") =>
             "Establish that the indices differ and are in bounds. Consider splitting the slice or handling the error from get_disjoint_mut.",
         ("E0499" | "E0502" | "E0503" | "E0506", _) =>
@@ -51,7 +55,7 @@ pub(super) fn generate(ctx: &mut Lab, case: &Value, out: &mut Vec<Candidate>) {
     if !(is_send
         || matches!(
             code,
-            "E0499" | "E0502" | "E0515" | "E0373" | "E0521" | "E0382" | "E0507" | ""
+            "E0499" | "E0502" | "E0515" | "E0106" | "E0373" | "E0521" | "E0382" | "E0507" | ""
         ))
     {
         return;
@@ -75,10 +79,12 @@ pub(super) fn generate(ctx: &mut Lab, case: &Value, out: &mut Vec<Candidate>) {
     let Some(src) = ctx.original(file) else {
         return;
     };
-    let Ok(ast) = syn::parse_file(&src) else {
+    let Ok(ast) = syntax::parse(&src) else {
         return;
     };
+    let modern = ctx.supports(file, 86);
     let mut plans = Plans {
+        modern,
         src: &src,
         file,
         case,
@@ -90,6 +96,7 @@ pub(super) fn generate(ctx: &mut Lab, case: &Value, out: &mut Vec<Candidate>) {
 }
 
 struct Plans<'a> {
+    modern: bool,
     src: &'a Source,
     file: &'a str,
     case: &'a Value,
@@ -132,11 +139,26 @@ impl Plans<'_> {
                 let mut rc = RcPaths::default();
                 rc.visit_signature(sig);
                 rc.visit_block(body);
+                if let Some(import) = syntax::import(self.src, "std::rc::Rc") {
+                    let mut rest = self.src.to_string();
+                    let mut replaced = rc.0.clone();
+                    replaced.push((import.clone(), String::new()));
+                    replaced.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
+                    for (r, _) in replaced {
+                        rest.replace_range(r, "");
+                    }
+                    if !syntax::uses(&rest, "Rc") && !syntax::uses(&rest, "Arc") {
+                        for (_, v) in &mut rc.0 {
+                            *v = "Arc".to_owned();
+                        }
+                        rc.0.push((import, "use std::sync::Arc;".into()));
+                    }
+                }
                 self.propose(8, Kind::Arc, "Share across threads with Arc", rc.0);
             }
             return;
         }
-        if self.code == "E0515" {
+        if matches!(self.code, "E0515" | "E0106") {
             self.owned_result(sig, body);
         }
         if matches!(self.code, "" | "E0521") {
@@ -184,8 +206,25 @@ impl Plans<'_> {
         } else {
             return None;
         };
-        if !contains(e, self.at) {
+        if !contains(e, self.at) && !(self.code == "E0106" && contains(ret, self.at)) {
             return None;
+        }
+        if !optional && !has_comments(self.text(e)) {
+            let backing = match e {
+                Expr::MethodCall(m)
+                    if (m.method == "as_str" || m.method == "as_slice") && m.args.is_empty() =>
+                {
+                    Some(m.receiver.as_ref())
+                }
+                Expr::Reference(r) if r.mutability.is_none() => Some(r.expr.as_ref()),
+                _ => None,
+            };
+            if let Some(Expr::Path(local)) = backing {
+                if body.stmts.iter().any(|s|matches!(s,Stmt::Local(l) if matches!(&l.pat,Pat::Ident(x) if local.path.is_ident(&x.ident)))){
+                    self.propose(7,Kind::Signature,"Return the owned local directly",vec![
+                        (reference.span().byte_range(),owned.clone()),(e.span().byte_range(),self.text(local).to_owned())]);
+                }
+            }
         }
         let after = if optional {
             format!("({}).map(::std::borrow::ToOwned::to_owned)", self.text(e))
@@ -340,6 +379,25 @@ impl Plans<'_> {
         let (other, j) = indexed(b)?;
         if !place(base) || self.text(base) != self.text(other) || self.text(i) == self.text(j) {
             return None;
+        }
+        if !self.modern {
+            // split_at_mut works on older Rust releases. Restrict its
+            // repeated index reads to literals and simple usize bindings.
+            if ![i, j]
+                .iter()
+                .all(|e| matches!(e, Expr::Path(_) | Expr::Lit(_)))
+            {
+                return None;
+            }
+            let (base, i, j) = (self.text(base), self.text(i), self.text(j));
+            let (l, r) = ("lower_slice", "upper_slice");
+            if [base, i, j]
+                .iter()
+                .any(|s| syntax::uses(s, l) || syntax::uses(s, r))
+            {
+                return None;
+            }
+            return Some(format!("if {i} < {j} {{ let ({l}, {r}) = {base}.split_at_mut({j}); [&mut {l}[{i}], &mut {r}[0]] }} else {{ let ({l}, {r}) = {base}.split_at_mut({i}); [&mut {r}[0], &mut {l}[{j}]] }}"));
         }
         Some(format!(
             "{}.get_disjoint_mut([{}, {}]).expect(\"distinct in-bounds indices\")",
@@ -540,7 +598,7 @@ impl Plans<'_> {
             return None;
         }
         let value = self.text(val);
-        if value.contains('?') || value.contains("return") || value.contains("await") {
+        if syntax::Control::expr(val) {
             return None;
         }
         let get = if matches!(val, Expr::Lit(_)) {
@@ -613,7 +671,14 @@ impl Plans<'_> {
             self.propose(
                 7,
                 Kind::Clone,
-                "Clone the moved value on each iteration",
+                if list(&self.case["pins"])
+                    .iter()
+                    .any(|p| name(&p["label"]).contains("previous iteration"))
+                {
+                    "Clone the moved value on each iteration"
+                } else {
+                    "Clone the collection before iterating"
+                },
                 vec![(e.span().byte_range(), format!("{text}.clone()"))],
             );
         }
@@ -653,40 +718,66 @@ impl Plans<'_> {
         }
         let range =
             calls.first()?.0.span().byte_range().start..b.stmts.last()?.span().byte_range().end;
-        let mut rest = self.src[range.clone()].to_owned();
-        if [
-            "return",
-            "break",
-            "continue",
-            "?",
-            "await",
-            "__borrow_scope",
-        ]
-        .iter()
-        .any(|word| rest.contains(word))
-        {
+        let stmts = &b.stmts[b
+            .stmts
+            .iter()
+            .position(|s| s.span().byte_range().start == range.start)?..];
+        if syntax::Control::stmts(stmts) {
             return None;
         }
-        for (_, call) in calls.iter().rev() {
-            let callee = call.func.span().byte_range();
-            rest.replace_range(
-                callee.start - range.start..callee.end - range.start,
-                "__borrow_scope.spawn",
-            );
+        let var = ["scope", "thread_scope", "s"]
+            .into_iter()
+            .find(|var| !syntax::uses(&self.src[range.clone()], var))?;
+        let mut edits = vec![];
+        let mut outer = "::std::thread::scope";
+        if syntax::import(self.src, "std::thread").is_some() {
+            outer = "thread::scope";
+        } else if let Some(import) = syntax::import(self.src, "std::thread::spawn") {
+            if !syntax::uses(&self.src[..import.start], "spawn")
+                && !syntax::uses(&self.src[import.end..range.start], "spawn")
+                && !syntax::uses(&self.src[range.end..], "spawn")
+            {
+                edits.push((import, "use std::thread;".to_owned()));
+                outer = "thread::scope";
+            }
         }
-        let indent = self.src[..range.start]
-            .rsplit('\n')
-            .next()?
-            .chars()
-            .take_while(|c| c.is_whitespace())
-            .collect::<String>();
-        let replacement =
-            format!("::std::thread::scope(|__borrow_scope| {{\n{indent}{rest}\n{indent}}})");
+        // Insert padding *before* changing callee lengths. Original byte
+        // positions remain valid as we walk the replacements backwards.
+        let mut rest = self.src[range.clone()].to_owned();
+        let prefix = self.src[..range.start].rsplit('\n').next()?;
+        let indent = if prefix.contains('\t') { "\t" } else { "    " };
+        let line = if self.src.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        for stmt in stmts.iter().rev() {
+            let start = stmt.span().byte_range().start;
+            if let Some((_, call)) = calls
+                .iter()
+                .find(|(s, _)| s.span().byte_range().start == start)
+            {
+                let r = call.func.span().byte_range();
+                rest.replace_range(
+                    r.start - range.start..r.end - range.start,
+                    &format!("{var}.spawn"),
+                );
+            }
+            if self.src[..start].rsplit('\n').next()?.trim().is_empty() {
+                rest.insert_str(start - range.start, indent);
+            }
+        }
+        let replacement = if prefix.trim().is_empty() {
+            format!("{outer}(|{var}| {{{line}{prefix}{rest}{line}{prefix}}})")
+        } else {
+            format!("{outer}(|{var}| {{ {rest} }})")
+        };
+        edits.push((range, replacement));
         self.propose(
             8,
             Kind::ThreadScope,
             "Join the threads within the borrow's scope",
-            vec![(range, replacement)],
+            edits,
         );
         Some(())
     }
@@ -702,6 +793,7 @@ mod tests {
         let case = json!({"kind":if detail.contains("Send") {"send"}else{""},"title":detail,"rendered":detail,"pins":[{"file":"unit.rs","primary":true,"label":detail,"line":1,"col":col}]});
         let mut out = vec![];
         Plans {
+            modern: true,
             src: &Source::from(src),
             file: "unit.rs",
             case: &case,
@@ -709,7 +801,7 @@ mod tests {
             at: (1, col),
             out: &mut out,
         }
-        .visit_file(&syn::parse_file(src).unwrap());
+        .visit_file(&syntax::parse(src).unwrap());
         out.first()
             .map(|plan| plan.changes().unwrap().remove("unit.rs").unwrap())
     }

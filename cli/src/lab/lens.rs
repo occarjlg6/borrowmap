@@ -275,31 +275,44 @@ fn reorder(file: &str, src: &Source, call: &Call<'_>, conflict: &Value) -> Optio
     if conflict["file"] != file {
         return None;
     }
-    let line = conflict["line"].as_u64()? as usize;
+    let site = conflict["byte_start"].as_u64()? as usize;
     let local = loc.span().byte_range();
-    if line != loc.span().end().line + 1 {
+    struct Sibling {
+        at: usize,
+        local: usize,
+        next: Option<Range<usize>>,
+    }
+    impl<'a> Visit<'a> for Sibling {
+        fn visit_block(&mut self, block: &'a syn::Block) {
+            for w in block.stmts.windows(2) {
+                if matches!(&w[0],syn::Stmt::Local(l) if l.span().byte_range().start==self.local)
+                    && matches!(&w[1], syn::Stmt::Expr(_, Some(_)))
+                    && w[1].span().byte_range().contains(&self.at)
+                {
+                    self.next = Some(w[1].span().byte_range());
+                    return;
+                }
+            }
+            syn::visit::visit_block(self, block);
+        }
+    }
+    let mut sibling = Sibling {
+        local: local.start,
+        at: site,
+        next: None,
+    };
+    sibling.visit_file(&syntax::parse(src).ok()?);
+    let next = sibling.next?;
+    let gap = &src[local.end..next.start];
+    if !gap.trim().is_empty()
+        || src[next.end..]
+            .trim_start_matches([' ', '\t'])
+            .starts_with('/')
+    {
         return None;
     }
-    let after = src.get(local.end..)?;
-    let (rest, other) = after.split_once('\n')?;
-    if !rest.trim().is_empty() {
-        return None;
-    }
-    let stmt = other.lines().next()?.trim();
-    if !stmt.ends_with(';') || stmt.starts_with("//") {
-        return None;
-    }
-    let parsed = syn::parse_str::<syn::Stmt>(stmt).ok()?;
-    if !matches!(parsed, syn::Stmt::Expr(_, Some(_))) {
-        return None;
-    }
-    let end = local.end + rest.len() + 1 + (other.len() - other.trim_start().len()) + stmt.len();
-    let code = format!(
-        "{}{}{}",
-        stmt,
-        &src[local.end..end - stmt.len()],
-        &src[local.clone()]
-    );
+    let end = next.end;
+    let code = format!("{}{gap}{}", &src[next], &src[local.clone()]);
     Some(Candidate::one(
         Kind::EffectOrder,
         "Move the operation first",
@@ -321,7 +334,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     let Some(src) = ctx.original(file) else {
         return Ok(());
     };
-    let Ok(ast) = syn::parse_file(&src) else {
+    let Ok(ast) = syntax::parse(&src) else {
         return Ok(());
     };
     let mut finder = Finder {
@@ -351,7 +364,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     let mut ties = vec![];
     if let Some((path, line, col)) = &data.def {
         if let Some(def_src) = ctx.original(path) {
-            if let Ok(parsed) = syn::parse_file(&def_src) {
+            if let Ok(parsed) = syntax::parse(&def_src) {
                 let mut def = Definition {
                     line: *line,
                     col: *col,
@@ -584,7 +597,7 @@ pub(super) fn inspect(
     let Some(src) = ctx.original(file) else {
         return Ok(());
     };
-    let Ok(ast) = syn::parse_file(&src) else {
+    let Ok(ast) = syntax::parse(&src) else {
         return Ok(());
     };
     let mut finder = Finder {
@@ -605,7 +618,7 @@ pub(super) fn inspect(
     let Some(def_src) = ctx.original(&path) else {
         return Ok(());
     };
-    let Ok(parsed) = syn::parse_file(&def_src) else {
+    let Ok(parsed) = syntax::parse(&def_src) else {
         return Ok(());
     };
     let mut def = Definition {

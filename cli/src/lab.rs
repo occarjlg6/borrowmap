@@ -1,11 +1,14 @@
 //! Compiler-backed repair search. A candidate is a hypothesis until checked.
 mod audit;
+mod idioms;
 mod lens;
 mod local;
+mod parameter;
 mod proof;
 mod rank;
 mod scope;
 mod structural;
+mod syntax;
 mod testing;
 
 use crate::Result;
@@ -452,6 +455,16 @@ impl<'a> Lab<'a> {
     fn trial(&mut self, c: &Candidate, pkgs: Vec<&str>, purpose: &str) -> Result<Execution> {
         self.with_edits(c, |ctx| ctx.check(pkgs, purpose))
     }
+    fn supports(&self, file: &str, minor: u32) -> bool {
+        let package = self.package(file);
+        list(&self.meta["packages"])
+            .iter()
+            .find(|p| p["name"].as_str() == package)
+            .and_then(|p| p["rust_version"].as_str())
+            .and_then(|s| s.strip_prefix("1."))
+            .and_then(|s| s.split('.').next()?.parse::<u32>().ok())
+            .is_none_or(|v| v >= minor)
+    }
     fn package(&self, file: &str) -> Option<&str> {
         let path = self.scratch.join(file);
         list(&self.meta["packages"])
@@ -593,11 +606,13 @@ impl Lab<'_> {
                 }
                 if self.opt.max >= 2 {
                     lens::inspect(self, case, &mut options)?;
+                    options.extend(parameter::helper(self, case));
                 }
                 if self.opt.max >= 1 {
                     local::generate(self, case, &mut options);
                 }
                 if self.opt.max >= 6 {
+                    idioms::generate(self, case, &mut options);
                     structural::generate(self, case, &mut options);
                 }
             }

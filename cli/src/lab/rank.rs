@@ -65,7 +65,7 @@ impl Functions {
 }
 pub(super) fn functions(source: &str) -> Vec<Function> {
     let mut f = Functions(vec![], true, false);
-    if let Ok(ast) = syn::parse_file(source) {
+    if let Ok(ast) = syntax::parse(source) {
         f.2 = ast
             .items
             .iter()
@@ -94,6 +94,9 @@ pub(super) enum CandidateKind {
     RemoveCopy,
     Take,
     Entry,
+    Split,
+    Retain,
+    Initialize,
     Disjoint,
     Scope,
     Drop,
@@ -138,6 +141,14 @@ pub(super) fn order(stmts: &[syn::Stmt]) -> Kind {
             Tuple(e) => e.elems.iter().all(inert),
             _ => false,
         }
+    }
+    // Delaying the *creation* of a non-move closure until after one
+    // use of the other closure leaves the order of the calls unchanged.
+    if matches!(stmts,[syn::Stmt::Local(l),syn::Stmt::Expr(syn::Expr::Call(_),Some(_))]
+        if l.attrs.is_empty() && matches!(l.pat,syn::Pat::Ident(_)) &&
+        l.init.as_ref().is_some_and(|i|matches!(&*i.expr,syn::Expr::Closure(c) if c.capture.is_none())))
+    {
+        return Kind::Order;
     }
     if stmts.iter().all(|s| {
         matches!(s,syn::Stmt::Local(l)
@@ -240,13 +251,28 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
             risks.push("Copy cost and behavior depend on the type. A shared handle may still alias the original.");
             (
                 4,
-                if c.kind == Owned { 8 } else { 9 },
+                if c.kind == Owned { 9 } else { 8 },
                 if c.kind == Clone {
                     "clone · may allocate"
                 } else {
                     "owned copy · may allocate"
                 },
             )
+        }
+        Split => {
+            d.panic = "Boundary must be in bounds";
+            (3, 2, "split_at_mut · check the boundary")
+        }
+        Retain => {
+            d.effects = "Filters entries in place";
+            risks.push(
+                "Check predicate effects and removal order. The closure runs once per entry.",
+            );
+            (3, 4, "retain · filters in place")
+        }
+        Initialize => {
+            d.effects = "Constructs only on a miss";
+            (3, 4, "lazy initialization")
         }
         Disjoint => {
             tier = SafetyTier::Review;
