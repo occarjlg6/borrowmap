@@ -1,0 +1,124 @@
+[
+  {
+    "id": "p03",
+    "title": "Parser cursor borrowed for the whole input lifetime",
+    "rank": 2,
+    "codes": [
+      "E0499",
+      "E0515"
+    ],
+    "repair": "Decouple each method borrow from the source lifetime.",
+    "origin": "Fable second review §2.4, p03",
+    "before": "struct Tokens<'src> { words: std::str::SplitWhitespace<'src> }\nimpl<'src> Tokens<'src> {\n    fn word(&'src mut self) -> &'src str {\n        self.words.next().unwrap()\n    }\n}\npub fn pair(text: &str) -> (&str, &str) {\n    let mut cursor = Tokens { words: text.split_whitespace() };\n    let key = cursor.word();\n    let value = cursor.word();\n    (key, value)\n}\n",
+    "after": "struct Tokens<'src> { words: std::str::SplitWhitespace<'src> }\nimpl<'src> Tokens<'src> {\n    fn word(&mut self) -> &'src str {\n        self.words.next().unwrap()\n    }\n}\npub fn pair(text: &str) -> (&str, &str) {\n    let mut cursor = Tokens { words: text.split_whitespace() };\n    let key = cursor.word();\n    let value = cursor.word();\n    (key, value)\n}\n"
+  },
+  {
+    "id": "p04",
+    "title": "Queue jobs while reading the input collection",
+    "rank": 2,
+    "codes": [
+      "E0502"
+    ],
+    "repair": "Write to the disjoint ready queue without borrowing the entire scheduler.",
+    "origin": "Fable second review §2.4, p04",
+    "before": "pub struct Scheduler { waiting: Vec<u16>, ready: Vec<u16> }\nimpl Scheduler {\n    fn enqueue(&mut self, job: u16) {\n        self.ready.push(job);\n    }\n    pub fn poll(&mut self) {\n        for &job in &self.waiting {\n            if job > 0 {\n                self.enqueue(job);\n            }\n        }\n    }\n}\n",
+    "after": "pub struct Scheduler { waiting: Vec<u16>, ready: Vec<u16> }\nimpl Scheduler {\n    fn enqueue(&mut self, job: u16) {\n        self.ready.push(job);\n    }\n    pub fn poll(&mut self) {\n        for &job in &self.waiting {\n            if job > 0 {\n                self.ready.push(job);\n            }\n        }\n    }\n}\n"
+  },
+  {
+    "id": "p05",
+    "title": "Callback holds a borrow of the whole collector",
+    "rank": 2,
+    "codes": [
+      "E0503"
+    ],
+    "repair": "Capture just the output field.",
+    "origin": "Fable second review §2.4, p05",
+    "before": "pub struct Collector { limit: usize, output: Vec<usize> }\nimpl Collector {\n    fn record(&mut self, n: usize) {\n        self.output.push(n);\n    }\n    pub fn populate(&mut self) {\n        let mut add = |n| self.record(n);\n        for n in 0..self.limit {\n            add(n);\n        }\n    }\n}\n",
+    "after": "pub struct Collector { limit: usize, output: Vec<usize> }\nimpl Collector {\n    fn record(&mut self, n: usize) {\n        self.output.push(n);\n    }\n    pub fn populate(&mut self) {\n        let mut add = |n| self.output.push(n);\n        for n in 0..self.limit {\n            add(n);\n        }\n    }\n}\n"
+  },
+  {
+    "id": "p06",
+    "title": "Read a label through a short-lived lock guard",
+    "rank": 4,
+    "codes": [
+      "E0515"
+    ],
+    "repair": "Return an owned snapshot so the read lock can be released.",
+    "origin": "Fable second review §2.4, p06",
+    "before": "use std::sync::RwLock;\npub fn label(lock: &RwLock<String>) -> &str {\n    let guard = lock.read().unwrap();\n    guard.as_str()\n}\n",
+    "after": "use std::sync::RwLock;\npub fn label(lock: &RwLock<String>) -> String {\n    let guard = lock.read().unwrap();\n    guard.clone()\n}\n"
+  },
+  {
+    "id": "p16",
+    "title": "Reader temporary outlives the source statement",
+    "rank": 1,
+    "codes": [
+      "E0597"
+    ],
+    "repair": "Bind the owned count before returning it, allowing the temporary to drop.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/nll/issue-54556-stephaneyfx.rs",
+    "before": "use std::cell::RefCell;\npub fn take_count(buffer: Vec<String>) -> usize {\n    let rows = RefCell::new(buffer);\n    rows.borrow().len()\n}\n",
+    "after": "use std::cell::RefCell;\npub fn take_count(buffer: Vec<String>) -> usize {\n    let rows = RefCell::new(buffer);\n    let n = rows.borrow().len();\n    n\n}\n"
+  },
+  {
+    "id": "p18",
+    "title": "Printing headers consumes data needed by a lazy exporter",
+    "rank": 0,
+    "codes": [
+      "E0382"
+    ],
+    "repair": "Read through shared references before returning ownership via the closure.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/moved-value-in-closure-suggestion-64559.rs",
+    "before": "pub fn stage(headers: Vec<String>) -> impl FnOnce() -> Vec<String> {\n    for name in headers {\n        println!(\"staging {name}\");\n    }\n    move || headers\n}\n",
+    "after": "pub fn stage(headers: Vec<String>) -> impl FnOnce() -> Vec<String> {\n    for name in &headers {\n        println!(\"staging {name}\");\n    }\n    move || headers\n}\n"
+  },
+  {
+    "id": "p22",
+    "title": "Nested returned closure borrows the outer capture",
+    "rank": 0,
+    "codes": [
+      "uncoded"
+    ],
+    "repair": "Move the copyable scalars into each returned closure.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/issue-53432-nested-closure-outlives-borrowed-value.rs",
+    "before": "pub fn factory(prefix: &'static str) -> impl Fn() -> Box<dyn Fn(&str) -> String> {\n    move || Box::new(|word| format!(\"{prefix}:{word}\"))\n}\n",
+    "after": "pub fn factory(prefix: &'static str) -> impl Fn() -> Box<dyn Fn(&str) -> String> {\n    move || Box::new(move |word| format!(\"{prefix}:{word}\"))\n}\n"
+  },
+  {
+    "id": "p25",
+    "title": "Split records and reuse scratch space across source drops",
+    "rank": 0,
+    "codes": [
+      "E0597"
+    ],
+    "repair": "Iterate over references so the backing blocks outlive the scratch vector.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/buffer-reuse-pattern-issue-147694.rs",
+    "before": "pub fn sizes(blocks: Vec<Vec<u8>>) -> usize {\n    let mut scratch: Vec<&[u8]> = Vec::new();\n    let mut count = 0;\n    for block in blocks {\n        scratch.extend(block.split(|b| *b == 0));\n        count += scratch.len();\n        scratch.clear();\n    }\n    count\n}\n",
+    "after": "pub fn sizes(blocks: Vec<Vec<u8>>) -> usize {\n    let mut scratch: Vec<&[u8]> = Vec::new();\n    let mut count = 0;\n    for block in &blocks {\n        scratch.extend(block.split(|b| *b == 0));\n        count += scratch.len();\n        scratch.clear();\n    }\n    count\n}\n"
+  },
+  {
+    "id": "p27",
+    "title": "Reusable async worker consumes the per-batch prefix",
+    "rank": 4,
+    "codes": [
+      "E0382"
+    ],
+    "repair": "Duplicate each string for the channel that retains ownership.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/cloning-in-async-block-121547.rs",
+    "before": "use std::sync::mpsc::Sender;\npub async fn produce(queue: Sender<String>, topic: String, limit: u16) {\n    for _ in 0..limit {\n        async { queue.send(topic).unwrap(); }.await;\n    }\n}\n",
+    "after": "use std::sync::mpsc::Sender;\npub async fn produce(queue: Sender<String>, topic: String, limit: u16) {\n    for _ in 0..limit {\n        async { queue.send(topic.clone()).unwrap(); }.await;\n    }\n}\n"
+  },
+  {
+    "id": "p30",
+    "title": "Stored reference to an optional item escapes a retry branch",
+    "rank": 3,
+    "codes": [
+      "E0499",
+      "E0499"
+    ],
+    "repair": "Initialize a missing entry and borrow it once.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/nll/polonius/nll-problem-case-3-issue-51545.rs",
+    "before": "pub fn ensure(state: &mut Option<String>) -> &mut String {\n    match state.as_mut() {\n        Some(tag) => tag,\n        None => {\n            state.replace(String::new());\n            state.as_mut().unwrap()\n        }\n    }\n}\n",
+    "after": "pub fn ensure(state: &mut Option<String>) -> &mut String {\n    state.get_or_insert_with(String::new)\n}\n"
+  }
+]

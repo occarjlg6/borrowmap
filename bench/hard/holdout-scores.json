@@ -1,0 +1,46 @@
+{
+  "command": "python3 run.py --binary \"$BINARY\" --split holdout --gate --output holdout-scores.json",
+  "corpus": "610756e1619a4a344513bf0b93c423d34fb70ed8ead45ce185428e4612b7a7bf",
+  "packages": 10,
+  "split": "holdout",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "verified": {
+    "diagnostics": 12,
+    "hints": 3,
+    "hints_passed": 3,
+    "errors_with_passing_hint": 3,
+    "references": 10
+  },
+  "binary": "f0a8184374f8c6f17790eee139dea21d001b924341946909732919e552b488a8",
+  "version": "cargo-borrowmap 0.2.0",
+  "runs": {
+    "default": {
+      "alone": {
+        "errors": 12,
+        "read": 12,
+        "offered": 7,
+        "cheapest": 6,
+        "worse": 0,
+        "new": 4,
+        "wait": 0.5153,
+        "accepted": 9,
+        "matching_first": 3,
+        "no_offer_unexplained": 0
+      },
+      "together": {
+        "errors": 12,
+        "read": 12,
+        "offered": 7,
+        "cheapest": 6,
+        "worse": 0,
+        "new": 4,
+        "wait": 4.0478,
+        "accepted": 9,
+        "matching_first": 3,
+        "no_offer_unexplained": 0
+      },
+      "offered_mismatches": 0
+    }
+  }
+}

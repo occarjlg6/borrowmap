@@ -1,0 +1,15 @@
+{
+  "command": "python3 run.py --split all --verify-only --output verification.json",
+  "corpus": "53397e0826cf61a3adac42ed3c5820c5c35413e6de2a8661ad4e326f83f20b2b",
+  "packages": 30,
+  "split": "all",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "verified": {
+    "diagnostics": 34,
+    "hints": 11,
+    "hints_passed": 9,
+    "errors_with_passing_hint": 9,
+    "references": 30
+  }
+}

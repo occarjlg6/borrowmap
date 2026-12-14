@@ -1,0 +1,46 @@
+{
+  "command": "python3 run.py --split seed --legacy --binary \"$BINARY\" --output legacy.json",
+  "corpus": "cfd64cd29eb3dcb8cedf85866dfdf84fd5f9221826faad925e00967d9a5c7210",
+  "packages": 12,
+  "split": "seed",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "verified": {
+    "diagnostics": 14,
+    "hints": 2,
+    "hints_passed": 0,
+    "errors_with_passing_hint": 0,
+    "references": 12
+  },
+  "binary": "da225bd0a926e86ae3b6bd63b23fe56bd160f25c9bbacc3fa640b79396d78731",
+  "version": "cargo-borrowmap 0.1.0",
+  "runs": {
+    "legacy": {
+      "alone": {
+        "errors": 14,
+        "read": 14,
+        "offered": 2,
+        "cheapest": 2,
+        "worse": 0,
+        "new": 2,
+        "wait": 0.2474,
+        "accepted": 2,
+        "matching_first": 2,
+        "no_offer_unexplained": 12
+      },
+      "together": {
+        "errors": 14,
+        "read": 14,
+        "offered": 0,
+        "cheapest": 0,
+        "worse": 0,
+        "new": 0,
+        "wait": 6.9014,
+        "accepted": 0,
+        "matching_first": 0,
+        "no_offer_unexplained": 14
+      },
+      "offered_mismatches": 2
+    }
+  }
+}

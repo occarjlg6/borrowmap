@@ -1,0 +1,244 @@
+[
+  {
+    "id": "p01",
+    "title": "Reserve a serial while displaying the account name",
+    "rank": 2,
+    "codes": [
+      "E0502"
+    ],
+    "repair": "Borrow the counter field independently.",
+    "origin": "Fable second review §2.4, p01",
+    "before": "pub struct Account { name: String, serial: usize }\nimpl Account {\n    fn advance(&mut self) {\n        self.serial += 1;\n    }\n    pub fn reserve(&mut self) {\n        let label = &self.name;\n        self.advance();\n        println!(\"{label}:{}\", self.serial);\n    }\n}\n",
+    "after": "pub struct Account { name: String, serial: usize }\nimpl Account {\n    fn advance(&mut self) {\n        self.serial += 1;\n    }\n    pub fn reserve(&mut self) {\n        let label = &self.name;\n        self.serial += 1;\n        println!(\"{label}:{}\", self.serial);\n    }\n}\n"
+  },
+  {
+    "id": "p02",
+    "title": "Cache miss before inserting a record",
+    "rank": 3,
+    "codes": [
+      "E0502"
+    ],
+    "repair": "Use one entry operation for lookup and insertion.",
+    "origin": "Fable second review §2.4, p02",
+    "before": "use std::collections::HashMap;\npub fn lookup(cache: &mut HashMap<u64, String>, id: u64) -> &str {\n    if let Some(text) = cache.get(&id) {\n        return text;\n    }\n    cache.insert(id, format!(\"item-{id}\"));\n    &cache[&id]\n}\n",
+    "after": "use std::collections::HashMap;\npub fn lookup(cache: &mut HashMap<u64, String>, id: u64) -> &str {\n    cache.entry(id).or_insert_with(|| format!(\"item-{id}\"))\n}\n"
+  },
+  {
+    "id": "p07",
+    "title": "Join a worker that reads two local buffers",
+    "rank": 5,
+    "codes": [
+      "E0373",
+      "E0373"
+    ],
+    "repair": "Scope the thread so both buffers can be reused after joining.",
+    "origin": "Fable second review §2.4, p07",
+    "before": "use std::thread;\npub fn combine(left: String, right: String) -> usize {\n    let worker = thread::spawn(|| left.len() + right.len());\n    let total = worker.join().unwrap();\n    assert_eq!(total, left.len() + right.len());\n    total\n}\n",
+    "after": "use std::thread;\npub fn combine(left: String, right: String) -> usize {\n    let total = thread::scope(|s| {\n        s.spawn(|| left.len() + right.len()).join().unwrap()\n    });\n    assert_eq!(total, left.len() + right.len());\n    total\n}\n"
+  },
+  {
+    "id": "p08",
+    "title": "Update two indexed counters in a slice",
+    "rank": 3,
+    "codes": [
+      "E0499"
+    ],
+    "repair": "Require distinct indices and request the pair as one disjoint access.",
+    "origin": "Fable second review §2.4, p08",
+    "before": "pub fn transfer(slots: &mut [i32], from: usize, to: usize) {\n    assert_ne!(from, to);\n    let source = &mut slots[from];\n    let destination = &mut slots[to];\n    *source -= 1;\n    *destination += 1;\n}\n",
+    "after": "pub fn transfer(slots: &mut [i32], from: usize, to: usize) {\n    assert_ne!(from, to);\n    let [source, destination] = slots.get_disjoint_mut([from, to]).unwrap();\n    *source -= 1;\n    *destination += 1;\n}\n"
+  },
+  {
+    "id": "p09",
+    "title": "Send the same event to several queues",
+    "rank": 4,
+    "codes": [
+      "E0382"
+    ],
+    "repair": "Give each queue its own copy of the value.",
+    "origin": "Fable second review §2.4, p09",
+    "before": "pub struct Event(String);\nfn send(queue: &mut Vec<Event>, event: Event) {\n    queue.push(event);\n}\npub fn broadcast(queues: &mut [Vec<Event>], event: Event) {\n    for queue in queues {\n        send(queue, event);\n    }\n}\n",
+    "after": "pub struct Event(String);\nfn send(queue: &mut Vec<Event>, event: Event) {\n    queue.push(event);\n}\npub fn broadcast(queues: &mut [Vec<Event>], event: Event) {\n    for queue in queues {\n        send(queue, Event(event.0.clone()));\n    }\n}\n"
+  },
+  {
+    "id": "p10",
+    "title": "Shared configuration must cross an await",
+    "rank": 5,
+    "codes": [
+      "uncoded"
+    ],
+    "repair": "Switch to thread-safe reference counting.",
+    "origin": "Fable second review §2.4, p10",
+    "before": "use std::rc::Rc;\nfn dispatch(_: impl std::future::Future<Output = usize> + Send) {}\npub fn submit(name: String) {\n    let key = Rc::new(name);\n    dispatch(async move {\n        std::future::ready(()).await;\n        key.len()\n    });\n}\n",
+    "after": "use std::sync::Arc;\nfn dispatch(_: impl std::future::Future<Output = usize> + Send) {}\npub fn submit(name: String) {\n    let key = Arc::new(name);\n    dispatch(async move {\n        std::future::ready(()).await;\n        key.len()\n    });\n}\n"
+  },
+  {
+    "id": "p11",
+    "title": "An object would hold a pointer to a local buffer",
+    "rank": 5,
+    "codes": [
+      "E0515"
+    ],
+    "repair": "Store the formatted buffer by value in the record.",
+    "origin": "Fable second review §2.4, p11",
+    "before": "pub struct Record<'a> { pub code: &'a str }\npub fn make<'a>(id: u16) -> Record<'a> {\n    let text = format!(\"item-{id:04}\");\n    Record { code: &text }\n}\n",
+    "after": "pub struct Record { pub code: String }\npub fn make(id: u16) -> Record {\n    let text = format!(\"item-{id:04}\");\n    Record { code: text }\n}\n"
+  },
+  {
+    "id": "p12",
+    "title": "Static boxed callback borrows its prefix",
+    "rank": 4,
+    "codes": [
+      "uncoded"
+    ],
+    "repair": "Own the prefix to preserve the static return contract.",
+    "origin": "Fable second review §2.4, p12",
+    "before": "pub struct Filter(pub Box<dyn Fn(&str) -> bool>);\npub fn filter(prefix: &str) -> Filter {\n    Filter(Box::new(move |value| value.starts_with(prefix)))\n}\n",
+    "after": "pub struct Filter(pub Box<dyn Fn(&str) -> bool>);\npub fn filter(prefix: &str) -> Filter {\n    let prefix = prefix.to_owned();\n    Filter(Box::new(move |value| value.starts_with(&prefix)))\n}\n"
+  },
+  {
+    "id": "p13",
+    "title": "Generic logging moves a mutable receiver",
+    "rank": 0,
+    "codes": [
+      "E0382"
+    ],
+    "repair": "Give the generic logger a temporary reborrow of self.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/moved-value-suggest-reborrow-issue-127285.rs",
+    "before": "pub struct Window { pub count: usize }\nfn trace<T>(record: T) {\n    std::hint::black_box(record);\n}\nimpl Window {\n    pub fn tick(&mut self) {\n        trace(self);\n        self.count += 1;\n    }\n}\n",
+    "after": "pub struct Window { pub count: usize }\nfn trace<T>(record: T) {\n    std::hint::black_box(record);\n}\nimpl Window {\n    pub fn tick(&mut self) {\n        trace(&mut *self);\n        self.count += 1;\n    }\n}\n"
+  },
+  {
+    "id": "p14",
+    "title": "Fallback computed as a temporary in unwrap_or",
+    "rank": 1,
+    "codes": [
+      "E0716"
+    ],
+    "repair": "Keep the fallback alive until formatting completes.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/issue-11493.rs",
+    "before": "pub fn tagline(title: &Option<String>, version: u8) -> String {\n    let name = title.as_ref().unwrap_or(&format!(\"v{version}\"));\n    format!(\"[{name}]\")\n}\n",
+    "after": "pub fn tagline(title: &Option<String>, version: u8) -> String {\n    let fallback = format!(\"v{version}\");\n    let name = title.as_ref().unwrap_or(&fallback);\n    format!(\"[{name}]\")\n}\n"
+  },
+  {
+    "id": "p15",
+    "title": "Boxed layer reached via a read-only iterator",
+    "rank": 0,
+    "codes": [
+      "E0596"
+    ],
+    "repair": "Borrow each layer mutably during the fold.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/issue-115259-suggest-iter-mut.rs",
+    "before": "pub trait Layer { fn drain(&mut self) -> usize; }\npub fn flush(layers: &mut [Box<dyn Layer>]) -> usize {\n    layers.iter().rev().fold(0, |sum, layer| sum + layer.drain())\n}\n",
+    "after": "pub trait Layer { fn drain(&mut self) -> usize; }\npub fn flush(layers: &mut [Box<dyn Layer>]) -> usize {\n    layers.iter_mut().rev().fold(0, |sum, layer| sum + layer.drain())\n}\n"
+  },
+  {
+    "id": "p17",
+    "title": "Hook refers to the receiver instead of the callback argument",
+    "rank": 0,
+    "codes": [
+      "E0502"
+    ],
+    "repair": "Borrow through the receiver already passed to the closure.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/issue-109271-pass-self-into-closure.rs",
+    "before": "pub struct Job { pub progress: u8 }\nimpl Job {\n    fn around(&mut self, f: impl FnOnce(&mut Self)) {\n        self.progress += 1;\n        f(self);\n    }\n    pub fn update(&mut self) {\n        self.around(|this| println!(\"{}\", self.progress));\n    }\n}\n",
+    "after": "pub struct Job { pub progress: u8 }\nimpl Job {\n    fn around(&mut self, f: impl FnOnce(&mut Self)) {\n        self.progress += 1;\n        f(self);\n    }\n    pub fn update(&mut self) {\n        self.around(|this| println!(\"{}\", this.progress));\n    }\n}\n"
+  },
+  {
+    "id": "p19",
+    "title": "A repeated callback consumes its captured event name",
+    "rank": 4,
+    "codes": [
+      "E0507"
+    ],
+    "repair": "Copy the captured name when constructing each owned event.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/issue-87456-point-to-closure.rs",
+    "before": "fn retry(mut attempt: impl FnMut() -> String) -> [String; 2] {\n    [attempt(), attempt()]\n}\npub fn events(name: String) -> [String; 2] {\n    retry(|| name)\n}\n",
+    "after": "fn retry(mut attempt: impl FnMut() -> String) -> [String; 2] {\n    [attempt(), attempt()]\n}\npub fn events(name: String) -> [String; 2] {\n    retry(|| name.clone())\n}\n"
+  },
+  {
+    "id": "p20",
+    "title": "An inspected transaction still owns its mutable borrow",
+    "rank": 1,
+    "codes": [
+      "E0499"
+    ],
+    "repair": "Reduce the transaction to a boolean, releasing the temporary before commit.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/already-borrowed-as-mutable-if-let-133941.rs",
+    "before": "pub struct Db { dirty: bool }\nstruct Edit<'a>(&'a mut Db);\nimpl Drop for Edit<'_> {\n    fn drop(&mut self) { self.0.dirty = true; }\n}\nimpl Db {\n    fn start(&mut self) -> Option<Edit<'_>> { Some(Edit(self)) }\n    fn commit(&mut self) { self.dirty = false; }\n    pub fn migrate(&mut self) {\n        if let Some(_) = self.start() {\n            self.commit();\n        }\n    }\n}\n",
+    "after": "pub struct Db { dirty: bool }\nstruct Edit<'a>(&'a mut Db);\nimpl Drop for Edit<'_> {\n    fn drop(&mut self) { self.0.dirty = true; }\n}\nimpl Db {\n    fn start(&mut self) -> Option<Edit<'_>> { Some(Edit(self)) }\n    fn commit(&mut self) { self.dirty = false; }\n    pub fn migrate(&mut self) {\n        if self.start().is_some() {\n            self.commit();\n        }\n    }\n}\n"
+  },
+  {
+    "id": "p21",
+    "title": "Conditional reborrow and a fallback on the same unique reference",
+    "rank": 1,
+    "codes": [
+      "E0499"
+    ],
+    "repair": "Create the reborrow only in the branch that returns it.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/nll/polonius/nll-problem-case-2-issue-92038.rs",
+    "before": "pub fn route(total: &mut i64, bump: bool) -> &mut i64 {\n    let counter = &mut *total;\n    if bump {\n        *counter += 1;\n        counter\n    } else {\n        total\n    }\n}\n",
+    "after": "pub fn route(total: &mut i64, bump: bool) -> &mut i64 {\n    if bump {\n        let counter = &mut *total;\n        *counter += 1;\n        counter\n    } else {\n        total\n    }\n}\n"
+  },
+  {
+    "id": "p23",
+    "title": "Iterator return hides the backing allocation lifetime",
+    "rank": 2,
+    "codes": [
+      "E0700"
+    ],
+    "repair": "Expose the borrowed slice lifetime in the opaque return type.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/nll/issue-73159-rpit-static.rs",
+    "before": "pub struct Packet<'wire>(pub &'wire [u8]);\nimpl<'wire> Packet<'wire> {\n    pub fn payload(&self) -> impl Iterator<Item = u8> {\n        self.0.iter().skip(1).copied()\n    }\n}\n",
+    "after": "pub struct Packet<'wire>(pub &'wire [u8]);\nimpl<'wire> Packet<'wire> {\n    pub fn payload(&self) -> impl Iterator<Item = u8> + 'wire {\n        self.0.iter().skip(1).copied()\n    }\n}\n"
+  },
+  {
+    "id": "p24",
+    "title": "Visitor sends a short-lived borrow into an outer collection",
+    "rank": 2,
+    "codes": [
+      "E0521"
+    ],
+    "repair": "Tie the callback argument to the backing slice in the visitor contract.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/issue-7573.rs",
+    "before": "fn visit(rows: &[String], mut f: impl FnMut(&String)) {\n    for row in rows { f(row); }\n}\npub fn nonempty(rows: &[String]) -> Vec<&str> {\n    let mut selected = Vec::new();\n    visit(rows, |s| {\n        if !s.is_empty() { selected.push(s.as_str()); }\n    });\n    selected\n}\n",
+    "after": "fn visit<'r>(rows: &'r [String], mut f: impl FnMut(&'r String)) {\n    for row in rows { f(row); }\n}\npub fn nonempty(rows: &[String]) -> Vec<&str> {\n    let mut selected = Vec::new();\n    visit(rows, |s| {\n        if !s.is_empty() { selected.push(s.as_str()); }\n    });\n    selected\n}\n"
+  },
+  {
+    "id": "p26",
+    "title": "Reading another field through a macro after a receiver reborrow",
+    "rank": 3,
+    "codes": [
+      "E0503"
+    ],
+    "repair": "Save the scalar argument before reborrowing the whole renderer.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/issue-25793.rs",
+    "before": "macro_rules! width { ($view:expr) => { $view.pixels.unwrap_or(80) }; }\npub struct Renderer { pub pixels: Option<usize>, pub output: String }\nimpl Renderer {\n    fn draw(&mut self, n: usize) { self.output.push_str(&\"-\".repeat(n)); }\n    pub fn render(&mut self) {\n        let writer = &mut *self;\n        writer.draw(width!(self));\n    }\n}\n",
+    "after": "macro_rules! width { ($view:expr) => { $view.pixels.unwrap_or(80) }; }\npub struct Renderer { pub pixels: Option<usize>, pub output: String }\nimpl Renderer {\n    fn draw(&mut self, n: usize) { self.output.push_str(&\"-\".repeat(n)); }\n    pub fn render(&mut self) {\n        let n = width!(self);\n        let writer = &mut *self;\n        writer.draw(n);\n    }\n}\n"
+  },
+  {
+    "id": "p28",
+    "title": "Search or update returns a reference after a mutable scan",
+    "rank": 3,
+    "codes": [
+      "E0499",
+      "E0503"
+    ],
+    "repair": "Choose an index by reading, then borrow that slot just once.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/nll/polonius/nll-problem-case-3-issue-124254.rs",
+    "before": "pub fn pick(queue: &mut [Option<u8>]) -> &mut Option<u8> {\n    let mut min = u8::MAX;\n    let mut at = 0;\n    for (i, slot) in queue.iter_mut().enumerate() {\n        let Some(value) = slot else { return slot };\n        if *value < min { min = *value; at = i; }\n    }\n    &mut queue[at]\n}\n",
+    "after": "pub fn pick(queue: &mut [Option<u8>]) -> &mut Option<u8> {\n    let mut min = u8::MAX;\n    let mut at = 0;\n    for (i, slot) in queue.iter().enumerate() {\n        let Some(value) = slot else { at = i; break };\n        if *value < min { min = *value; at = i; }\n    }\n    &mut queue[at]\n}\n"
+  },
+  {
+    "id": "p29",
+    "title": "Move the payload out of a borrowed optional record to update it",
+    "rank": 0,
+    "codes": [
+      "E0507"
+    ],
+    "repair": "Bind the actual payload by mutable reference and update it in place.",
+    "origin": "https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/tests/ui/borrowck/deref-field-pattern-ref-suggestion-issue-146995.rs",
+    "before": "pub struct Fields { pub nickname: Option<String> }\npub fn mark(item: &mut Fields) {\n    if let Some(mut nick) = item.nickname {\n        nick.push('!');\n    }\n}\n",
+    "after": "pub struct Fields { pub nickname: Option<String> }\npub fn mark(item: &mut Fields) {\n    if let Some(ref mut nick) = item.nickname {\n        nick.push('!');\n    }\n}\n"
+  }
+]

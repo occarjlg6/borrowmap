@@ -1,0 +1,46 @@
+{
+  "command": "python3 run.py --binary \"$BINARY\" --split all --output all-scores.json",
+  "corpus": "53397e0826cf61a3adac42ed3c5820c5c35413e6de2a8661ad4e326f83f20b2b",
+  "packages": 30,
+  "split": "all",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "verified": {
+    "diagnostics": 34,
+    "hints": 11,
+    "hints_passed": 9,
+    "errors_with_passing_hint": 9,
+    "references": 30
+  },
+  "binary": "f0a8184374f8c6f17790eee139dea21d001b924341946909732919e552b488a8",
+  "version": "cargo-borrowmap 0.2.0",
+  "runs": {
+    "default": {
+      "alone": {
+        "errors": 34,
+        "read": 34,
+        "offered": 19,
+        "cheapest": 17,
+        "worse": 0,
+        "new": 10,
+        "wait": 0.2807,
+        "accepted": 26,
+        "matching_first": 8,
+        "no_offer_unexplained": 0
+      },
+      "together": {
+        "errors": 34,
+        "read": 34,
+        "offered": 19,
+        "cheapest": 17,
+        "worse": 0,
+        "new": 10,
+        "wait": 5.5154,
+        "accepted": 26,
+        "matching_first": 8,
+        "no_offer_unexplained": 0
+      },
+      "offered_mismatches": 0
+    }
+  }
+}
