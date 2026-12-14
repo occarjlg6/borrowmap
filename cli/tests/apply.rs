@@ -369,7 +369,22 @@ fn irrelevant_links_and_large_caches_do_not_block_real_cargo_inputs() {
         .unwrap()
         .set_len(600 * 1024 * 1024)
         .unwrap();
-    symlink(".", root.0.join("node_modules/loop")).unwrap();
+    for i in 0..1_000 {
+        symlink(".", root.0.join(format!("node_modules/loop-{i}"))).unwrap();
+    }
+    let meta = json!({"packages":[{"manifest_path": root.0.join("dist/tool/Cargo.toml")}]});
+    {
+        let _guard = workspace::lock(&root.0).unwrap();
+        let start = std::time::Instant::now();
+        let (scratch, _) = workspace::sync_project(&root.0, &meta).unwrap();
+        let elapsed = start.elapsed();
+        assert!(!scratch.join("node_modules").exists());
+        assert!(scratch.join("dist/tool/src/main.rs").is_file());
+        if std::env::var_os("BORROWMAP_PERF").is_some() {
+            eprintln!("Mirror with 1,000 links and a 600 MiB sparse cache took {elapsed:?}");
+            assert!(elapsed < std::time::Duration::from_millis(100));
+        }
+    }
     let out = root.invoke(&["--json"]);
     assert_eq!(
         out.status.code(),

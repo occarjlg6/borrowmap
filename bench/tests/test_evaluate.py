@@ -85,6 +85,23 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evaluate.review_overlap(bad, "build", "server")
 
+    def test_published_archive_and_round_trip_must_match(self):
+        timing = {k: {"n": 20} for k in ("check", "borrowmap", "show")}
+        row = dict(package=evaluate.published.NAME, sha256=evaluate.published.SHA256,
+                   restored=True, package_files=2, latency=timing, runs=[])
+        def check(sample):
+            data = dict(binary="candidate", rustc="compiler", samples={"W6": sample})
+            return evaluate.published_package(data, "candidate", "compiler")
+
+        self.assertNotIn("runs", check(row))
+        for bad in [dict(row, package="other"), dict(row, sha256="changed"),
+                    dict(row, restored=False), dict(row, package_files=0),
+                    dict(row, latency=dict(timing, show={"n": 1}))]:
+            with self.assertRaises(ValueError):
+                check(bad)
+        with self.assertRaises(ValueError):
+            evaluate.published.verify(b"unexpected archive")
+
     def test_p95_nearest_rank_separates_first_run(self):
         rows = [("first-broken", dict(time_s=2000))]
         for label in ["borrowmap", "check", "show"]:

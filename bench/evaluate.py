@@ -24,6 +24,7 @@ sys.path.insert(0, str(BENCH))
 from cost import RUBRIC
 from safety.run import ALL_CASES
 from real import overlap
+from scale import published
 ARCHIVE = BENCH / "results/v4"
 
 
@@ -202,6 +203,16 @@ def review_overlap(panel, digest, version):
     return {"analyzer": version, **counts}
 
 
+def published_package(data, digest, rustc):
+    require(data["binary"] == digest and data["rustc"] == rustc, "W6 build")
+    result = data["samples"]["W6"]
+    require(result["package"] == published.NAME and result["sha256"] == published.SHA256
+            and result["restored"] and result["package_files"] > 0, "W6 archive round trip")
+    require(all(result["latency"][action]["n"] == 20 for action in ("borrowmap", "check", "show")),
+            "W6 sample count")
+    return {k: v for k, v in result.items() if k != "runs"}
+
+
 def evidence(out, protected, archived=False):
     paired = load(out / "scale.json")
     digest = paired["binary"]
@@ -245,6 +256,7 @@ def evidence(out, protected, archived=False):
         result["quickfix_comparison"] = quickfix_comparison(panel, analyzer)
         result["review_overlap"] = review_overlap(load(out / "review-actions.json"), digest, analyzer["version"])
         result["previous_build"] = previous_run(out, [panel, changes, repeat_panel], rustc)
+        result["published_package"] = published_package(load(out / "published.json"), digest, rustc)
     return result
 
 

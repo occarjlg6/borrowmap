@@ -193,12 +193,26 @@ fn main() {
         errors = [m for m in map(json.loads, check.splitlines())
                   if m['reason'] == 'compiler-message' and m['message']['level'] == 'error']
         require(len(errors) == remaining, f'Applying a single fix left {len(errors)} errors')
-        if case == 'C49':
-            return '6 other errors disclosed'
         src.write_text(original, encoding='utf-8')
         r = inspect()
-        both = [next(f['number'] for f in c['fixes'] if f.get('number')) for c in r['cases']]
-        apply(r, *both)
+        selected = [next(f['number'] for f in c['fixes'] if f.get('number')) for c in r['cases']]
+        if case == 'C49':
+            require(len(set(selected)) == len(selected) == 6, 'Expected six independent fixes')
+            five = sorted(selected)[:5]
+            preview = invoke(binary, 'apply', '--dry-run', *map(str, five), '--report', r['report_id'])
+            require(src.read_text(encoding='utf-8') == original and preview.count('@@ -') >= 5,
+                    'Lost a preview or wrote during dry-run')
+            apply(r, *five)
+            check = invoke('cargo', 'check', '--offline', '--message-format=json', expected=101)
+            codes = sorted(m['message']['code']['code'] for m in map(json.loads, check.splitlines())
+                           if m['reason'] == 'compiler-message' and m['message']['level'] == 'error')
+            require(codes == ['E0308', 'E0382'], f'Unexpected errors after five edits: {codes}')
+            # A consumed receipt must not alter the remaining function.
+            after = src.read_bytes()
+            invoke(binary, 'apply', str(max(selected)), '--report', r['report_id'], expected=2)
+            require(src.read_bytes() == after, 'Reused receipt changed a later function')
+            return 'one change leaves six errors and five leave two'
+        apply(r, *selected)
     else:
         if case in ('C01', 'C11', 'C13'):
             require('&str' in top['patch'], 'Did not try a borrowed helper')
@@ -215,6 +229,10 @@ fn main() {
             require('.to_owned()' not in top['patch'], 'Redundant allocation')
         if case == 'C44':
             require(all('direct field' not in f['cost'] for f in choices.values()), 'Mislabeled guard')
+            guards = [f for f in choices.values() if f['kind'] in ('Scope', 'Drop')]
+            require(guards and all(f['tier'] == 'review' and 'lock' in f['dimensions']['synchronization']
+                                   and 'critical section' in ' '.join(f['risks']) for f in guards),
+                    'Missing lock-scope risk on a guard change')
         if case in ('C20', 'C42'):
             require(len({f['number'] for f in fixes if f.get('number') and f['patch']==top['patch']}) == 1,
                     'Duplicate numbered patch')

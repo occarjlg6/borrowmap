@@ -16,7 +16,7 @@ Add `--cases C01 C12b C17 C45d C49` to investigate a subset or `--output bench/.
 | Group | Requirement |
 | --- | --- |
 | 40 executable [programs](cases) | Pick the first numbered patch through the real CLI, run the workspace check and require the expected behavior with Cargo tests. The two-error C06 first demonstrates the remaining error, then applies both independent changes. |
-| C49 | Six ownership errors and a type error. Verify the explanation of the batch and count the six actual errors left after applying one choice. A passing test here still leaves a broken program. |
+| C49 | Six ownership errors and a type error. Verify the explanation of the batch and count the six actual errors left after applying one choice. Separately preview and apply five independent changes from a fresh report. Only one move and one type error should remain. Reusing the receipt must fail. |
 | C28, C45, C45b, C45c | Exercise a public signature, renamed dependency and non-default caller. Verify the local alternative first. Separately apply the review-tier API edit and run both application and worker checks, including an explicit function-pointer contract in C28. |
 | C45d, R14 | The compiler must reject a receiver change that breaks a sibling function pointer with default members or `-p`. Check the source, complete workspace and observed output if a local alternative exists. |
 | C12, C14 | Two valid NLL cases must stay clean and run. |

@@ -11,12 +11,19 @@ import tempfile
 import time
 from pathlib import Path
 
+if __package__:
+    from . import published
+else:
+    import published
+
 ROOT = Path(__file__).resolve().parents[2]
 STORE = ROOT / 'cli/fixtures/store-workspace'
 EXTERNAL = {"W4": "json-syn", "W5": "tokio-serde"}
 
 
 def project(directory, case):
+    if case == "W6":
+        return published.unpack(directory)
     if case in EXTERNAL:
         shutil.copytree(Path(__file__).parent / EXTERNAL[case], directory,
                         ignore=shutil.ignore_patterns("target"))
@@ -113,9 +120,14 @@ def paired(binary, base, case, repeats):
                XDG_STATE_HOME=str(base / 'state'), CARGO_TERM_COLOR='never')
     env.pop('CARGO_TARGET_DIR', None)
     env.pop('CARGO_BUILD_BUILD_DIR', None)
+    env.pop('CARGO_BUILD_TARGET_DIR', None)
     results = []
     check = ['cargo', 'check', '--offline', '--workspace', '--keep-going']
     bm = [binary, '--offline', '--workspace']
+    if case == "W6":
+        original = published.inputs(project_dir)
+        check.extend(published.FLAGS)
+        bm.extend(published.FLAGS)
 
     def measure(command, label, expected):
         counter.write_text('')
@@ -146,13 +158,18 @@ def paired(binary, base, case, repeats):
             row.update(seed_units=report['seeded_units'], scratch_mb=size(output / 'scratch'))
         return row
 
-    if case in EXTERNAL:
+    if case in EXTERNAL or case == "W6":
         measure(check, 'warmup', 0)
         clean = measure([*bm, '--json'], 'clean', 0)
         assert not (output / 'scratch').exists()
         results.append(('clean', clean))
-        assert source.read_text().count('use_val(msg);') == 1
-        source.write_text(source.read_text().replace('use_val(msg);', 'use_val(msg);\n    println!("{msg}");'))
+        if case == "W6":
+            assert original == published.inputs(project_dir), "Changed inputs after warmup"
+            published.introduce_move(source)
+            broken = published.inputs(project_dir)
+        else:
+            assert source.read_text().count('use_val(msg);') == 1
+            source.write_text(source.read_text().replace('use_val(msg);', 'use_val(msg);\n    println!("{msg}");'))
     measure(check, 'warmup', 101)
     measure(check, 'warmup', 101)
     results.append(('first-broken', measure(bm, 'first-broken', 1)))
@@ -173,21 +190,34 @@ def paired(binary, base, case, repeats):
         assert (project_dir / "node_modules/wire").is_symlink()
         assert not (output / "scratch/node_modules").exists()
         assert not (output / "scratch/unused-link").is_symlink()
-    if case in EXTERNAL:
+    if case in EXTERNAL or case == "W6":
         result["extra_warm_disk_run"] = disk_sample([*bm, '--json'], project_dir,
                                                    output / 'scratch', env)
+    if case == "W6":
+        assert broken == published.inputs(project_dir), "Analysis changed inputs"
+        report = json.loads((output / 'latest.json').read_bytes())
+        assert [c["code"] for c in report["cases"]] == ["E0382"]
+        sp.run([binary, "apply", "1", "--report", report["report_id"]],
+               cwd=project_dir, check=True, env=env, capture_output=True, timeout=120)
+        measure(check, "restored", 0)
+        assert original == published.inputs(project_dir), "First patch differs from upstream"
+        result.update(package=published.NAME, sha256=published.SHA256,
+                      restored=True, package_files=len(original))
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
-    parser.add_argument('--cases', nargs='+', default=['W1', 'W2', 'W3', 'W4', 'W5'])
+    parser.add_argument('--cases', nargs='+', choices=['W1', 'W2', 'W3', 'W4', 'W5', 'W6'],
+                        default=['W1', 'W2', 'W3', 'W4', 'W5'])
     parser.add_argument('--repeats', type=int, default=5)
     parser.add_argument('--output', type=Path)
     opt = parser.parse_args()
     if not __debug__ or opt.repeats < 1:
         parser.error('Assertions must be enabled and repeats must be positive')
+    if len(set(opt.cases)) != len(opt.cases):
+        parser.error('Choose each workload once')
     if os.name == 'nt':
         parser.error('The compiler invocation counter requires a POSIX host')
     data = {'binary': hashlib.sha256(opt.binary.read_bytes()).hexdigest(), 'rustc': sp.check_output(['rustc', '-V'], text=True).strip(), 'samples': {}}
@@ -197,7 +227,10 @@ def main():
             data['samples'][case] = result
             print(case, json.dumps(result['medians']), flush=True)
             if opt.output:
+                opt.output.parent.mkdir(exist_ok=True, parents=True)
                 opt.output.write_text(json.dumps(data, indent=2) + '\n')
+    if data["binary"] != hashlib.sha256(opt.binary.read_bytes()).hexdigest():
+        raise ValueError("Binary changed while measuring")
 
 
 if __name__ == '__main__':

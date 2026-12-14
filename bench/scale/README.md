@@ -30,3 +30,16 @@ The wrapper counts invocations of rustc including Cargo queries that pass throug
 - `medians` and `latency` summarize repetitions. `runs` preserves all observations. Do not mix the first run into the warm p95. A 20-run p95 describes this run only. Repeat on the deployment hardware before setting a service objective.
 - `scratch_mb` measures logical file lengths **after** the process exits, in decimal MB. `extra_warm_disk_run` separately samples temporary and retained file lengths about every 10 ms plus walk time. Its peak is a lower bound and can exceed the retained-space target. It does not measure allocated filesystem blocks. Registry seeds are temporary independent copies to prevent writes through to the user’s build products.
 - The [native tests](../../cli/tests/native.py) verify that dependency reuse leaves the original artifact bytes intact and that an ordinary check still works. When no eligible cache is available, Cargo rebuilds in scratch.
+
+## Optional published package
+
+W6 uses the [published tokio-util 0.7.20 package](https://crates.io/crates/tokio-util/0.7.20) with its normalized manifest, lockfile, tests and original source tree. No upstream files are committed to this repository. [Preparation](published.py) verifies the archive’s SHA-256 and populates the host’s registry cache. Run the measurement offline after preparation. In a trusted disposable environment, run
+
+```sh
+python3 bench/scale/published.py
+python3 bench/scale/run.py cli/target/release/cargo-borrowmap --repeats 20 --cases W6 --output bench/.cache/published.json
+```
+
+The runner uses `--locked --features rt`. It checks the unmodified crate, then deliberately removes one `Sender::clone` in [PollSender::new](https://github.com/tokio-rs/tokio/blob/5ec9e6b8d5a7111fe9cd35a637bd8b4e4eb1e483/tokio-util/src/sync/mpsc.rs#L114) in a disposable copy. It requires `E0382`, measures the same warm pairs, verifies that inspection preserved all input bytes, applies choice 1 and reruns the original check. To pass, hashes of **all files outside `target`** must match the published archive again. The package is real. The diagnostic is induced, and cloning a sender handle is appropriate in this particular case. This test measures scalability and round-trip integrity. It contributes no credit to the repair novelty panel.
+
+The regular gate stays offline after preparing the two small projects. W6 is separately invoked because it needs the external archive and its own dependency set.
