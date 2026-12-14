@@ -20,7 +20,14 @@ fn rustc_suite() {
         }
         total += 1;
         let pins = list(&case["pins"]);
-        let primary = pins.iter().find(|p| p["role"] == "conflict").unwrap();
+        let primary = pins.iter().find(|p| p["primary"] == true).unwrap();
+        let displayed = pins.iter().find(|p| p["role"] == "conflict").unwrap();
+        if displayed["macro_call"] == true {
+            assert_ne!(displayed["primary"], true);
+            assert!(!list(&displayed["context"]).is_empty());
+        } else {
+            assert_eq!(primary, displayed);
+        }
         if let Some(span) = list(&message["spans"])
             .iter()
             .find(|s| s["is_primary"] == true)
