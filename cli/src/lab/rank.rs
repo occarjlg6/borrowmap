@@ -457,6 +457,46 @@ fn library(ctx: &Lab<'_>, file: &str) -> bool {
     lib
 }
 
+// A multipart compiler suggestion introducing one lifetime in a single
+// signature can resolve E0106 without copying the return value. Require one
+// fresh declaration and matching annotations after reference tokens. Other
+// substitutions (especially 'static and changes to bounds) stay in review.
+fn names_one_lifetime(edits: &[Edit]) -> bool {
+    let [first, refs @ ..] = edits else {
+        return false;
+    };
+    if refs.len() < 2
+        || first.fn_start.is_none()
+        || first.signature.is_none()
+        || !first.range.is_empty()
+    {
+        return false;
+    }
+    let Ok(generic) = syn::parse_str::<syn::Generics>(&first.replacement) else {
+        return false;
+    };
+    let Some(syn::GenericParam::Lifetime(param)) = generic.params.first() else {
+        return false;
+    };
+    if generic.params.len() != 1
+        || !param.bounds.is_empty()
+        || !param.attrs.is_empty()
+        || param.lifetime.ident == "static"
+        || param.lifetime.ident == "_"
+    {
+        return false;
+    }
+    refs.iter().all(|e| {
+        e.file == first.file
+            && e.fn_start == first.fn_start
+            && e.signature.is_some()
+            && e.range.is_empty()
+            && e.original[..e.range.start].ends_with('&')
+            && syn::parse_str::<syn::Lifetime>(&e.replacement)
+                .is_ok_and(|lt| lt.ident == param.lifetime.ident)
+    })
+}
+
 pub(super) fn prepare(
     ctx: &mut Lab<'_>,
     c: &mut Candidate,
@@ -485,6 +525,9 @@ pub(super) fn prepare(
                 }
             }
         }
+    }
+    if c.kind == Kind::Compiler && c.origin == "rustc" && names_one_lifetime(&c.edits) {
+        c.kind = Kind::Signature;
     }
 }
 

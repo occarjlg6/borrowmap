@@ -107,6 +107,27 @@ fn specific(ctx: &mut Lab<'_>, case: &Value) -> Option<String> {
         let line = pins.iter().find(|p| p["role"] == "await")?["line"].as_u64()?;
         return Some(format!("End the scope of `{binding}` before .await on line {line}. If you need the lock again, extract the required value first and reacquire it afterwards. Check for intervening writes."));
     }
+    if code == "E0382"
+        && pins.iter().any(|p| name(&p["label"]).contains("FnOnce"))
+        && pins
+            .iter()
+            .any(|p| name(&p["label"]).contains("moved due to this call"))
+    {
+        return Some("Calling an FnOnce callback can consume it. For repeated calls, require FnMut and make the binding mutable, or use Fn for shared access. If the callback consumes a capture, call it once or create a fresh callback per use.".into());
+    }
+    if code == "E0597" {
+        let labels = || pins.iter().map(|p| name(&p["label"]));
+        if g.closure
+            && labels().any(|s| s.contains("returning this value") && s.contains("'static"))
+        {
+            return Some("The callback returns a borrow of captured data. Check whether its output must be valid for every input lifetime. Return a slice of the input, return owned data, or give the output a separate lifetime tied to storage held by the caller.".into());
+        }
+        if let Some(call) = &g.call {
+            if labels().any(|s| s.contains("argument requires") && s.contains("'static")) {
+                return Some(format!("`{call}` requires this argument to live for 'static. Check whether another argument stores the reference in a longer-lived slot. Use owned storage, supply data that lives long enough, or shorten the requirement if the callee never retains it."));
+            }
+        }
+    }
     match (code, g.loop_source, g.method) {
         ("E0502"|"E0499", Some(v), Some(m)) if matches!(m.as_str(),"push"|"insert"|"extend") =>
             Some(format!("The iterator keeps `{v}` borrowed. Record pending additions during the loop and call `{m}` after iteration finishes. Check whether new elements should be visited.")),
@@ -137,6 +158,8 @@ pub(super) fn guidance(ctx: &mut Lab<'_>, case: &Value) -> String {
     let message = case["rendered"].as_str().unwrap_or(title);
     let code = case["code"].as_str().unwrap_or_default();
     match (code, case["kind"].as_str().unwrap_or_default()) {
+        ("E0381", _) =>
+            "At least one path reaches this use without initializing the binding. Assign a value on every path or return early from the missing branch. If absence is valid, represent it explicitly with Option.",
         (_, "send") if message.contains("Guard") =>
             "Release the guard before .await. If later code still needs the lock, extract the required value first and reacquire it afterwards. Check that the operation can tolerate intervening writes.",
         (_, "send") =>

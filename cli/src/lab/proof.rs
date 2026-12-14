@@ -34,6 +34,7 @@ pub(super) fn live(
     let mut hit = BTreeSet::new();
     for j in jobs {
         let mut sites = vec![];
+        let mut eligible = !j.c.edits.is_empty();
         for e in &j.c.edits {
             let file = e.file.as_str();
             let src = &e.original;
@@ -54,10 +55,31 @@ pub(super) fn live(
                 .map(|(_, n)| *n)
                 .or_else(|| rank::find(&cache[file], start).map(|f| f.body + 1))
                 .unwrap_or(start);
-            // A probe preceding an outer attribute can be checked while the edited
-            // expression is excluded. Without a safe insertion point, fail closed.
+            // A marker in front of an outer attribute could compile even when
+            // the statement was excluded. Accept a byte-exact compiler span
+            // inside an attributed statement only for that edit. Do not lend
+            // its evidence to a different edit with the same insertion site.
+            let covers = |p: &Value| {
+                if p["file"] != file || p["role"] == "suggestion" {
+                    return None;
+                }
+                let a = usize::try_from(p["byte_start"].as_u64()?).ok()?;
+                let b = usize::try_from(p["byte_end"].as_u64()?).ok()?;
+                Some((a, b))
+            };
+            let pins = list(&report["cases"][j.idx]["pins"]);
             if src.get(at..).is_none_or(|s| s.starts_with('#')) {
-                sites.clear();
+                if !ctx.opt.audit
+                    && pins.iter().filter_map(covers).any(|(a, b)| {
+                        a <= start
+                            && e.range.end <= b
+                            && a < b
+                            && statement.is_some_and(|(r, _)| r.contains(&a) && b <= r.end)
+                    })
+                {
+                    continue;
+                }
+                eligible = false;
                 break;
             }
             let key = (file.to_owned(), at);
@@ -67,15 +89,7 @@ pub(super) fn live(
             let end = e.range.end;
             if e.confirmed
                 || !ctx.opt.audit
-                    && list(&report["cases"][j.idx]["pins"]).iter().any(|p| {
-                        if p["file"] != file || p["role"] == "suggestion" {
-                            return false;
-                        }
-                        let (Some(a), Some(b)) = (p["byte_start"].as_u64(), p["byte_end"].as_u64())
-                        else {
-                            return false;
-                        };
-                        let (a, b) = (a as usize, b as usize);
+                    && pins.iter().filter_map(covers).any(|(a, b)| {
                         (a <= start && end <= b)
                             || statement.is_some_and(|(r, _)| {
                                 r.contains(&a)
@@ -88,14 +102,14 @@ pub(super) fn live(
             } else if !probes.contains_key(&key) {
                 let marker = format!("__borrowmap_site_{}!(); ", probes.len());
                 let Some(patch) = edit(file, src, at..at, &marker) else {
-                    sites.clear();
+                    eligible = false;
                     break;
                 };
                 probes.insert(key.clone(), patch);
             }
             sites.push(key)
         }
-        used.push(sites);
+        used.push((eligible, sites));
     }
 
     // Limit batches so rustc's diagnostic limits do not hide later locations.
@@ -156,7 +170,7 @@ pub(super) fn live(
     }
     Ok(used
         .into_iter()
-        .map(|keys| !keys.is_empty() && keys.iter().all(|k| hit.contains(k)))
+        .map(|(eligible, keys)| eligible && keys.iter().all(|k| hit.contains(k)))
         .collect())
 }
 

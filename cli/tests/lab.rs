@@ -626,3 +626,91 @@ fn skip(v: &mut Vec<std::num::Wrapping<u32>>, i: usize) {
         .iter()
         .all(|f| f["kind"] != "EarlyRead"));
 }
+
+#[test]
+fn inferred_lifetime_in_a_public_signature_remains_a_review_decision() {
+    let dir = Fixture::new(
+        "named-lifetime",
+        "pub fn pick(x:&str, y:&str)->&str { if x.len() > y.len() { x } else { y } }",
+    );
+    let report = cli(&dir.0, &[]);
+    let lifetime = list(&report["cases"][0]["fixes"])
+        .iter()
+        .find(|f| f["kind"] == "Signature" && f["origin"] == "rustc")
+        .expect("recognized matching lifetime edits");
+    assert_eq!(lifetime["tier"], "review");
+    assert_eq!(lifetime["class"], 2);
+    assert_eq!(lifetime["check"], "ok");
+    assert_eq!(lifetime["dimensions"]["api"], "Public API · workspace only");
+}
+
+#[test]
+fn compiler_evidence_for_one_conditional_call_does_not_activate_a_disabled_sibling() {
+    let dir = Fixture::new(
+        "gated-call",
+        r#"
+fn inspect(s:String) { println!("{s}"); }
+fn broken(s:String) {
+    #[cfg(any())]
+    inspect(s);
+    #[cfg(all())]
+    inspect(s);
+    println!("{s}");
+}
+"#,
+    );
+    let report = cli(&dir.0, &[]);
+    let fixes = list(&report["cases"][0]["fixes"]);
+    assert!(fixes
+        .iter()
+        .any(|f| f["kind"] == "Clone" && f["number"].is_number()));
+    let helper = fixes.iter().find(|f| f["kind"] == "Signature").unwrap();
+    assert_eq!(helper["check"], "unverified");
+    assert!(helper["number"].is_null());
+}
+
+#[test]
+fn explicit_outlives_bounds_are_checked_separately_and_can_be_necessary() {
+    for (n, sig, body, valid) in [
+        (
+            "where-last",
+            "fn pick<'a,'b,T>(_:&'b [T], v:&'a str)->&'a str where T: Copy, 'b:'a",
+            "v",
+            true,
+        ),
+        (
+            "where-first",
+            "fn pick<'a,'b,T>(_:&'b [T], v:&'a str)->&'a str where 'b:'a, T: Copy",
+            "v",
+            true,
+        ),
+        (
+            "inline",
+            "fn pick<'a,'b:'a,T>(_:&'b [T], v:&'a str)->&'a str",
+            "v",
+            true,
+        ),
+        (
+            "required",
+            "fn pick<'a,'b>(s:&'b [u8], v:&'a str)->&'a str where 'b:'a",
+            "std::str::from_utf8(s).unwrap_or(v)",
+            false,
+        ),
+    ] {
+        let dir = Fixture::new(n, &format!("{sig} {{ {body} }}\nfn run(xs:&mut Vec<u8>){{let r=pick(xs,\"ok\");xs.push(1);println!(\"{{r}}\");}}"));
+        let report = cli(&dir.0, &[]);
+        let case = &report["cases"][0];
+        let fix = list(&case["fixes"])
+            .iter()
+            .find(|f| f["kind"] == "Signature")
+            .unwrap_or_else(|| panic!("missing bound check for {n}"));
+        assert_eq!(fix["check"] == "ok", valid, "{n}");
+        assert_eq!(fix["number"].is_number(), valid);
+        assert_eq!(case["lens"]["basis"], "declared lifetime bound");
+        if !valid {
+            assert!(list(&case["fixes"])
+                .iter()
+                .any(|f| f["kind"] == "Owned" && f["number"] == 1));
+        }
+    }
+}

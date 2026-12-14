@@ -486,6 +486,67 @@ fn probe(ctx: &mut Lab<'_>, file: &str, src: &Source, call: &Call<'_>) -> Result
     Ok(ctx.probes.get(&key).cloned().unwrap_or_default())
 }
 
+// A written outlives bound can constrain a result even when the argument
+// and result use different names. The function-item type in a diagnostic
+// can erase this where clause. Test removal of just the direct bound. Never
+// infer the contents of the returned reference from a declaration.
+fn outlives(file: &str, src: &Source, sig: &Signature, arg: usize) -> Option<Candidate> {
+    let target = match sig.inputs.iter().nth(arg)? {
+        FnArg::Typed(p) => p.ty.as_ref(),
+        FnArg::Receiver(r) => r.ty.as_ref(),
+    };
+    let (Type::Reference(r), syn::ReturnType::Type(_, ty)) = (target, &sig.output) else {
+        return None;
+    };
+    let Type::Reference(result) = ty.as_ref() else {
+        return None;
+    };
+    let (from, to) = (r.lifetime.as_ref()?, result.lifetime.as_ref()?);
+    if from.ident == to.ident
+        || [from, to]
+            .iter()
+            .any(|lt| lt.ident == "_" || lt.ident == "static")
+    {
+        return None;
+    }
+    let linked = |bounds: &syn::punctuated::Punctuated<syn::Lifetime, syn::Token![+]>| {
+        bounds.len() == 1 && bounds.first().is_some_and(|lt| lt.ident == to.ident)
+    };
+    let generics = &sig.generics;
+    let mut range = if let Some(param) = generics
+        .lifetimes()
+        .find(|l| l.lifetime.ident == from.ident && linked(&l.bounds))
+    {
+        param.colon_token?.span.byte_range().start..param.span().byte_range().end
+    } else {
+        let clause = generics.where_clause.as_ref()?;
+        let parts = &clause.predicates;
+        let i = parts.iter().position(|p| {
+            matches!(p, syn::WherePredicate::Lifetime(l)
+                    if l.lifetime.ident == from.ident && linked(&l.bounds))
+        })?;
+        if parts.len() == 1 {
+            clause.span().byte_range()
+        } else if let Some(next) = parts.iter().nth(i + 1) {
+            parts[i].span().byte_range().start..next.span().byte_range().start
+        } else {
+            parts[i - 1].span().byte_range().end..parts[i].span().byte_range().end
+        }
+    };
+    let previous = src.get(..range.start)?;
+    if src.get(range.clone())?.contains('/') || previous.trim_end().ends_with('/') {
+        return None;
+    }
+    if previous.ends_with(' ') && src.get(range.end..)?.starts_with([' ', '\n', '\r']) {
+        range.start -= 1;
+    }
+    Some(Candidate::one(
+        Kind::Signature,
+        "Loosen the signature",
+        edit(file, src, range, "")?,
+    ))
+}
+
 fn tie(file: &str, src: &Source, sig: &Signature, arg: usize) -> Option<Candidate> {
     let target = sig.inputs.iter().nth(arg)?;
     let ty = match target {
@@ -595,6 +656,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     let mut signature_pin = None;
     let mut candidate = None;
     let mut ties = vec![];
+    let mut bound = false;
     if let Some((path, line, col)) = &data.def {
         if let Some(def_src) = ctx.original(path) {
             if let Ok(parsed) = syntax::parse(&def_src) {
@@ -629,6 +691,13 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
                     ));
                     if ties.contains(&call.arg) {
                         candidate = tie(path, &def_src, sig, call.arg);
+                    } else if let Some(c) = outlives(path, &def_src, sig, call.arg) {
+                        candidate = Some(c);
+                        bound = true;
+                        ties.push(call.arg);
+                        ties.sort_unstable();
+                    }
+                    if ties.contains(&call.arg) {
                         if let Some(c) = &mut candidate {
                             c.edits[0].confirmed = data.compiler && !spell.contains("#[");
                         }
@@ -657,7 +726,9 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
         .as_deref()
         .and_then(|s| syn::parse_str::<syn::TypeBareFn>(s).ok())
     {
-        ties = relevant(ty.inputs.iter().map(|p| &p.ty), &ty.output, call.method);
+        if !bound {
+            ties = relevant(ty.inputs.iter().map(|p| &p.ty), &ty.output, call.method);
+        }
         if names.is_empty() {
             names = (0..ty.inputs.len())
                 .map(|i| {
@@ -696,7 +767,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     }
     let defined = data.def.map(|(p, l, c)| format!("{p}:{l}:{c}"));
     case["lens"] = json!({"callee":call.callee,"defined":defined,"type":data.ty,"written":spell,
-        "basis":if data.compiler{"compiler"}else{"local signature"},"result_borrows_from":borrowed,"argument":arg,"experiment":"untried"});
+        "basis":if bound{"declared lifetime bound"}else if data.compiler{"compiler"}else{"local signature"},"result_borrows_from":borrowed,"argument":arg,"experiment":"untried"});
     if let Some(pin) = signature_pin {
         if let Some(pins) = case["pins"].as_array_mut() {
             let index = pins.iter().position(|p| p["role"] == "origin").unwrap() + 1;
