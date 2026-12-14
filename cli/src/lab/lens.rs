@@ -53,7 +53,10 @@ impl<'a> Visit<'a> for Finder<'a> {
             }
             Expr::MethodCall(m) => {
                 let start = m.receiver.span().byte_range().start;
-                let end = m.method.span().byte_range().end;
+                let end = m.turbofish.as_ref().map_or_else(
+                    || m.method.span().byte_range().end,
+                    |t| t.span().byte_range().end,
+                );
                 let args = if m.args.is_empty() { "()" } else { "" };
                 std::iter::once(m.receiver.as_ref())
                     .chain(&m.args)
@@ -169,83 +172,310 @@ impl<'a> Visit<'a> for Definition<'a> {
     }
 }
 
-#[derive(Default)]
-struct Evidence {
+pub(super) type Probes = BTreeMap<(String, usize, usize), Evidence>;
+
+#[derive(Default, Clone)]
+pub(super) struct Evidence {
     ty: Option<String>,
     def: Option<(String, usize, usize)>,
+    compiler: bool,
 }
 
-fn probe(
-    ctx: &mut Lab<'_>,
-    file: &str,
-    src: &Source,
-    call: &Call<'_>,
-    name: Option<&str>,
-    pkg: Option<&str>,
-) -> Result<Evidence> {
-    let range = call.expr.span().byte_range();
-    let item = name
-        .map(|n| format!("let _: () = {n}; "))
-        .unwrap_or_default();
-    let injected = format!("{{ {item}{}; {} }}", call.arity, &src[range.clone()]);
-    let start = range.start;
-    let end = start + injected.len() - range.len();
-    let patch = edit(file, src, range, &injected).ok_or("Unknown call range")?;
-    let command = ctx.trial(
-        &Candidate::one(Kind::Compiler, "Signature probe", patch),
-        pkg.into_iter().collect(),
-        "Identify callee and result lifetime",
-    )?;
-    let mut evidence = Evidence::default();
-    for error in command.diagnostics() {
-        let here = list(&error["spans"]).iter().any(|span| {
-            span["is_primary"] == true
-                && span["file_name"]
-                    .as_str()
-                    .is_some_and(|name| Path::new(name).ends_with(file))
-                && span["byte_start"]
-                    .as_u64()
-                    .is_some_and(|b| (start..end).contains(&(b as usize)))
-        });
-        if !here {
-            continue;
+/// Resolve only plain top-level functions or an inherent method on a
+/// directly typed receiver. Aliases, trait methods, shadowing, cfg and
+/// nested scopes fall back to the compiler. This is signature evidence,
+/// never a substitute for checking the proposed patch.
+fn direct(file: &str, ast: &syn::File, call: &Call<'_>) -> Option<Evidence> {
+    let pos = call.expr.span().byte_range().start;
+    let caller = ast.items.iter().find_map(|i| match i {
+        syn::Item::Fn(f) if f.block.span().byte_range().contains(&pos) => Some(f),
+        _ => None,
+    })?;
+    #[derive(Default)]
+    struct Shadows(BTreeSet<String>);
+    impl<'a> Visit<'a> for Shadows {
+        fn visit_pat_ident(&mut self, p: &'a syn::PatIdent) {
+            self.0.insert(p.ident.to_string());
         }
-        for note in list(&error["children"]) {
-            let text = note["message"].as_str().unwrap_or("");
-            if let Some((_, f)) = text.split_once("found fn item `") {
-                evidence.ty = f
-                    .split_once("`")
-                    .map(|(s, _)| s.split_once(" {").map_or(s, |(head, _)| head).to_string());
+        fn visit_item_fn(&mut self, f: &'a syn::ItemFn) {
+            self.0.insert(f.sig.ident.to_string());
+        }
+        fn visit_item_use(&mut self, _: &'a syn::ItemUse) {
+            self.0.insert("*".into());
+        }
+    }
+    let mut shadows = Shadows::default();
+    shadows.visit_block(&caller.block);
+    if shadows.0.contains("*") {
+        return None;
+    }
+    let mut matches = vec![];
+    if let Expr::MethodCall(m) = call.expr {
+        let Expr::Path(recv) = m.receiver.as_ref() else {
+            return None;
+        };
+        let recv = recv.path.get_ident()?;
+        if shadows.0.contains(&recv.to_string()) {
+            return None;
+        }
+        let mut ty = caller.sig.inputs.iter().find_map(|p| match p {
+            FnArg::Typed(a) if matches!(a.pat.as_ref(),syn::Pat::Ident(id) if id.ident==*recv) => {
+                Some(a.ty.as_ref())
             }
-            if text.ends_with("defined here") {
-                if let Some(location) = list(&note["spans"])
-                    .iter()
-                    .find(|s| s["is_primary"] == true)
-                {
-                    if let (Some(path), Some(line), Some(col)) = (
-                        location["file_name"].as_str(),
-                        location["line_start"].as_u64(),
-                        location["column_start"].as_u64(),
-                    ) {
-                        let name = Path::new(path)
-                            .strip_prefix(ctx.scratch)
-                            .unwrap_or(Path::new(path))
-                            .to_string_lossy()
-                            .to_string();
-                        // Macro expansions and off-workspace definitions stay read-only.
-                        if name != file
-                            || location["byte_start"]
-                                .as_u64()
-                                .is_some_and(|b| (b as usize) < start || b as usize >= end)
-                        {
-                            evidence.def = Some((name, line as usize, col as usize));
+            _ => None,
+        })?;
+        while let Type::Reference(r) = ty {
+            ty = &r.elem;
+        }
+        let Type::Path(path) = ty else {
+            return None;
+        };
+        let ident = path.path.segments.last()?.ident.clone();
+        if path.path.segments.len() != 1
+            || !ast
+                .items
+                .iter()
+                .any(|i| matches!(i,syn::Item::Struct(s) if s.ident==ident))
+        {
+            return None;
+        }
+        for item in &ast.items {
+            let syn::Item::Impl(i) = item else {
+                continue;
+            };
+            if !matches!(i.self_ty.as_ref(),Type::Path(p) if p.path.segments.len()==1 && p.path.segments[0].ident==ident)
+            {
+                continue;
+            }
+            for entry in &i.items {
+                if let syn::ImplItem::Fn(f) = entry {
+                    if f.sig.ident == m.method {
+                        if !i.attrs.is_empty() || i.trait_.is_some() || !f.attrs.is_empty() {
+                            return None;
                         }
+                        matches.push(&f.sig);
                     }
                 }
             }
         }
+    } else if let Expr::Call(c) = call.expr {
+        let Expr::Path(p) = c.func.as_ref() else {
+            return None;
+        };
+        if p.path.segments.len() != 1 || p.qself.is_some() {
+            return None;
+        }
+        let ident = &p.path.segments[0].ident;
+        shadows.visit_signature(&caller.sig);
+        if shadows.0.contains(&ident.to_string()) {
+            return None;
+        }
+        for item in &ast.items {
+            if let syn::Item::Fn(f) = item {
+                if f.sig.ident == *ident {
+                    if !f.attrs.is_empty() {
+                        return None;
+                    }
+                    matches.push(&f.sig);
+                }
+            }
+        }
     }
-    Ok(evidence)
+    let [sig] = matches.as_slice() else {
+        return None;
+    };
+    let start = sig.ident.span().start();
+    Some(Evidence {
+        def: Some((file.to_owned(), start.line, start.column + 1)),
+        ..Default::default()
+    })
+}
+
+fn injection(file: &str, src: &Source, call: &Call<'_>) -> Option<Edit> {
+    let range = call.expr.span().byte_range();
+    let item = if call.method {
+        String::new()
+    } else {
+        format!("let _: () = {}; ", call.callee)
+    };
+    let injected = format!("{{ {item}{}; {} }}", call.arity, &src[range.clone()]);
+    edit(file, src, range, &injected)
+}
+
+fn key(e: &Edit) -> (String, usize, usize) {
+    (e.file.clone(), e.range.start, e.range.end)
+}
+
+/// Probe non-overlapping call sites together. Evidence must originate inside
+/// the injected bytes, and definition offsets must be translated back before
+/// consulting the unmodified AST.
+fn check_probes(ctx: &mut Lab<'_>, edits: Vec<Edit>) -> Result<()> {
+    let c = Candidate {
+        kind: Kind::Compiler,
+        edits,
+        origin: String::new(),
+        family: 0,
+        title: String::new(),
+    };
+    let run = ctx.trial(&c, vec![], "Identify callee and result lifetime")?;
+    let errors = run.diagnostics().collect::<Vec<_>>();
+    for e in &c.edits {
+        let mut evidence = Evidence {
+            compiler: true,
+            ..Default::default()
+        };
+        let start = proof::translated(&e.file, e.range.start, &c);
+        let end = start + e.replacement.len() - e.range.len();
+        let mut seen = false;
+        for error in &errors {
+            if !list(&error["spans"]).iter().any(|s| {
+                s["is_primary"] == true
+                    && Path::new(name(&s["file_name"])).ends_with(&e.file)
+                    && s["byte_start"]
+                        .as_u64()
+                        .is_some_and(|at| (start..end).contains(&(at as usize)))
+            }) {
+                continue;
+            }
+            seen = true;
+            for note in list(&error["children"]) {
+                let text = name(&note["message"]);
+                if let Some((_, f)) = text.split_once("found fn item `") {
+                    evidence.ty = f
+                        .split_once('`')
+                        .map(|(s, _)| s.split_once(" {").map_or(s, |(head, _)| head).to_string());
+                }
+                if !text.ends_with("defined here") {
+                    continue;
+                }
+                let Some(location) = list(&note["spans"])
+                    .iter()
+                    .find(|s| s["is_primary"] == true)
+                else {
+                    continue;
+                };
+                let path = Path::new(name(&location["file_name"]));
+                let file = path
+                    .strip_prefix(ctx.scratch)
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .to_string();
+                let Some(offset) = location["byte_start"].as_u64().map(|n| n as usize) else {
+                    continue;
+                };
+                let mut shift = 0;
+                let mut inside = false;
+                for change in c.edits.iter().filter(|x| x.file == file) {
+                    let pos = proof::translated(&file, change.range.start, &c);
+                    if (pos..pos + change.replacement.len()).contains(&offset) {
+                        inside = true;
+                    }
+                    if pos + change.replacement.len() <= offset {
+                        shift += change.replacement.len() - change.range.len();
+                    }
+                }
+                if inside {
+                    continue;
+                }
+                let (line, col) = if let Some(source) = ctx.original(&file) {
+                    let Some(before) = source.get(..offset.saturating_sub(shift)) else {
+                        continue;
+                    };
+                    (
+                        before.matches('\n').count() + 1,
+                        before
+                            .rsplit('\n')
+                            .next()
+                            .unwrap_or("")
+                            .trim_start_matches('\u{feff}')
+                            .chars()
+                            .count()
+                            + 1,
+                    )
+                } else {
+                    (
+                        location["line_start"].as_u64().unwrap_or(1) as usize,
+                        location["column_start"].as_u64().unwrap_or(1) as usize,
+                    )
+                };
+                evidence.def = Some((file, line, col));
+            }
+        }
+        // A failing crate can suppress probes in a consumer. Ask again for
+        // just that site if the caller ends up needing it.
+        if seen || c.edits.len() == 1 {
+            ctx.probes.insert(key(e), evidence);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn preload(ctx: &mut Lab<'_>, cases: &[Value]) -> Result<()> {
+    let mut pending = BTreeMap::new();
+    for case in cases {
+        if !matches!(name(&case["kind"]), "borrow" | "lifetime") {
+            continue;
+        }
+        for role in ["origin", "conflict"] {
+            if role == "conflict"
+                && !matches!(name(&case["code"]), "E0502" | "E0499" | "E0597" | "E0521")
+            {
+                continue;
+            }
+            let Some(pin) = list(&case["pins"]).iter().find(|p| p["role"] == role) else {
+                continue;
+            };
+            let file = name(&pin["file"]);
+            let Some(src) = ctx.original(file) else {
+                continue;
+            };
+            let Ok(ast) = syntax::parse(&src) else {
+                continue;
+            };
+            let mut finder = Finder {
+                src: &src,
+                line: pin["line"].as_u64().unwrap_or(1) as usize,
+                col: pin["col"].as_u64().unwrap_or(1) as usize,
+                local: None,
+                call: None,
+            };
+            finder.visit_file(&ast);
+            let Some(call) = finder.call else {
+                continue;
+            };
+            let Some(e) = injection(file, &src, &call) else {
+                continue;
+            };
+            if let Some(hit) = direct(file, &ast, &call) {
+                ctx.probes.insert(key(&e), hit);
+            } else {
+                pending.insert(key(&e), e);
+            }
+        }
+    }
+    let mut batch: Vec<Edit> = vec![];
+    for e in pending.into_values() {
+        if batch.len() >= 24
+            || batch
+                .last()
+                .is_some_and(|b| b.file == e.file && b.range.end > e.range.start)
+        {
+            check_probes(ctx, std::mem::take(&mut batch))?;
+        }
+        batch.push(e);
+    }
+    if !batch.is_empty() {
+        check_probes(ctx, batch)?;
+    }
+    Ok(())
+}
+fn probe(ctx: &mut Lab<'_>, file: &str, src: &Source, call: &Call<'_>) -> Result<Evidence> {
+    let e = injection(file, src, call).ok_or("Unknown call range")?;
+    let key = key(&e);
+    if !ctx.probes.contains_key(&key) {
+        check_probes(ctx, vec![e])?;
+    }
+    Ok(ctx.probes.get(&key).cloned().unwrap_or_default())
 }
 
 fn tie(file: &str, src: &Source, sig: &Signature, arg: usize) -> Option<Candidate> {
@@ -348,15 +578,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     let Some(call) = finder.call else {
         return Ok(());
     };
-    let pkg = case["package"].as_str();
-    let mut data = probe(
-        ctx,
-        file,
-        &src,
-        &call,
-        (!call.method).then_some(call.callee.as_str()),
-        pkg,
-    )?;
+    let data = probe(ctx, file, &src, &call)?;
     let mut names = vec![];
     let mut spell = String::new();
     let mut signature_pin = None;
@@ -385,10 +607,6 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
                         })
                         .collect();
                     ties = sig_relation(sig);
-                    if let Some(ty) = def.receiver {
-                        let method = format!("{}::{}", &def_src[ty.span().byte_range()], sig.ident);
-                        data.ty = probe(ctx, file, &src, &call, Some(&method), pkg)?.ty;
-                    }
                     signature_pin = Some(excerpt(
                         path,
                         &def_src,
@@ -400,6 +618,9 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
                     ));
                     if ties.contains(&call.arg) {
                         candidate = tie(path, &def_src, sig, call.arg);
+                        if let Some(c) = &mut candidate {
+                            c.edits[0].confirmed = data.compiler && !spell.contains("#[");
+                        }
                         if let Some(e) = candidate.as_ref().and_then(|c| c.edits.first()) {
                             let start = e.range.start;
                             let prefix = &def_src[..start];
@@ -464,7 +685,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     }
     let defined = data.def.map(|(p, l, c)| format!("{p}:{l}:{c}"));
     case["lens"] = json!({"callee":call.callee,"defined":defined,"type":data.ty,"written":spell,
-        "result_borrows_from":borrowed,"argument":arg,"experiment":"untried"});
+        "basis":if data.compiler{"compiler"}else{"local signature"},"result_borrows_from":borrowed,"argument":arg,"experiment":"untried"});
     if let Some(pin) = signature_pin {
         if let Some(pins) = case["pins"].as_array_mut() {
             let index = pins.iter().position(|p| p["role"] == "origin").unwrap() + 1;
@@ -611,7 +832,7 @@ pub(super) fn inspect(
     let Some(call) = finder.call else {
         return Ok(());
     };
-    let data = probe(ctx, file, &src, &call, None, case["package"].as_str())?;
+    let data = probe(ctx, file, &src, &call)?;
     let Some((path, line, col)) = data.def else {
         return Ok(());
     };
@@ -631,7 +852,9 @@ pub(super) fn inspect(
     };
     def.visit_file(&parsed);
     if let Some(sig) = def.sig {
-        if let Some(c) = weaken_input(&path, &def_src, sig, call.arg) {
+        if let Some(mut c) = weaken_input(&path, &def_src, sig, call.arg) {
+            c.edits[0].confirmed =
+                data.compiler && !def_src[sig.span().byte_range()].contains("#[");
             options.push(c);
             if let Some(c) = def
                 .body
@@ -644,7 +867,11 @@ pub(super) fn inspect(
                     &path,
                     &def_src,
                     "context",
-                    "Input requirement",
+                    if call.method && call.arg == 0 {
+                        "The method requires `&mut self` here"
+                    } else {
+                        "The parameter requires `'static` here"
+                    },
                     line,
                     col,
                     col + sig.ident.to_string().chars().count(),

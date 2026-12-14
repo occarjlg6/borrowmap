@@ -422,3 +422,49 @@ fn honors_declared_msrv_and_source_preambles() {
         );
     }
 }
+
+#[test]
+fn shared_probe_translates_definitions_and_skips_unambiguous_helpers() {
+    let dir = Fixture::new(
+        "batch-probes",
+        r#"
+fn same(x:&str)->&str{x}
+fn a(x:&mut String){let v=same(x);x.clear();println!("{v}");}
+fn b(x:&mut String){let v=other::read(x);x.clear();println!("{v}");}
+fn c(x:&mut String){let v=other::read(x);x.clear();println!("{v}");}
+mod other { pub fn read(x:&str)->&str{x} }
+"#,
+    );
+    let r = cli(&dir.0, &[]);
+    let cases = list(&r["cases"]);
+    assert_eq!(cases[0]["lens"]["basis"], "local signature");
+    assert_eq!(cases[1]["lens"]["basis"], "compiler");
+    assert_eq!(cases[1]["lens"]["defined"], "src/lib.rs:6:20");
+    assert_eq!(cases[1]["lens"]["defined"], cases[2]["lens"]["defined"]);
+    assert_eq!(
+        list(&r["trace"])
+            .iter()
+            .filter(|t| t["purpose"] == "Identify callee and result lifetime")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn generic_methods_and_inline_statements_get_a_written_signature() {
+    let dir = Fixture::new(
+        "generic-method",
+        r#"
+struct Store<T>{value:T}
+impl<T> Store<T>{fn view(&self)->&T{&self.value}}
+fn f(s:&mut Store<String>){let t=s.view(); s.value.clear(); println!("{t}");}
+"#,
+    );
+    let r = cli(&dir.0, &[]);
+    let case = &r["cases"][0];
+    assert_eq!(case["lens"]["result_borrows_from"], json!(["self"]));
+    assert_eq!(case["lens"]["basis"], "local signature");
+    assert!(list(&case["fixes"])
+        .iter()
+        .any(|f| f["kind"] == "EffectOrder" && f["check"] == "ok"));
+}

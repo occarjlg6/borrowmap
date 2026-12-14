@@ -275,6 +275,7 @@ pub(crate) struct Lab<'a> {
     opt: &'a Options,
     trace: Vec<Value>,
     sources: BTreeMap<String, Source>,
+    probes: lens::Probes,
     hashes: BTreeMap<String, String>,
     flags: Vec<String>,
     selected: Vec<String>,
@@ -380,6 +381,7 @@ impl<'a> Lab<'a> {
             narrow,
             trace: vec![],
             sources: BTreeMap::new(),
+            probes: BTreeMap::new(),
             hashes: BTreeMap::new(),
         }
     }
@@ -559,6 +561,9 @@ impl Lab<'_> {
         cache: &mut BTreeMap<String, Vec<rank::Function>>,
     ) -> Result<Vec<Job>> {
         let mut jobs = vec![];
+        if !self.opt.audit && self.opt.max >= 2 {
+            lens::preload(self, list(&report["cases"]))?;
+        }
         let mut audit_options = vec![];
         if self.opt.audit {
             if report["ok"] != true {
