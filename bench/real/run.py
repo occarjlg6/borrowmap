@@ -102,6 +102,7 @@ def evaluate(binary, root, record, source, authored):
     passed = not upstream.compile_file(root, after, edition)
     rank, copied = cost.measure(top['edits'])
     row.update(offered=True, compiles=passed, estimated_cost=rank, explicit_copy=copied,
+               after_sha256=upstream.digest(after),
                same_as_hint=after in hints, novel_compile=passed and after not in hints)
     if authored:
         outcome = behavior(root, after, record['test']) if passed else 'compile_failed'
@@ -110,7 +111,7 @@ def evaluate(binary, root, record, source, authored):
     return row
 
 
-def inputs(checkout):
+def inputs(checkout, changes):
     if checkout:
         index = json.loads((HERE / 'upstream.json').read_bytes())
         require(index['rust_revision'] == upstream.REV, 'Wrong upstream index')
@@ -122,7 +123,7 @@ def inputs(checkout):
             yield record, raw
     else:
         import reductions
-        for record in reductions.cases():
+        for record in (reductions.changes() if changes else reductions.cases()):
             yield record, record['before'].encode()
 
 
@@ -143,7 +144,9 @@ def summarize(rows, authored):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, default=HERE.parents[1] / 'cli/target/release/cargo-borrowmap')
-    parser.add_argument('--rust-repo', type=Path, help='Run unmodified upstream cases (metadata only)')
+    choose = parser.add_mutually_exclusive_group()
+    choose.add_argument('--changes', action='store_true', help='Run the separate upstream change analogues')
+    choose.add_argument('--rust-repo', type=Path, help='Run unmodified upstream cases (metadata only)')
     parser.add_argument('--verify-only', action='store_true', help='Validate inputs without BorrowMap')
     parser.add_argument('--output', type=Path, required=True)
     opt = parser.parse_args()
@@ -151,10 +154,14 @@ def main():
         os.environ.pop(key, None)
     binary = None if opt.verify_only else opt.binary.resolve()
     authored = not opt.rust_repo
-    cases = list(inputs(opt.rust_repo))
+    cases = list(inputs(opt.rust_repo, opt.changes))
     require(len({record['path'] for record, _ in cases}) == len(cases), 'Duplicate case')
-    require(Counter(record['family'] for record, _ in cases) == upstream.COUNTS, 'Wrong distribution')
-    result = dict(panel='reductions' if authored else 'upstream', rubric=cost.RUBRIC,
+    if opt.changes:
+        require(len(cases) == 10, 'Incomplete practice panel')
+    else:
+        require(Counter(record['family'] for record, _ in cases) == upstream.COUNTS, 'Wrong distribution')
+    panel = 'changes' if opt.changes else ('reductions' if authored else 'upstream')
+    result = dict(panel=panel, rubric=cost.RUBRIC,
                   rustc=sp.check_output(['rustc', '-V'], text=True).strip(),
                   corpus=upstream.digest(json.dumps([r for r, _ in cases], sort_keys=True).encode()),
                   binary=upstream.digest(binary.read_bytes()) if binary else None, rows=[])
