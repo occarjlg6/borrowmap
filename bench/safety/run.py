@@ -29,6 +29,18 @@ EXPECTED = {
     'C43': 'ready 5',
     'C44': '[1, 2, 3]',
     'C49': None,
+    'C07': '20',
+    'C09': 'host.example:8080',
+    'C11': 'sent: payload\nfinal: payload',
+    'C12b': 'old 2',
+    'C13': 'a\na\na',
+    'C22': 'old 2',
+    'C24': 'rust\nmap\nsize 2',
+    'C26': '3 2',
+    'C32': 'hi',
+    'C36': 'first second',
+    'C37': '7',
+    'C52': 'café → λ\ndone: café → λ',
     'C51': 'started-as:v0',
 }
 
@@ -52,7 +64,7 @@ def test(binary, case, base):
     env.pop('CARGO_TARGET_DIR', None)
 
     def invoke(*args, expected=0):
-        proc = sp.run(args, cwd=root, env=env, capture_output=True, timeout=120, text=True)
+        proc = sp.run(args, cwd=root, env=env, capture_output=True, timeout=120, text=True, encoding='utf-8')
         require(proc.returncode == expected,
                 f'{args[1:]} returned {proc.returncode}, expected {expected}. {proc.stderr[:500]}')
         return proc.stdout
@@ -114,6 +126,8 @@ fn main() {
 
     original = (HERE / 'cases' / f'{case}.rs').read_text(encoding='utf-8')
     src = project(root, 'trap', original)
+    if case == 'C52':
+        src.write_bytes(original.replace('\n', '\r\n').encode())
     r = inspect()
     fixes = [f for c in r['cases'] for f in c['fixes']]
     choices = {f.get('number'): f for f in fixes if f.get('number')}
@@ -137,10 +151,14 @@ fn main() {
         both = [next(f['number'] for f in c['fixes'] if f.get('number')) for c in r['cases']]
         apply(r, *both)
     else:
-        if case == 'C01':
+        if case in ('C01', 'C11', 'C13'):
             require('&str' in top['patch'], 'Did not try a borrowed helper')
-        if case in ('C01','C08','C10','C17','C51'):
+        if case in ('C01', 'C08', 'C10', 'C12b', 'C17', 'C22', 'C26', 'C36', 'C51'):
             require(top.get('tier') == 'local', 'Risky default')
+        if case == 'C37':
+            require(top.get('tier') == 'local' and top['kind'] == 'Order', 'Missed deferred capture')
+        if case == 'C24':
+            require('on each iteration' not in top['title'], 'Iteration takes the vector only once')
         if case == 'C30b':
             require('.to_owned()' not in top['patch'], 'Redundant allocation')
         if case == 'C44':
@@ -151,6 +169,8 @@ fn main() {
         apply(r, 1)
 
     invoke('cargo', 'check', '--offline', '--workspace')
+    if case == 'C52':
+        require(b'\n' not in src.read_bytes().replace(b'\r\n', b''), 'Lost CRLF line endings')
     stdout = invoke('cargo', 'run', '--offline', '--quiet').strip()
     require(stdout == EXPECTED[case], f'Expected {EXPECTED[case]!r}, got {stdout!r}')
     if case in ('C17','C51'):

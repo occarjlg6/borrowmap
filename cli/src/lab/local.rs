@@ -637,6 +637,9 @@ fn snapshot(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>) 
         });
     let patterns = near.exprs.iter().filter_map(|e| match e {
         Expr::Let(l) => Some(l.expr.as_ref()),
+        // A match scrutinee can keep the same optional reference alive
+        // through an arm. Preserve the order of the arm's operations.
+        Expr::Match(m) if matches!(m.expr.as_ref(), Expr::MethodCall(_)) => Some(m.expr.as_ref()),
         _ => None,
     });
     for init in locals.chain(patterns) {
