@@ -65,7 +65,7 @@ fn edit(file: &str, src: &str, range: Range<usize>, replacement: &str) -> Option
 }
 
 impl Candidate {
-    fn one(title: &str, _cost: &str, e: Value) -> Self {
+    fn one(title: &str, e: Value) -> Self {
         Self {
             title: title.into(),
             family: 3,
@@ -77,7 +77,7 @@ impl Candidate {
         self.family = n;
         self
     }
-    fn parse(root: &Path, value: &Value, external: bool) -> Option<Self> {
+    fn parse(root: &Path, value: &Value) -> Option<Self> {
         let edits = list(&value["edits"]);
         if edits.is_empty() || edits.len() > 16 {
             return None;
@@ -95,9 +95,7 @@ impl Candidate {
             let end = usize::try_from(item["end"].as_u64()?).ok()?;
             let replacement = item["replacement"].as_str()?;
             if replacement.len() > 1024 * 1024
-                || (external
-                    && (src.get(start..end) != Some(item["before"].as_str()?)
-                        || item["original"].as_str().is_some_and(|s| s != src)))
+                || src.get(start..end) != Some(item["before"].as_str()?)
             {
                 return None;
             }
@@ -105,7 +103,6 @@ impl Candidate {
                 .edits
                 .push(edit(file, &src, start..end, replacement)?);
         }
-        candidate.changes().ok()?;
         Some(candidate)
     }
     fn changes(&self) -> Result<BTreeMap<String, String>> {
@@ -128,6 +125,9 @@ impl Candidate {
             let src = map
                 .entry(file.to_string())
                 .or_insert_with(|| e["original"].as_str().unwrap().to_string());
+            if src.get(start..end) != e["before"].as_str() {
+                return Err(format!("Source changed while preparing an edit in {file}"));
+            }
             src.replace_range(start..end, e["replacement"].as_str().unwrap());
             prev = Some((file, start));
         }
@@ -139,39 +139,75 @@ impl Candidate {
             let before = self.edits.iter().find(|e| e["file"] == file).unwrap()["original"]
                 .as_str()
                 .unwrap();
-            // Keep one context line on either side so a copied patch is
-            // usable by git apply, including files without a final newline.
-            let old = before.split_inclusive('\n').collect::<Vec<_>>();
-            let new = after.split_inclusive('\n').collect::<Vec<_>>();
-            let prefix = old.iter().zip(&new).take_while(|(l, r)| l == r).count();
-            let suffix = old[prefix..]
+            if before == after {
+                continue;
+            }
+            // Split on untouched lines between far-apart edits. A signature
+            // and its caller may be thousands of lines apart. Avoid copying
+            // the entire intervening source into the report.
+            let mut edits = self
+                .edits
                 .iter()
-                .rev()
-                .zip(new[prefix..].iter().rev())
-                .take_while(|(l, r)| l == r)
-                .count();
-            let first = prefix.saturating_sub(1);
-            let trailing = suffix.saturating_sub(1);
-            let old_count = old.len() - first - trailing;
-            let new_count = new.len() - first - trailing;
-            result.push_str(&format!(
-                "--- a/{file}\n+++ b/{file}\n@@ -{},{old_count} +{},{new_count} @@\n",
-                first + usize::from(old_count > 0),
-                first + usize::from(new_count > 0)
-            ));
-            for (marker, rows) in [
-                (' ', &old[first..prefix]),
-                ('-', &old[prefix..old.len() - suffix]),
-                ('+', &new[prefix..new.len() - suffix]),
-                (' ', &old[old.len() - suffix..old.len() - trailing]),
-            ] {
-                for s in rows {
-                    result.push(marker);
-                    result.push_str(s);
-                    if !s.ends_with('\n') {
-                        result.push_str("\n\\ No newline at end of file\n");
+                .filter(|e| e["file"] == file)
+                .collect::<Vec<_>>();
+            edits.sort_by_key(|e| e["start"].as_u64());
+            let mut cuts = vec![];
+            let mut delta = 0isize;
+            for pair in edits.windows(2) {
+                let e = pair[0];
+                delta += name(&e["replacement"]).len() as isize - name(&e["before"]).len() as isize;
+                let end = e["end"].as_u64().unwrap() as usize;
+                let next = pair[1]["start"].as_u64().unwrap() as usize;
+                let mut breaks = before[end..next].match_indices('\n');
+                if let Some((mid, _)) = breaks.nth(1) {
+                    if breaks.nth(1).is_some() {
+                        let cut = end + mid + 1;
+                        cuts.push((cut, cut.checked_add_signed(delta).unwrap()));
                     }
                 }
+            }
+            cuts.push((before.len(), after.len()));
+            result.push_str(&format!("--- a/{file}\n+++ b/{file}\n"));
+            let (mut prev, mut new_prev, mut old_start, mut new_start) = (0, 0, 0, 0);
+            for (cut, new_cut) in cuts {
+                let old = before[prev..cut].split_inclusive('\n').collect::<Vec<_>>();
+                let new = after[new_prev..new_cut]
+                    .split_inclusive('\n')
+                    .collect::<Vec<_>>();
+                let prefix = old.iter().zip(&new).take_while(|(l, r)| l == r).count();
+                let suffix = old[prefix..]
+                    .iter()
+                    .rev()
+                    .zip(new[prefix..].iter().rev())
+                    .take_while(|(l, r)| l == r)
+                    .count();
+                let first = prefix.saturating_sub(1);
+                let trailing = suffix.saturating_sub(1);
+                let old_count = old.len() - first - trailing;
+                let new_count = new.len() - first - trailing;
+                result.push_str(&format!(
+                    "@@ -{},{old_count} +{},{new_count} @@\n",
+                    old_start + first + usize::from(old_count > 0),
+                    new_start + first + usize::from(new_count > 0)
+                ));
+                for (marker, rows) in [
+                    (' ', &old[first..prefix]),
+                    ('-', &old[prefix..old.len() - suffix]),
+                    ('+', &new[prefix..new.len() - suffix]),
+                    (' ', &old[old.len() - suffix..old.len() - trailing]),
+                ] {
+                    for s in rows {
+                        result.push(marker);
+                        result.push_str(s);
+                        if !s.ends_with('\n') {
+                            result.push_str("\n\\ No newline at end of file\n");
+                        }
+                    }
+                }
+                old_start += old.len();
+                new_start += new.len();
+                prev = cut;
+                new_prev = new_cut;
             }
         }
         result
@@ -374,7 +410,10 @@ impl<'a> Lab<'a> {
                 active.insert(pkg.into());
             }
         }
-        if c.edits.iter().any(|e| rank::signature(e).is_some()) {
+        // Keep reverse dependencies even for a body edit. A caller can
+        // activate a feature on the defining crate, and the auto-traits
+        // of a returned future can change without a signature edit.
+        {
             loop {
                 let n = active.len();
                 for p in list(&self.meta["packages"]) {
@@ -398,6 +437,17 @@ impl<'a> Lab<'a> {
             }
         }
         active.retain(|p| self.selected.contains(p));
+        // Package selection can also change the unified features of
+        // shared dependencies, even when only one member was edited.
+        // Leave Cargo's original selection intact in that situation.
+        let pkgs = list(&self.meta["packages"]);
+        if active.len() < self.selected.len()
+            && pkgs
+                .iter()
+                .any(|p| active.contains(name(&p["name"])) && !list(&p["dependencies"]).is_empty())
+        {
+            return self.selected.iter().cloned().collect();
+        }
         active
     }
 }
@@ -409,10 +459,25 @@ struct Job {
     priority: u8,
 }
 impl Job {
-    fn new(c: Candidate, idx: usize, patch: String) -> Self {
+    fn new(c: Candidate, idx: usize, patch: String, case: &Value) -> Self {
         let (class, mut cost, priority) = rank::classify(&c);
         if let Some(api) = c.edits.iter().find_map(|e| e["api"].as_str()) {
             cost = cost.replace("public API change", &format!("API of {api} changes"));
+        }
+        // Preserve rustc's type spelling for a moved value. Only associate
+        // it with a clone inserted at the matching source location.
+        if class == 4 && c.edits.len() == 1 && name(&c.edits[0]["replacement"]) == ".clone()" {
+            let e = &c.edits[0];
+            if let Some(ty) = list(&case["pins"]).iter().find_map(|p| {
+                if p["file"] != e["file"] || p["byte_end"] != e["start"] {
+                    return None;
+                }
+                let (_, ty) = name(&p["label"]).split_once("type \x60")?;
+                let (ty, _) = ty.split_once('\x60')?;
+                Some(ty)
+            }) {
+                cost = format!("clone {ty} · may allocate");
+            }
         }
         let mut edits = c.edits.clone();
         for e in &mut edits {
@@ -478,7 +543,7 @@ impl Lab<'_> {
             let file = name(&pin["file"]).to_string();
             let start = pin["byte_start"].as_u64().unwrap_or_default() as usize;
             let funcs = cache.entry(file.clone()).or_insert_with(|| {
-                source(self.root, &file).map_or_else(Vec::new, |src| rank::functions(&src))
+                source(self.scratch, &file).map_or_else(Vec::new, |src| rank::functions(&src))
             });
             if let Some(f) = rank::find(funcs, start) {
                 case["function"] = json!(f.name)
@@ -488,7 +553,7 @@ impl Lab<'_> {
                 options.push(audit_options[idx].clone())
             } else {
                 for hint in list(&case["suggestions"]) {
-                    if let Some(c) = Candidate::parse(self.root, hint, true) {
+                    if let Some(c) = Candidate::parse(self.scratch, hint) {
                         options.push(c)
                     }
                 }
@@ -496,23 +561,33 @@ impl Lab<'_> {
                     lens::inspect(self, case, &mut options)?;
                 }
                 if self.opt.max >= 1 {
-                    local::generate(self.root, case, &mut options);
+                    local::generate(self.scratch, case, &mut options);
                 }
                 if self.opt.max >= 6 {
-                    structural::generate(self.root, case, &mut options);
+                    structural::generate(self.scratch, case, &mut options);
                 }
+            }
+            if idx == 0 && !self.opt.json && !self.opt.audit {
+                terminal::cause(self.root, case, self.opt.short);
             }
             let mut seen = BTreeSet::new();
             for mut c in options {
                 if c.family > self.opt.max || c.edits.is_empty() || c.changes().is_err() {
                     continue;
                 }
+                if self.opt.audit
+                    && c.edits.iter().any(|e| {
+                        source(self.scratch, name(&e["file"])).as_deref() != e["original"].as_str()
+                    })
+                {
+                    return Err("Workspace changed during the audit. Run it again.".into());
+                }
                 let patch = c.patch();
                 if patch.is_empty() || !seen.insert(patch.clone()) {
                     continue;
                 }
                 rank::prepare(self, &mut c, cache);
-                jobs.push(Job::new(c, idx, patch));
+                jobs.push(Job::new(c, idx, patch, case));
             }
         }
         jobs.sort_by_key(|j| (j.idx, j.priority, j.c.edits.len(), j.c.family));
@@ -593,13 +668,6 @@ impl Lab<'_> {
         let mut cache = BTreeMap::new();
         let mut jobs = self.cases(report, &mut cache)?;
         let mut seen = 0;
-        let mut announced = None;
-        if !self.opt.json && !self.opt.audit {
-            if let Some(first) = list(&report["cases"]).first() {
-                terminal::cause(self.root, first, self.opt.short);
-                announced = Some(0);
-            }
-        }
         let selected = self.selected.clone();
         if self.opt.tests {
             let skipped = list(&report["failed_packages"])
@@ -622,7 +690,7 @@ impl Lab<'_> {
         let baseline = report.clone();
         for i in 0..total {
             let mut case = report["cases"][i].take();
-            if !self.opt.json && !self.opt.audit && announced != Some(i) {
+            if !self.opt.json && !self.opt.audit && i != 0 {
                 terminal::cause(self.root, &case, self.opt.short);
             }
             let mut accepted = 0;
@@ -711,5 +779,21 @@ impl Lab<'_> {
         }
         report["trace"] = json!(self.trace);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn distant_edits_have_separate_hunks_and_translated_line_numbers() {
+        let src = "old\nkeep\n1\n2\nPRIVATE TEXT\n4\n5\nkeep\nold\n";
+        let mut c = Candidate::one("edit", edit("a.rs", src, 0..3, "a\nb").unwrap());
+        let i = src.rfind("old").unwrap();
+        c.edits.push(edit("a.rs", src, i..i + 3, "new").unwrap());
+        let patch = c.patch();
+        assert!(!patch.contains("PRIVATE"));
+        assert!(patch.contains("@@ -1,2 +1,3 @@"), "{patch}");
+        assert!(patch.contains("@@ -8,2 +9,2 @@"), "{patch}");
     }
 }

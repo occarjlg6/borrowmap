@@ -111,7 +111,7 @@ impl Plans<'_> {
             edits.push(e);
         }
         let Some(last) = edits.pop() else { return };
-        let mut c = Candidate::one(title, "", last).family(n);
+        let mut c = Candidate::one(title, last).family(n);
         c.edits.extend(edits);
         if c.changes().is_ok() {
             self.out.push(c);

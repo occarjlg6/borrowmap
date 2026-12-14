@@ -98,7 +98,7 @@ struct Offers<'a> {
 impl Offers<'_> {
     fn propose(&mut self, family: u8, title: &str, range: Range<usize>, after: &str) {
         if let Some(e) = edit(self.file, self.src, range, after) {
-            self.out.push(Candidate::one(title, "", e).family(family));
+            self.out.push(Candidate::one(title, e).family(family));
         }
     }
     fn local_before(
@@ -119,7 +119,7 @@ impl Offers<'_> {
             edit(self.file, self.src, at..at, &line),
             edit(self.file, self.src, range, name),
         ) {
-            let mut c = Candidate::one(title, "", a).family(family);
+            let mut c = Candidate::one(title, a).family(family);
             c.edits.push(b);
             self.out.push(c);
         }

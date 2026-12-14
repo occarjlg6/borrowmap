@@ -250,8 +250,6 @@ fn run() -> Result<i32> {
         .unwrap_or_default()
         .as_secs());
     report["workspace"] = json!(root);
-    report["schema"] = json!(3);
-    report["version"] = json!(3);
     report["packages"] = json!(list(&info["packages"])
         .iter()
         .map(|p| &p["name"])
@@ -290,11 +288,15 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     let mut ids = BTreeSet::new();
     let mut cases = Vec::new();
     let mut other = Vec::new();
+    let mut finished = None;
     let mut failed = BTreeSet::new();
     for line in out.stdout.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
         let Ok(record) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
+        if record["reason"] == "build-finished" {
+            finished = record["success"].as_bool();
+        }
         if record["reason"] != "compiler-message" {
             continue;
         }
@@ -323,9 +325,18 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
                 case["id"] = json!(format!("{}:{}", case["id"].as_str().unwrap(), cases.len()));
             }
             cases.push(case);
+        } else {
+            // An unlocated fatal error can suppress a diagnostic. Its absence
+            // in a later check would otherwise look like a successful edit.
+            return Err(format!(
+                "Compiler error without a usable span in {package}: {}",
+                message["message"]
+            ));
         }
     }
-    if !out.status.success() && cases.is_empty() && other.is_empty() {
+    if finished != Some(out.status.success())
+        || (!out.status.success() && cases.is_empty() && other.is_empty())
+    {
         return Err(format!(
             "Cargo did not finish checking this workspace.\n{}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -343,7 +354,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
         )
     });
     Ok(
-        json!({"version":2,"schema":2,"cases":cases,"other":other,"ok":out.status.success(),
+        json!({"version":3,"schema":3,"cases":cases,"other":other,"ok":out.status.success(),
         "failed_packages":failed,"outside":[]}),
     )
 }

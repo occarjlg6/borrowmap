@@ -237,3 +237,49 @@ fn broken()->&'static str {let s = String::new(); &s}
     assert!(r["cases"][1]["guidance"].is_string());
     assert_eq!(r["cases"][1]["code"], "E0515");
 }
+
+#[test]
+fn keep_features_enabled_by_reverse_dependencies() {
+    let tmp = Temp::new();
+    let dir = &tmp.0;
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[workspace]\nresolver='2'\nmembers=['common','consumer','independent']\n",
+    )
+    .unwrap();
+    for (member, manifest, source) in [
+        (
+            "common",
+            "[features]\nprod=[]",
+            r#"
+#[cfg(feature="prod")]
+pub fn extract(word:&Option<String>)->String {word.unwrap()}
+"#,
+        ),
+        (
+            "consumer",
+            "[dependencies]\ncommon={path='../common',features=['prod']}",
+            "",
+        ),
+        ("independent", "", ""),
+    ] {
+        let d = dir.join(member);
+        fs::create_dir_all(d.join("src")).unwrap();
+        fs::write(
+            d.join("Cargo.toml"),
+            format!("[package]\nname='{member}'\nversion='0.1.0'\nedition='2021'\n{manifest}\n"),
+        )
+        .unwrap();
+        fs::write(d.join("src/lib.rs"), source).unwrap();
+    }
+    let report = run(dir, &["--json", "--", "--offline", "--workspace"]);
+    let fixes = report["cases"][0]["fixes"].as_array().unwrap();
+    let wrong = fixes
+        .iter()
+        .find(|f| f["patch"].as_str().unwrap().contains(".as_ref()"))
+        .unwrap();
+    assert_eq!(wrong["check"], "partial", "{wrong}");
+    assert!(wrong["error"].as_str().unwrap().contains("E0308"));
+    assert!(wrong["number"].is_null());
+    assert!(fixes.iter().any(|f| f["check"] == "ok" && f["class"] == 4));
+}

@@ -174,8 +174,11 @@ pub(super) fn candidates(
             if snippet.contains("//") || snippet.contains("/*") {
                 continue;
             }
-            budget=budget.checked_sub(src.len()).ok_or_else(||{
-                format!("Audit reached 128 MiB of candidate snapshots in {file}. Use --diff REV against a more recent commit to narrow the search.")
+            budget = budget.checked_sub(src.len()).ok_or_else(|| {
+                format!(
+                    "Audit reached 128 MiB of candidate snapshots in {file}. \
+                     Use --diff REV against a more recent commit to narrow the search."
+                )
             })?;
             let replacement = match site.keep {
                 None => String::new(),
@@ -208,7 +211,7 @@ pub(super) fn candidates(
             let case = json!({"kind":"audit","category":site.category,"code":"Audit","title":site.title,
               "id":format!("{}:{}:{}:Audit",file,at.line,at.column+1),"package":package,"pins":[pin],"fixes":[],"suggestions":[]});
             let family = if site.category == "copy" { 1 } else { 3 };
-            out.push((case, Candidate::one(&site.title, "", e).family(family)));
+            out.push((case, Candidate::one(&site.title, e).family(family)));
         }
     }
     Ok(out)
@@ -226,6 +229,21 @@ struct Scan {
     sites: Vec<Site>,
 }
 
+// A probe in the function body cannot tell whether an individual parameter
+// was compiled. Likewise a statement probe can miss cfg on one array
+// element, argument, field, or match arm. Skip conditionally shaped nodes
+// rather than guessing which features Cargo enabled. The outer scanner
+// visits expressions and statements separately, so stop at child nodes.
+#[derive(Default)]
+struct Conditional(bool);
+impl<'ast> Visit<'ast> for Conditional {
+    fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {
+        self.0 |= attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr");
+    }
+    fn visit_expr(&mut self, _: &'ast Expr) {}
+    fn visit_stmt(&mut self, _: &'ast syn::Stmt) {}
+}
+
 // Removing the sole occurrence of a locally declared lifetime merely
 // changes spelling. Keep explicit ties to other inputs, outputs, bounds,
 // and lifetimes from an enclosing impl.
@@ -241,7 +259,9 @@ impl Scan {
     fn signature(&mut self, sig: &Signature, vis: &Visibility) {
         // Public contracts are reviewed separately. Never mutate the
         // signature of a trait implementation or externally linked function.
-        if sig.abi.is_some() {
+        let mut conditional = Conditional::default();
+        conditional.visit_signature(sig);
+        if sig.abi.is_some() || conditional.0 {
             return;
         }
         let category = if matches!(vis, Visibility::Public(_)) {
@@ -380,6 +400,13 @@ impl Scan {
 }
 
 impl<'ast> Visit<'ast> for Scan {
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        let mut conditional = Conditional::default();
+        syn::visit::visit_expr(&mut conditional, expr);
+        if !conditional.0 {
+            syn::visit::visit_expr(self, expr);
+        }
+    }
     fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
         self.signature(&f.sig, &f.vis);
         self.visit_block(&f.block);
@@ -494,6 +521,27 @@ mod tests {
             ]
         );
         assert!(scan.sites.iter().all(|s| s.category == "private"));
+    }
+
+    #[test]
+    fn expression_and_signature_probes_do_not_cover_nested_cfg() {
+        let src = r#"
+            fn f(#[cfg(any())] arg:&mut String){}
+            fn g(#[cfg_attr(all(),cfg(any()))] callback:impl Fn() + 'static){}
+            fn h(x:String, y:String) {
+                let _ = [#[cfg(any())] x.clone(), y.clone()];
+                let _ = match x {
+                    #[cfg(any())] _ => Clone::clone(&x),
+                    _ => x,
+                };
+            }"#;
+        let mut scan = Scan {
+            public: false,
+            sites: vec![],
+        };
+        scan.visit_file(&syn::parse_file(src).unwrap());
+        assert_eq!(scan.sites.len(), 1);
+        assert!(src[..scan.sites[0].range.start].ends_with("y"));
     }
 
     #[test]

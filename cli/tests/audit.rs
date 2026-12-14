@@ -58,6 +58,8 @@ fn excluded(x: String) -> String { x.clone() }
 fn length(x: &mut String) -> usize { x.len() }
 pub fn api(x: &mut String) -> usize { length(x) + x.len() }
 pub fn read(x: &mut String) -> usize { x.len() }
+fn disabled_parameter(#[cfg(any())] x: &mut String) {}
+fn disabled_element(x: String) { let _ = [#[cfg(any())] x.clone(), x]; }
 "#;
     let project = Project::new(source);
     let report = project.audit(&[]);
@@ -137,6 +139,7 @@ pub fn next(x: Count) -> Count { x }
         report["cases"][0]["fixes"][0]["tests"]["new_failures"], 1,
         "{report}"
     );
+    assert!(report["cases"][0]["fixes"][0]["number"].is_null());
     assert_eq!(
         fs::read_to_string(project.0.join("src/lib.rs")).unwrap(),
         after

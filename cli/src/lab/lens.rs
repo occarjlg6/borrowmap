@@ -192,7 +192,7 @@ fn probe(
     let end = start + injected.len() - range.len();
     let patch = edit(file, src, range, &injected).ok_or("Unknown call range")?;
     let command = ctx.trial(
-        &Candidate::one("Signature probe", "", patch),
+        &Candidate::one("Signature probe", patch),
         pkg.into_iter().collect(),
         "Identify callee and result lifetime",
     )?;
@@ -265,7 +265,6 @@ fn tie(file: &str, src: &str, sig: &Signature, arg: usize) -> Option<Candidate> 
     }
     Some(Candidate::one(
         "Loosen the signature",
-        "Changes the function contract",
         edit(file, src, range, "")?,
     ))
 }
@@ -302,7 +301,6 @@ fn reorder(file: &str, src: &str, call: &Call<'_>, conflict: &Value) -> Option<C
     );
     Some(Candidate::one(
         "Move the operation first",
-        "Changes the order of effects",
         edit(file, src, local.start..end, &code)?,
     ))
 }
@@ -318,7 +316,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     ) else {
         return Ok(());
     };
-    let Some(src) = source(ctx.root, file) else {
+    let Some(src) = source(ctx.scratch, file) else {
         return Ok(());
     };
     let Ok(ast) = syn::parse_file(&src) else {
@@ -350,7 +348,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     let mut candidate = None;
     let mut ties = vec![];
     if let Some((path, line, col)) = &data.def {
-        if let Some(def_src) = source(ctx.root, path) {
+        if let Some(def_src) = source(ctx.scratch, path) {
             if let Ok(parsed) = syn::parse_file(&def_src) {
                 let mut def = Definition {
                     line: *line,
@@ -446,9 +444,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     if call.local.is_some() {
         let end = call.expr.span().byte_range().end;
         if let Some(e) = edit(file, &src, end..end, ".to_owned()") {
-            options.push(
-                Candidate::one("Own the result", "Copies the result and may allocate", e).family(7),
-            )
+            options.push(Candidate::one("Own the result", e).family(7))
         }
     }
     let defined = data.def.map(|(p, l, c)| format!("{p}:{l}:{c}"));
@@ -503,11 +499,7 @@ fn weaken_input(file: &str, src: &str, sig: &Signature, arg: usize) -> Option<Ca
     while src.as_bytes().get(range.end) == Some(&b' ') {
         range.end += 1;
     }
-    Some(Candidate::one(
-        title,
-        "Changes the parameter contract for all callers",
-        edit(file, src, range, "")?,
-    ))
+    Some(Candidate::one(title, edit(file, src, range, "")?))
 }
 
 // A no-argument method consisting of one field update may reserve the
@@ -548,7 +540,6 @@ fn expand_update(
     let suffix = &def_src[field.base.span().byte_range().end..expr.span().byte_range().end];
     Some(Candidate::one(
         "Update only the field",
-        "Bypasses the method and exposes a field",
         edit(
             file,
             src,
@@ -583,7 +574,7 @@ pub(super) fn inspect(
     else {
         return Ok(());
     };
-    let Some(src) = source(ctx.root, file) else {
+    let Some(src) = source(ctx.scratch, file) else {
         return Ok(());
     };
     let Ok(ast) = syn::parse_file(&src) else {
@@ -604,7 +595,7 @@ pub(super) fn inspect(
     let Some((path, line, col)) = data.def else {
         return Ok(());
     };
-    let Some(def_src) = source(ctx.root, &path) else {
+    let Some(def_src) = source(ctx.scratch, &path) else {
         return Ok(());
     };
     let Ok(parsed) = syn::parse_file(&def_src) else {

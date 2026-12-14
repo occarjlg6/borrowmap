@@ -77,7 +77,9 @@ pub(super) fn live(
                     let (a, b) = (a as usize, b as usize);
                     (a <= start && end <= b)
                         || statement.is_some_and(|(r, _)| {
-                            r.contains(&a) && end <= r.end && !src[r.clone()].contains("#[")
+                            r.contains(&a)
+                                && end <= r.end
+                                && src.get(r.clone()).is_some_and(|s| !s.contains("#["))
                         })
                 })
             {
