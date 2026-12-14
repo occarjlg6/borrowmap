@@ -15,12 +15,15 @@ pub fn list(value: &Value) -> &[Value] {
 fn kind(code: &str, title: &str) -> &'static str {
     match code {
         "E0382" | "E0505" | "E0507" | "E0508" | "E0509" => "move",
-        "E0106" | "E0261" | "E0309" | "E0310" | "E0311" | "E0373" | "E0477" | "E0491" | "E0515"
-        | "E0521" | "E0581" | "E0597" | "E0621" | "E0700" | "E0716" => "lifetime",
+        "E0106" | "E0261" | "E0309" | "E0310" | "E0311" | "E0373" | "E0477" | "E0491" | "E0495"
+        | "E0623" | "E0759" | "E0515" | "E0521" | "E0581" | "E0597" | "E0621" | "E0700"
+        | "E0716" => "lifetime",
         "E0381" | "E0384" | "E0499" | "E0500" | "E0501" | "E0502" | "E0503" | "E0506" | "E0524"
         | "E0594" | "E0596" | "E0713" => "borrow",
         _ if title.contains("future cannot be sent between threads safely")
             || title.contains("cannot be sent between threads safely")
+            || title.contains("cannot be shared between threads safely")
+            || title.contains("future is not `Sync`")
             || title.contains("future is not `Send`") =>
         {
             "send"
@@ -84,13 +87,14 @@ fn context(root: &Path, file: &str, line: usize) -> Vec<Value> {
 fn pin(root: &Path, span: &Value, primary: bool, fallback_label: &str) -> Value {
     let file = span["file_name"].as_str().unwrap_or_default();
     let line = span["line_start"].as_u64().unwrap_or(1);
+    let col = span["column_start"].as_u64().unwrap_or(1).max(1);
     let label = span["label"]
         .as_str()
         .filter(|s| !s.is_empty())
         .unwrap_or(fallback_label);
     json!({
-        "role": role(primary, label), "file": file, "line": line, "end_line": span["line_end"],
-        "col": span["column_start"], "end_col": span["column_end"], "label": label,
+        "role": role(primary, label), "file": file,"file_only":line==0,"line":line.max(1),"end_line":span["line_end"].as_u64().unwrap_or(line).max(1),
+        "col":col, "end_col":span["column_end"].as_u64().unwrap_or(col).max(1), "label": label,
         "text": span["text"][0]["text"].as_str().unwrap_or_default(),
         "byte_start":span["byte_start"],"byte_end":span["byte_end"],"primary": primary, "context": context(root, file, line as usize),
     })
@@ -132,8 +136,8 @@ pub fn diagnostic(root: &Path, package: &str, message: &Value) -> Option<Value> 
     let id = format!(
         "{}:{}:{}:{code}",
         head["file_name"].as_str()?,
-        head["line_start"],
-        head["column_start"]
+        head["line_start"].as_u64().unwrap_or(1).max(1),
+        head["column_start"].as_u64().unwrap_or(1).max(1)
     );
     let mut pins: Vec<_> = spans
         .iter()
@@ -226,4 +230,54 @@ pub fn diagnostic(root: &Path, package: &str, message: &Value) -> Option<Value> 
         json!({"id": id, "kind":kind, "package":package, "code":code,"title":title,
                 "pins": pins,"rendered":message["rendered"],"fixes":[], "suggestions":suggestions(root,message)}),
     )
+}
+
+/// Convert Cargo's generated filenames before reporting or trying to read
+/// the source. Never convert a generated span into an editable path.
+pub fn normalize_paths(root: &Path, message: &mut Value) {
+    let mut replacements = std::collections::BTreeMap::new();
+    fn spans(root: &Path, v: &mut Value, map: &mut std::collections::BTreeMap<String, String>) {
+        if let Some(raw) = v["file_name"].as_str() {
+            let normalized = raw.replace('\\', "/");
+            let path = Path::new(raw);
+            let name = if let Some((_, tail)) = normalized
+                .rsplit_once("/out/")
+                .filter(|(p, _)| p.contains("/build/"))
+            {
+                format!("<OUT_DIR>/{tail}")
+            } else if let Ok(rel) = path.strip_prefix(root) {
+                rel.to_string_lossy().to_string()
+            } else {
+                raw.to_owned()
+            };
+            if name != raw {
+                map.insert(raw.to_owned(), name.clone());
+                v["file_name"] = json!(name);
+            }
+        }
+        for key in ["spans", "children"] {
+            if let Some(items) = v.get_mut(key).and_then(Value::as_array_mut) {
+                for child in items {
+                    spans(root, child, map);
+                }
+            }
+        }
+    }
+    spans(root, message, &mut replacements);
+    // Keep compiler prose and rendered snippets consistent with pins. Never
+    // rewrite replacement text or rustc's source lines.
+    for field in ["rendered", "message"] {
+        if let Some(raw) = message[field].as_str() {
+            let mut clean = raw.to_owned();
+            for (from, to) in &replacements {
+                clean = clean.replace(from, to);
+            }
+            if root.ends_with("target/borrowmap/scratch") {
+                clean = clean.replace(root.to_string_lossy().as_ref(), ".");
+            }
+            if clean != raw {
+                message[field] = json!(clean);
+            }
+        }
+    }
 }

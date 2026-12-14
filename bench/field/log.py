@@ -15,8 +15,8 @@ PRIVATE = Path(__file__).resolve().parent / "private"
 
 def first_accepted(path, index):
     report = json.loads(path.read_bytes())
-    if not isinstance(report, dict) or report.get("schema") != 3 or report.get("audit"):
-        raise ValueError("Expected a schema 3 compiler report, not an audit.")
+    if not isinstance(report, dict) or report.get("schema") not in (3, 4) or report.get("audit"):
+        raise ValueError("Expected a schema 3 or 4 compiler report, not an audit.")
     cases = report["cases"]
     if not isinstance(cases, list) or not 1 <= index <= len(cases):
         raise ValueError("No such report case. Use --missed for an unreported error.")
@@ -25,7 +25,7 @@ def first_accepted(path, index):
     if not re.fullmatch(r"E[0-9]{4}", code):
         code = "unknown"
     for fix in case["fixes"]:
-        if fix["check"] == "ok":
+        if fix["check"] == "ok" and (report.get("schema") == 3 or fix.get("number")):
             rank = fix["class"]
             if type(rank) is not int or rank not in range(6):
                 raise ValueError("Invalid cost class in report.")

@@ -51,6 +51,7 @@ fn info(path: &Path) -> Result<Option<Metadata>> {
 fn rust_path(root: &Path, file: &str) -> Option<PathBuf> {
     let path = Path::new(file);
     if path.extension()? != "rs"
+        || file.starts_with('<')
         || file.contains(':')
         || file.chars().any(char::is_control)
         || !directory(&root.symlink_metadata().ok()?)

@@ -11,7 +11,7 @@ fn list(v: &Value) -> &[Value] {
 
 // Filenames, compiler diagnostics and source are all untrusted terminal data.
 // Keep direction changes and escape characters visible instead of executing them.
-fn clean(s: &str) -> String {
+pub fn clean(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
         match c {
@@ -95,6 +95,9 @@ fn link(root: &Path, file: &str, display: &str) -> String {
 }
 
 fn location(p: &Value) -> String {
+    if p["file_only"] == true {
+        return text(&p["file"]);
+    }
     format!(
         "{}:{}:{}",
         text(&p["file"]),
@@ -145,7 +148,10 @@ fn role(p: &Value) -> &'static str {
 }
 
 fn source_line(n: usize, p: &Value, root: &Path, label: &str, left: usize) -> String {
-    let line = p["line"].as_u64().unwrap_or_default();
+    if p["file_only"] == true {
+        return format!("  {label}\n");
+    }
+    let line = p["line"].as_u64().unwrap_or(1).max(1);
     let col = p["col"].as_u64().unwrap_or(1);
     let col_end = p["end_col"].as_u64().unwrap_or(col + 1);
     let raw = p["text"].as_str().unwrap_or("");
@@ -322,19 +328,89 @@ pub fn heading(short: bool) {
             "\n{}",
             style(
                 "1",
-                &columns(
-                    "#",
-                    "Checked changes · cheapest first",
-                    "Cost",
-                    "Proof",
-                    true
-                )
+                &columns("#", "Checked changes", "Trade-off", "Verification", true)
             )
         ));
     }
 }
 
-pub fn fix(root: &Path, fix: &Value, short: bool) {
+pub fn section(tier: &str, short: bool) {
+    if short {
+        return;
+    }
+    let (color, label) = match tier {
+        "local" => ("36", "Local changes"),
+        "review" => ("33", "Review behavior or API changes carefully"),
+        _ => ("31", "Review only · unavailable to apply"),
+    };
+    emit(&format!("  {}\n", style(color, label)));
+}
+
+fn diff(fix: &Value, compact: bool) -> String {
+    let mut out = String::new();
+    let mut changed = 0;
+    let lines = fix["patch"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .collect::<Vec<_>>();
+    for (i, line) in lines.iter().enumerate() {
+        if compact && (changed >= 6 || i >= 15) {
+            out.push_str(&format!(
+                "     … {} more lines · cargo borrowmap show {}\n",
+                lines.len() - i,
+                fix["number"]
+            ));
+            break;
+        }
+        let color = if line.starts_with("--- ") || line.starts_with("+++ ") {
+            "1"
+        } else if line.starts_with('+') {
+            changed += 1;
+            "32"
+        } else if line.starts_with('-') {
+            changed += 1;
+            "31"
+        } else if line.starts_with("@@") {
+            "36"
+        } else {
+            "0"
+        };
+        if compact {
+            out.push_str("     ");
+        }
+        out.push_str(&style(color, &clean(line)));
+        out.push('\n');
+    }
+    out
+}
+
+pub fn show(f: &Value) {
+    let mut out = format!(
+        "{} · {}\n{} · {}\nChecked packages  {}\n",
+        f["number"],
+        text(&f["title"]),
+        text(&f["cost"]),
+        text(&f["proof"]),
+        text(&f["scope"])
+    );
+    for r in list(&f["risks"]) {
+        out.push_str(&format!("  {}\n", text(r)));
+    }
+    if f["tests"].is_object() {
+        out.push_str(&format!(
+            "Tests  {} → {}\n",
+            text(&f["tests"]["before"]),
+            text(&f["tests"]["after"])
+        ));
+    } else {
+        out.push_str("Tests were not requested.\n");
+    }
+    out.push_str(&diff(f, false));
+    emit(&out);
+}
+
+pub fn fix(root: &Path, fix: &Value, short: bool, first_choice: bool) {
     if short || fix["check"] != "ok" {
         return;
     }
@@ -360,19 +436,22 @@ pub fn fix(root: &Path, fix: &Value, short: bool) {
             first["file"].as_str().unwrap(),
             &style("36", &location(first)),
         );
-        let sample = fix["patch"]
-            .as_str()
-            .unwrap_or_default()
-            .lines()
-            .find(|l| l.starts_with('+') && !l.starts_with("+++ "))
-            .map(|l| clean(l[1..].trim()))
-            .unwrap_or_default();
-        let snippet = if sample.is_empty() {
-            String::new()
-        } else {
-            format!("  + {sample}")
-        };
-        out.push_str(&format!("     {at}{}\n", style("32", &snippet)));
+        let scope = text(&fix["scope"]);
+        out.push_str(&format!("     {at} · checked {scope}\n"));
+    }
+    if list(&fix["addresses"]).len() > 1 {
+        out.push_str(&format!(
+            "     One change addresses {} diagnostics.\n",
+            list(&fix["addresses"]).len()
+        ));
+    }
+    if fix["tier"] == "review" || first_choice {
+        for risk in list(&fix["risks"]) {
+            out.push_str(&format!("     {}\n", style("33", &text(risk))));
+        }
+    }
+    if first_choice && !id.is_empty() {
+        out.push_str(&diff(fix, true));
     }
     if id.is_empty() && fix["patch"] != "" {
         out.push_str(&format!("     {}\n", style("33", "Review only")));
@@ -392,15 +471,21 @@ pub fn fix(root: &Path, fix: &Value, short: bool) {
     emit(&out);
 }
 
-pub fn finish(case: &Value, short: bool) {
+pub fn finish(case: &Value, short: bool, token: &str) {
     let fixes = list(&case["fixes"]);
     let checked = fixes.iter().any(|f| f["check"] == "ok");
     let accepted = fixes
         .iter()
         .find(|f| f["check"] == "ok" && f["number"].is_u64());
-    let command = accepted.map(|f| format!("cargo borrowmap apply {}", f["number"]));
+    let command =
+        accepted.map(|f| format!("cargo borrowmap apply {} --report {token}", f["number"]));
     if short {
         let tail = match (accepted, command) {
+            (Some(f), Some(_)) if f["tier"] == "review" => format!(
+                " | Review {} | cargo borrowmap show {}",
+                text(&f["cost"]),
+                f["number"]
+            ),
             (Some(f), Some(cmd)) => {
                 format!(" | {} | {} | {cmd}", text(&f["title"]), text(&f["cost"]))
             }
@@ -453,8 +538,13 @@ pub fn finish(case: &Value, short: bool) {
             msg
         ));
     }
-    if let Some(cmd) = command {
-        out.push_str(&format!("\n  {}\n", style("1;36", &cmd)));
+    if let (Some(cmd), Some(choice)) = (command, accepted) {
+        let n = &choice["number"];
+        if choice["tier"] == "review" {
+            out.push_str(&format!("\n  Review the trade-off before applying. Run cargo borrowmap show {n} --report {token}\n"));
+        } else {
+            out.push_str(&format!("\n  {}\n", style("1;36", &cmd)));
+        }
     } else {
         if case["kind"] != "audit" && !checked {
             out.push_str(&format!("  No local fix found · {} tried\n", fixes.len()));
@@ -512,6 +602,37 @@ pub fn summary(root: &Path, report: &Value, short: bool, html: Option<&Path>) {
             if cases.len() == 1 { "error" } else { "errors" },
             other.len(),
             if other.len() == 1 { "error" } else { "errors" }
+        ));
+    }
+    if !other.is_empty() {
+        emit("  Resolve these compiler errors first. They can hide ownership diagnostics. Rerun cargo borrowmap after editing.\n");
+    }
+    if cases.len() > 1 && report["audit"] != true {
+        let mut shown = std::collections::BTreeSet::new();
+        for case in cases {
+            let best = list(&case["fixes"])
+                .iter()
+                .find(|f| f["number"].is_number());
+            let decision = match best {
+                Some(f) if shown.insert(f["number"].as_u64().unwrap()) => {
+                    format!("show {} · {}", f["number"], text(&f["title"]))
+                }
+                Some(f) => format!("same change as #{}", f["number"]),
+                None => "manual review".into(),
+            };
+            emit(&format!(
+                "  {} · {} · {decision}\n",
+                code(case),
+                location(primary(case))
+            ));
+        }
+    }
+    if !cases.is_empty() && !report["tests"].is_object() {
+        emit("  Tests were not requested. Use --verify-tests to check behavior covered by your tests.\n");
+    } else if report["tests"].is_object() {
+        emit(&format!(
+            "  Baseline tests · {}\n",
+            text(&report["tests"]["summary"])
         ));
     }
     if let Some(path) = html {

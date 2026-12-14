@@ -94,7 +94,7 @@ fn two_crates_signature_three_trials_and_real_test_ledger() {
             fix["tests"]["after_failures"]
         );
     }
-    assert_eq!(report["schema"], 3);
+    assert_eq!(report["schema"], 4);
     assert_eq!(list(&report["tests"]["failures"]).len(), 1);
     assert_eq!(
         fixes

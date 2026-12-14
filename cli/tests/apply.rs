@@ -418,3 +418,99 @@ fn apply_checks_member_manifests_lockfiles_and_related_sources() {
     assert_eq!(root.invoke(&["apply", "1"]).status.code(), Some(2));
     assert_eq!(root.read("dep/src/lib.rs"), original);
 }
+
+#[test]
+fn preview_is_offline_and_multiple_fixes_are_checked_together_before_commit() {
+    let dir = Temp::new();
+    dir.put(
+        "Cargo.toml",
+        "[package]\nname='multi'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    let source = r#"
+pub fn first(s:&mut String)->String{*s}
+pub fn second(s:&mut String)->String{*s}
+"#;
+    dir.put("src/lib.rs", source);
+    let read = || -> Value {
+        let out = dir.invoke(&["--json", "--offline"]);
+        assert_eq!(out.status.code(), Some(1));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let report = read();
+    let a = report["cases"][0]["fixes"][0]["number"].to_string();
+    let alt = report["cases"][0]["fixes"][1]["number"].to_string();
+    let b = report["cases"][1]["fixes"][0]["number"].to_string();
+    assert!(a != "null" && alt != "null" && b != "null", "{report}");
+    let id = report["report_id"].as_str().unwrap();
+    let mut output = None;
+    for args in [
+        vec!["show", &a],
+        vec!["diff", &a],
+        vec!["apply", "--dry-run", &a, "--report", id],
+    ] {
+        let res = std::process::Command::new(env!("CARGO_BIN_EXE_cargo-borrowmap"))
+            .args(&args)
+            .current_dir(dir.0.join("src"))
+            .env("PATH", dir.0.join("no-programs"))
+            .output()
+            .unwrap();
+        assert!(res.status.success(), "{res:?}");
+        let text = String::from_utf8(res.stdout).unwrap();
+        assert!(
+            text.contains("--- a/src/lib.rs")
+                && text.contains("+++ b/src/lib.rs")
+                && text.contains("@@")
+                && text.contains("Checked packages")
+        );
+        if let Some(ref expected) = output {
+            assert_eq!(expected, &text);
+        }
+        output = Some(text);
+    }
+    for args in [
+        vec!["apply", &a, &a],
+        vec!["apply", &a, &alt],
+        vec!["apply", &a, "999"],
+        vec!["apply", &a, "--report", "stale"],
+    ] {
+        assert_eq!(dir.invoke(&args).status.code(), Some(2));
+        assert_eq!(dir.read("src/lib.rs"), source);
+    }
+    let report2 = read();
+    assert_ne!(report["report_id"], report2["report_id"]);
+    assert_eq!(
+        dir.invoke(&["apply", &a, "--report", id]).status.code(),
+        Some(2)
+    );
+    let out = dir.invoke(&["apply", &a, &b]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(dir.read("src/lib.rs").matches(".clone()").count(), 2);
+    assert_eq!(dir.invoke(&["show", &b]).status.code(), Some(2));
+    assert!(dir.invoke(&["--json", "--offline"]).status.success());
+}
+
+#[test]
+fn identical_patch_for_two_diagnostics_is_applied_once() {
+    let dir = Temp::new();
+    dir.put(
+        "Cargo.toml",
+        "[package]\nname='shared'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    dir.put(
+        "src/lib.rs",
+        r#"pub fn get(map:&mut std::collections::HashMap<String,usize>,key:String)->&mut usize{
+    if let Some(x)=map.get_mut(&key){return x;}
+    map.insert(key.clone(),0);
+    map.get_mut(&key).unwrap()
+}"#,
+    );
+    let out = dir.invoke(&["--json", "--offline"]);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["cases"].as_array().unwrap().len(), 2);
+    for case in report["cases"].as_array().unwrap() {
+        assert_eq!(case["fixes"][0]["number"], 1);
+    }
+    assert!(dir.invoke(&["apply", "1"]).status.success());
+    assert_eq!(dir.read("src/lib.rs").matches(".entry(").count(), 1);
+    assert!(dir.invoke(&["--offline"]).status.success());
+}

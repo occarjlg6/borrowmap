@@ -5,6 +5,9 @@ use super::*;
 use syn::{spanned::Spanned, visit::Visit, Block, Expr, Pat, Signature, Stmt, Type};
 
 pub(super) fn guidance(case: &Value) -> String {
+    if name(&primary(case)["file"]).starts_with("<OUT_DIR>") {
+        return "The error originates in generated Rust. Check build.rs or the generator inputs. Changes to the generated file would be lost on the next build.".into();
+    }
     let title = case["title"].as_str().unwrap_or_default();
     let message = case["rendered"].as_str().unwrap_or(title);
     let code = case["code"].as_str().unwrap_or_default();

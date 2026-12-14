@@ -38,7 +38,7 @@ fn cli(dir: &Path, args: &[&str]) -> Output {
 fn run(dir: &Path, args: &[&str]) -> Value {
     let output = cli(dir, args);
     assert!(
-        matches!(output.status.code(), Some(0 | 1)),
+        matches!(output.status.code(), Some(0 | 1 | 3)),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -377,4 +377,71 @@ fn batch_reports_original_errors_separately_and_opaque_returns_are_solo() {
                 .any(|f| f["batch"] == 2 && f["batch_remaining"] == 0));
         }
     }
+}
+
+#[test]
+fn cli_contract_distinguishes_tool_errors_from_compiler_errors_and_test_selection() {
+    let tmp = Temp::new();
+    workspace(&tmp.0);
+    for (cmd, expected) in [
+        ("apply", "--dry-run"),
+        ("audit", "--public"),
+        ("show", "diff"),
+    ] {
+        let out = cli(&tmp.0, &[cmd, "--help"]);
+        assert!(out.status.success());
+        let help = String::from_utf8_lossy(&out.stdout);
+        assert!(help.contains(expected) && !help.contains("--max-family"));
+    }
+    let out = cli(&tmp.0, &["--format", "bogus"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("bogus"));
+    for (src, want) in [
+        ("fn main(){", 3),
+        ("", 3),
+        ("fn main(){let _:usize=false;}", 3),
+        ("fn main(){let s=String::new();drop(s);drop(s);}", 1),
+        ("fn main(){}", 0),
+    ] {
+        fs::write(tmp.0.join("src/main.rs"), src).unwrap();
+        let out = cli(&tmp.0, &["--offline"]);
+        assert_eq!(out.status.code(), Some(want), "{src:?} {out:?}");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains(" 0 │"));
+    }
+    fs::create_dir(tmp.0.join("tests")).unwrap();
+    fs::write(
+        tmp.0.join("tests/example.rs"),
+        "#[test] fn f(){let s=String::new();drop(s);drop(s);}",
+    )
+    .unwrap();
+    let report = run(&tmp.0, &["--json", "--", "--offline", "--tests"]);
+    assert!(!report["cases"].as_array().unwrap().is_empty());
+    assert!(report["tests"].is_null());
+    let report = run(&tmp.0, &["--json", "--offline", "--verify-tests"]);
+    assert!(report["by"]["command"]
+        .as_str()
+        .unwrap()
+        .contains("--verify-tests"));
+    assert!(report["tests"]["incomplete"] == true);
+}
+
+#[test]
+fn generated_rust_errors_have_read_only_paths_without_scratch_locations() {
+    let tmp = Temp::new();
+    workspace(&tmp.0);
+    fs::write(tmp.0.join("build.rs"),r#"fn main(){
+        std::fs::write(std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("generated.rs"),
+        "pub fn bad(s:&String)->String{*s}").unwrap();
+    }"#).unwrap();
+    fs::write(
+        tmp.0.join("src/main.rs"),
+        r#"include!(concat!(env!("OUT_DIR"), "/generated.rs"));fn main(){}"#,
+    )
+    .unwrap();
+    let report = run(&tmp.0, &["--json", "--offline"]);
+    let case = &report["cases"][0];
+    assert_eq!(case["pins"][0]["file"], "<OUT_DIR>/generated.rs");
+    assert!(!report.to_string().contains("borrowmap/scratch"), "{case}");
+    assert!(case["fixes"].as_array().unwrap().is_empty());
+    assert!(case["guidance"].as_str().unwrap().contains("build.rs"));
 }

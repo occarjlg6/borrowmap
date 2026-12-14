@@ -3,7 +3,7 @@
 //! before writing. Neither the report nor its receipt contains whole files.
 use crate::{list, workspace};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -119,19 +119,55 @@ pub fn seal(root: &Path, bytes: &[u8]) -> Result<()> {
     workspace::write_private(&receipt(root)?, hash(bytes).as_bytes())
 }
 
-fn selected(report: &Value, n: usize) -> Result<&[Value]> {
-    let mut numbered = list(&report["cases"])
-        .iter()
-        .flat_map(|case| list(&case["fixes"]))
-        .filter(|fix| fix["number"].as_u64() == Some(n as u64));
-    let fix = numbered
-        .next()
-        .ok_or_else(|| format!("No fix numbered {n} in the latest report."))?;
-    let edits = list(&fix["edits"]);
-    if n == 0 || numbered.next().is_some() || fix["check"] != "ok" || edits.is_empty() {
-        return Err("Select one compiler-accepted fix by number.".into());
+/// Resolve an authenticated report without running Cargo. Stop at the
+/// nearest report so a stale child cannot redirect an action to a parent.
+pub fn locate(start: &Path) -> Result<PathBuf> {
+    start
+        .ancestors()
+        .find(|p| {
+            p.join("Cargo.toml").is_file()
+                && p.join("target/borrowmap/latest.json")
+                    .symlink_metadata()
+                    .is_ok()
+        })
+        .map(Path::to_owned)
+        .ok_or("No usable analysis. Run cargo borrowmap again.".into())
+}
+
+pub struct Plan {
+    pub report: Value,
+    indices: Vec<(usize, usize)>,
+    pub targets: BTreeSet<usize>,
+}
+impl Plan {
+    pub fn choices(&self) -> impl Iterator<Item = &Value> {
+        self.indices
+            .iter()
+            .map(|(i, k)| &self.report["cases"][*i]["fixes"][*k])
     }
-    Ok(edits)
+    pub fn edits(&self) -> impl Iterator<Item = &Value> {
+        self.choices().flat_map(|f| list(&f["edits"]))
+    }
+    fn files(&self) -> Result<BTreeMap<&str, Vec<&Value>>> {
+        let mut files = BTreeMap::new();
+        for edit in self.edits() {
+            let file = edit["file"].as_str().ok_or("Missing filename")?;
+            files.entry(file).or_insert_with(Vec::new).push(edit);
+        }
+        Ok(files)
+    }
+    fn validate(&self, root: &Path) -> Result<()> {
+        if let Some(inputs) = self.report.get("inputs") {
+            workspace::verify_inputs(
+                root,
+                &serde_json::from_value(inputs.clone()).map_err(|e| e.to_string())?,
+            )?;
+        }
+        for (file, edits) in self.files()? {
+            validate_file(root, file, edits)?;
+        }
+        Ok(())
+    }
 }
 
 struct Change<'a> {
@@ -141,12 +177,13 @@ struct Change<'a> {
     staged: workspace::Pending,
 }
 
-fn prepare<'a>(root: &Path, file: &'a str, mut edits: Vec<&Value>) -> Result<Change<'a>> {
+fn validate_file(
+    root: &Path,
+    file: &str,
+    mut edits: Vec<&Value>,
+) -> Result<(String, String, fs::Permissions)> {
     let path = workspace::destination(root, file)?;
     let perms = path.metadata().map_err(|e| e.to_string())?.permissions();
-    if perms.readonly() {
-        return Err(format!("Read-only file: {file:?}"));
-    }
     let original = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let digest = hash(original.as_bytes());
     let mut updated = original.clone();
@@ -180,6 +217,14 @@ fn prepare<'a>(root: &Path, file: &'a str, mut edits: Vec<&Value>) -> Result<Cha
     if original == updated {
         return Err(format!("Empty change in {file:?}"));
     }
+    Ok((original, updated, perms))
+}
+fn prepare<'a>(root: &Path, file: &'a str, edits: Vec<&Value>) -> Result<Change<'a>> {
+    let path = workspace::destination(root, file)?;
+    let (original, updated, perms) = validate_file(root, file, edits)?;
+    if perms.readonly() {
+        return Err(format!("Read-only file: {file:?}"));
+    }
     let staged = workspace::Pending::stage(&path, updated.as_bytes(), Some(perms), true)?;
     Ok(Change {
         file,
@@ -199,7 +244,7 @@ fn unchanged(root: &Path, file: &str, expected: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub fn run(root: &Path, n: usize) -> Result<()> {
+pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan> {
     let report_path = root.join("target/borrowmap/latest.json");
     let bytes = workspace::read_private(&report_path, 64 * 1024 * 1024)?;
     if workspace::read_private(&receipt(root)?, 64)? != hash(&bytes).as_bytes() {
@@ -214,17 +259,79 @@ pub fn run(root: &Path, n: usize) -> Result<()> {
     {
         return Err("Report belongs to another workspace".into());
     }
-    if let Some(inputs) = report.get("inputs") {
-        workspace::verify_inputs(
-            root,
-            &serde_json::from_value(inputs.clone()).map_err(|e| e.to_string())?,
-        )?;
+    if token.is_some_and(|id| report["report_id"] != id) {
+        return Err(
+            "That report has been replaced. Open the latest analysis before choosing a fix.".into(),
+        );
     }
-    let mut files = BTreeMap::new();
-    for edit in selected(&report, n)? {
-        let file = edit["file"].as_str().ok_or("Missing filename")?;
-        files.entry(file).or_insert_with(Vec::new).push(edit);
+    if numbers.is_empty() {
+        return Err("Select at least one fix".into());
     }
+    let mut plan = Plan {
+        report,
+        indices: vec![],
+        targets: BTreeSet::new(),
+    };
+    for &n in numbers {
+        let mut chosen: Option<&Value> = None;
+        for (i, c) in list(&plan.report["cases"]).iter().enumerate() {
+            for (k, fix) in list(&c["fixes"])
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f["number"] == n)
+            {
+                if n == 0
+                    || fix["check"] != "ok"
+                    || fix["tier"] == "blocked"
+                    || list(&fix["edits"]).is_empty()
+                    || fix["tests"]["new_failures"].as_u64().unwrap_or_default() > 0
+                    || fix["tests"]["incomplete"] == true
+                {
+                    return Err("Select a compiler-accepted fix by number.".into());
+                }
+                if !plan.targets.insert(i) {
+                    return Err(
+                        "These are alternatives for the same diagnostic. Select just one.".into(),
+                    );
+                }
+                if let Some(existing) = chosen {
+                    if !fix["patch_id"].is_string()
+                        || existing["patch_id"] != fix["patch_id"]
+                        || existing["edits"] != fix["edits"]
+                    {
+                        return Err("Conflicting fix numbers in the report.".into());
+                    }
+                } else {
+                    plan.indices.push((i, k));
+                    chosen = Some(fix);
+                }
+            }
+        }
+        if chosen.is_none() {
+            return Err(format!("No fix numbered {n} in the latest report."));
+        }
+    }
+    plan.validate(root)?;
+    Ok(plan)
+}
+
+pub fn run(root: &Path, n: usize) -> Result<()> {
+    let plan = load(root, &[n], None)?;
+    commit(root, &plan)
+}
+
+pub fn commit(root: &Path, plan: &Plan) -> Result<()> {
+    // Compiler checks may have taken time. Revalidate the authenticated
+    // analysis and all inputs again immediately before staging.
+    let bytes =
+        workspace::read_private(&root.join("target/borrowmap/latest.json"), 64 * 1024 * 1024)?;
+    if workspace::read_private(&receipt(root)?, 64)? != hash(&bytes).as_bytes()
+        || serde_json::from_slice::<Value>(&bytes).ok().as_ref() != Some(&plan.report)
+    {
+        return Err("Report changed while preparing this edit.".into());
+    }
+    plan.validate(root)?;
+    let files = plan.files()?;
     // Stage and validate all files before replacing the first. Each rename
     // is atomic. If a later rename fails, revert only files still matching
     // what we wrote; never overwrite a later edit to roll back a batch.

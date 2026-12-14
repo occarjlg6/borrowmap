@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BorrowMap local report v4",
+  "type": "object",
+  "required": ["schema", "version", "by", "ok", "timestamp", "workspace", "packages", "cases", "other", "failed_packages", "trace", "report_id", "inputs", "invocation", "compiled_packages"],
+  "properties": {
+    "schema": {"const": 4},
+    "version": {"const": 4},
+    "timestamp": {"$ref": "#/$defs/count"},
+    "ok": {"type": "boolean"},
+    "workspace": {"type": "string"},
+    "packages": {"$ref": "#/$defs/names"},
+    "failed_packages": {"$ref": "#/$defs/names"},
+    "by": {
+      "type": "object",
+      "required": ["judge", "version", "command", "check"],
+      "properties": {
+        "judge": {"const": "rustc"},
+        "version": {"type": "string"},
+        "command": {"type": "string"},
+        "check": {"type": "string"}
+      }
+    },
+    "cases": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "other": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "audit": {"type": "boolean"},
+    "examined": {"$ref": "#/$defs/count"},
+    "tests": {
+      "type": "object",
+      "required": ["summary", "passed", "failures", "skipped", "incomplete"],
+      "properties": {
+        "summary": {"type": "string"},
+        "passed": {"$ref": "#/$defs/count"},
+        "failures": {"$ref": "#/$defs/names"},
+        "skipped": {"$ref": "#/$defs/names"},
+        "incomplete": {"type": "boolean"}
+      }
+    },
+    "trace": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["command", "purpose", "ms", "ok"],
+        "properties": {
+          "command": {"type": "string"},
+          "purpose": {"type": "string"},
+          "ms": {"$ref": "#/$defs/count"},
+          "ok": {"type": "boolean"}
+        }
+      }
+    },
+    "report_id": {"type": "string", "pattern": "^[a-f0-9]{16}$"},
+    "inputs": {
+      "type": "object",
+      "additionalProperties": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]}
+    },
+    "invocation": {
+      "type": "object",
+      "required": ["cwd", "flags", "tests"],
+      "properties": {"cwd": {"type": "string"}, "flags": {"$ref": "#/$defs/names"}, "tests": {"type": "boolean"}}
+    },
+    "compiled_packages": {"$ref": "#/$defs/names"}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "position": {"type": "integer", "minimum": 1},
+    "names": {"type": "array", "items": {"type": "string"}},
+    "finding": {
+      "type": "object",
+      "required": ["id", "package", "kind", "code", "title", "pins", "fixes", "suggestions"],
+      "properties": {
+        "id": {"type": "string"},
+        "package": {"type": "string"},
+        "kind": {"type": "string"},
+        "code": {"type": "string"},
+        "title": {"type": "string"},
+        "function": {"type": "string"},
+        "rendered": {"type": ["string", "null"]},
+        "category": {"enum": ["copy", "private", "public"]},
+        "guidance": {"type": "string"},
+        "lens": {
+          "type": "object",
+          "required": ["callee", "argument", "result_borrows_from", "experiment"],
+          "properties": {
+            "callee": {"type": "string"},
+            "argument": {"type": "string"},
+            "result_borrows_from": {"$ref": "#/$defs/names"},
+            "experiment": {"enum": ["accepted", "rejected", "untried"]}
+          }
+        },
+        "pins": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/pin"},
+          "contains": {"properties": {"primary": {"const": true}}}
+        },
+        "fixes": {"type": "array", "items": {"$ref": "#/$defs/fix"}},
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["title", "applicability", "edits"],
+            "properties": {
+              "title": {"type": "string"},
+              "applicability": {"type": "string"},
+              "edits": {"type": "array", "items": {"$ref": "#/$defs/replacement"}}
+            }
+          }
+        }
+      }
+    },
+    "pin": {
+      "type": "object",
+      "required": ["file", "line", "col", "role", "primary", "label", "text", "context"],
+      "properties": {
+        "file": {"type": "string"},
+        "line": {"$ref": "#/$defs/position"},
+        "col": {"$ref": "#/$defs/position"},
+        "role": {"type": "string"},
+        "primary": {"type": "boolean"},
+        "label": {"type": "string"},
+        "text": {"type": "string"},
+        "context": {"type": "array"}
+      }
+    },
+    "replacement": {
+      "type": "object",
+      "required": ["file", "start", "end", "before", "replacement"],
+      "properties": {
+        "file": {"type": "string"},
+        "start": {"$ref": "#/$defs/count"},
+        "end": {"$ref": "#/$defs/count"},
+        "before": {"type": "string"},
+        "replacement": {"type": "string"},
+        "original": false
+      }
+    },
+    "edit": {
+      "$ref": "#/$defs/replacement",
+      "required": ["line", "col", "hash"],
+      "properties": {
+        "line": {"$ref": "#/$defs/position"},
+        "col": {"$ref": "#/$defs/position"},
+        "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "fix": {
+      "type": "object",
+      "required": ["title", "origin", "family", "class", "cost", "check", "proof", "patch", "edits", "kind", "tier", "dimensions", "risks", "addresses", "patch_id"],
+      "properties": {
+        "title": {"type": "string"},
+        "origin": {"enum": ["rustc", "borrowmap"]},
+        "family": {"type": "integer", "minimum": 0, "maximum": 8},
+        "class": {"type": "integer", "minimum": 0, "maximum": 5},
+        "cost": {"type": "string"},
+        "check": {"enum": ["ok", "partial", "rejected", "unverified"]},
+        "proof": {"type": "string"},
+        "batch": {"$ref": "#/$defs/position"},
+        "scope": {"type": "string"},
+        "remaining": {"$ref": "#/$defs/count"},
+        "new_errors": {"type": "array"},
+        "error": {"type": ["null", "string"]},
+        "number": {"$ref": "#/$defs/position"},
+        "patch": {"type": "string"},
+        "edits": {"type": "array", "items": {"$ref": "#/$defs/edit"}},
+        "tests": {
+          "type": ["object", "null"],
+          "required": ["before", "after", "new_failures", "incomplete"],
+          "properties": {"new_failures": {"$ref": "#/$defs/count"}, "incomplete": {"type": "boolean"}}
+        },
+        "kind": {"type": "string", "minLength": 1},
+        "tier": {"enum": ["local", "review", "blocked"]},
+        "risks": {"$ref": "#/$defs/names"},
+        "addresses": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+        "patch_id": {"$ref": "#/$defs/hash"},
+        "verified_solo": {"type": "boolean"},
+        "verified_dependents": {"$ref": "#/$defs/names"},
+        "unchecked_dependents": {"$ref": "#/$defs/names"},
+        "remaining_basis": {"enum": ["baseline_outside_function", "checked_plus_unchecked_baseline", "observed"]},
+        "batch_remaining": {"$ref": "#/$defs/count"},
+        "dimensions": {
+          "type": "object",
+          "required": ["api", "effects", "allocation", "synchronization", "panic"],
+          "properties": {
+            "api": {"type": "string"},
+            "effects": {"type": "string"},
+            "allocation": {"type": "string"},
+            "synchronization": {"type": "string"},
+            "panic": {"type": "string"}
+          }
+        }
+      },
+      "if": {"required": ["number"]},
+      "then": {
+        "properties": {
+          "check": {"const": "ok"},
+          "edits": {"minItems": 1},
+          "patch": {"minLength": 1},
+          "tests": {"properties": {"incomplete": {"const": false}, "new_failures": {"const": 0}}},
+          "tier": {"enum": ["local", "review"]},
+          "unchecked_dependents": {"maxItems": 0}
+        },
+        "required": ["scope", "verified_solo", "batch", "verified_dependents", "unchecked_dependents", "remaining_basis", "remaining"]
+      },
+      "allOf": [{"if": {"required": ["number", "batch"], "properties": {"batch": {"minimum": 2}}}, "then": {"required": ["batch_remaining"], "properties": {"verified_solo": {"const": false}, "remaining_basis": {"const": "baseline_outside_function"}}}}]
+    },
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

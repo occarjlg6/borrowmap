@@ -1,6 +1,6 @@
 [package]
 name = "cargo-borrowmap"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 publish = false
 description = "Rank compiler-checked ownership repairs in a Cargo workspace"

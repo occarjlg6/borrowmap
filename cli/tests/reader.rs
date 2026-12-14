@@ -61,3 +61,24 @@ fn html_never_interpolates_source_as_markup() {
     assert!(!html.contains("</script><img"));
     assert!(html.contains("\\u003c/script>"));
 }
+
+#[test]
+fn lifetime_sync_and_file_only_locations() {
+    for (code, title, kind) in [
+        ("E0495", "cannot infer an appropriate lifetime", "lifetime"),
+        ("E0623", "lifetime mismatch", "lifetime"),
+        ("E0759", "data has an anonymous lifetime", "lifetime"),
+        (
+            "E0277",
+            "`Cell<bool>` cannot be shared between threads safely",
+            "send",
+        ),
+        ("E0601", "`main` function not found", "other"),
+    ] {
+        let diag = json!({"level":"error","message":title,"code":{"code":code},"spans":[{"is_primary":true,"file_name":"main.rs","line_start":0,"column_start":0}]});
+        let case = diagnostic(Path::new("."), "sample", &diag).unwrap();
+        assert_eq!(case["kind"], kind);
+        assert_eq!(case["pins"][0]["line"], 1);
+        assert_eq!(case["pins"][0]["file_only"], true);
+    }
+}

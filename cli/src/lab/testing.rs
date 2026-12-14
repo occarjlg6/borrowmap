@@ -150,7 +150,7 @@ impl Suite {
         );
         if self.passing.is_empty() && self.failures.is_empty() {
             summary = if self.skipped.is_empty() && self.errors.is_empty() {
-                "No tests ran".into()
+                "No tests ran · no behavioral coverage".into()
             } else {
                 "No test results".into()
             };

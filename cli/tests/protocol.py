@@ -11,7 +11,7 @@ import tempfile
 from jsonschema import Draft202012Validator
 
 CLI = Path(__file__).resolve().parents[1]
-SCHEMA = json.loads((CLI.parent / "docs/report-v3.schema.json").read_text())
+SCHEMA = json.loads((CLI.parent / "docs/report-v4.schema.json").read_text())
 
 
 def main():
@@ -37,7 +37,7 @@ def main():
         demo = Path(work) / "demo"
         shutil.copytree(CLI / "fixtures/store-workspace", demo, ignore=shutil.ignore_patterns("target"))
         result = report(demo, "--tests")
-        for damage in ("status", "hash", "source", "tests"):
+        for damage in ("status", "hash", "source", "tests", "blocked", "scope"):
             changed = copy.deepcopy(result)
             fix = changed["cases"][0]["fixes"][0]
             if damage == "status":
@@ -46,6 +46,10 @@ def main():
                 fix["edits"][0]["hash"] = "truncated"
             if damage == "source":
                 fix["edits"][0]["original"] = "unwanted full buffer"
+            if damage == "blocked":
+                fix["tier"] = "blocked"
+            if damage == "scope":
+                fix["unchecked_dependents"] = ["worker"]
             if damage == "tests":
                 fix["tests"]["new_failures"] = 1
             if validate.is_valid(changed):
@@ -57,8 +61,10 @@ def main():
         source = sample / "src/lib.rs"
         source.write_text("pub fn bad(x:&Option<String>)->String{x.unwrap()}")
         report(sample)
+        source.write_text("fn a(s:&String)->String{s.clone() + &*s} fn b(s:&String)->String{*s} fn c(s:&String)->String{*s}")
+        report(sample)
         source.write_text("pub fn f()->bool{1}")
-        report(sample, status=0)
+        report(sample, status=3)
         source.write_text("pub fn owned(x:String)->String{x.clone()}")
         audit = report(sample, "audit", "--tests", status=0)
         if audit["cases"][0]["category"] != "copy":

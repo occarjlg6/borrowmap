@@ -232,12 +232,12 @@ def evaluate(root, replay, cli, level, together, legacy):
                 invocation += ["--max-family", str(level)]
             invocation += ["--", *args]
         _, elapsed = check(root, args)
-        raw, duration, rc = run(invocation, root, (0,) if legacy else (0, 1))
+        raw, duration, rc = run(invocation, root, (0,) if legacy else (0, 1, 3))
         waits.append(duration - elapsed)
         report = json.loads(raw)
-        if not legacy and report.get("schema") != 3:
-            raise ValueError("Expected report schema 3")
-        if not legacy and rc != int(bool(report["cases"])):
+        if not legacy and report.get("schema") not in (3, 4):
+            raise ValueError("Expected report schema 3 or 4")
+        if not legacy and rc != (1 if report["cases"] else 3 if report.get("other") and report["schema"] == 4 else 0):
             raise ValueError("Report disagrees with process exit status")
         found = collections.defaultdict(list)
         for finding in report["cases"]:

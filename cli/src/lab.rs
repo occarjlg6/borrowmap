@@ -800,6 +800,50 @@ impl Lab<'_> {
         }
         Ok(())
     }
+    pub fn verify_plan(&mut self, plan: &apply::Plan) -> Result<()> {
+        let mut candidate = Candidate {
+            kind: Kind::Compiler,
+            edits: vec![],
+            origin: String::new(),
+            family: 0,
+            title: "combined changes".into(),
+        };
+        for choice in plan.choices() {
+            let change = Candidate::parse(self, choice).ok_or("Invalid or stale report edits")?;
+            candidate.edits.extend(change.edits);
+        }
+        let mut cache = BTreeMap::new();
+        rank::prepare(self, &mut candidate, &mut cache);
+        let mut job = Job::new(
+            candidate,
+            *plan.targets.first().ok_or("No targets")?,
+            String::new(),
+            &Value::Null,
+        );
+        job.related = plan.targets.iter().copied().collect();
+        self.execute(&[0], std::slice::from_mut(&mut job), &plan.report, &cache)?;
+        if job.fix["check"] != "ok" {
+            return Err(format!(
+                "The selected edits did not pass together. {}. {} No sources changed.",
+                name(&job.fix["proof"]),
+                name(&job.fix["error"])
+            ));
+        }
+        if self.opt.tests {
+            let selected = self.selected.clone();
+            let after = self.with_edits(&job.c, |ctx| {
+                testing::run(ctx, Some(&job.c), &BTreeSet::new(), &selected)
+            })?;
+            let result = testing::delta(&plan.report["tests"], &after);
+            if result["incomplete"] == true || result["new_failures"].as_u64().unwrap_or(0) > 0 {
+                return Err(format!(
+                    "Combined changes failed verification. {}. No sources changed.",
+                    testing::label(&result)
+                ));
+            }
+        }
+        Ok(())
+    }
     pub fn investigate(&mut self, report: &mut Value) -> Result<()> {
         let mut cache = BTreeMap::new();
         let mut jobs = self.cases(report, &mut cache)?;
@@ -903,6 +947,7 @@ impl Lab<'_> {
             }
         }
         let mut numbers = BTreeMap::new();
+        let token = name(&report["report_id"]).to_owned();
         for (i, mut fixes) in results.into_iter().enumerate() {
             let case = &mut report["cases"][i];
             fixes.sort_by_key(|(priority, f)| {
@@ -936,10 +981,16 @@ impl Lab<'_> {
                 if accepted > 0 && (!self.opt.audit || case["category"] == "copy") {
                     terminal::heading(self.opt.short);
                 }
-                for f in &list(&case["fixes"])[..accepted] {
-                    terminal::fix(self.root, f, self.opt.short);
+                let mut last = None;
+                for (idx, f) in list(&case["fixes"])[..accepted].iter().enumerate() {
+                    let tier = name(&f["tier"]);
+                    if last != Some(tier) {
+                        terminal::section(tier, self.opt.short);
+                        last = Some(tier);
+                    }
+                    terminal::fix(self.root, f, self.opt.short, idx == 0);
                 }
-                terminal::finish(case, self.opt.short);
+                terminal::finish(case, self.opt.short, &token);
             }
         }
         if self.opt.audit {

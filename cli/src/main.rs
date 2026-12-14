@@ -1,164 +1,18 @@
 //! Run the developer's compiler on a private copy. Only 'apply' edits the checkout.
+mod args;
 mod lab;
+use args::{parse, Options};
 mod terminal;
 use cargo_borrowmap::{apply, diagnostic, html, list, workspace};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 type Result<T> = std::result::Result<T, String>;
 
-const HELP: &str = r#"cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
-cargo borrowmap apply <number>
-cargo borrowmap audit [--diff REV] [--public] [--tests] [-- CARGO_CHECK_OPTIONS]
-
-Audit checks copies and overly strict private signatures on a clean build.
---diff limits it to changed lines in tracked files; --public lists API choices.
-
-Find ownership errors, try changes on a scratch copy, and rank what rustc accepts.
-  --format short        One finding per line, suitable for an editor
-  --json                Write schema 3 JSON on stdout
-  --open                Open the local report in the default browser
-  --html                Print the local report path
-  --tests               Also run tests before and after each accepted change
-  --manifest-path PATH  Start at this Cargo.toml
-  -p, --package NAME    Restrict the check to a member
-  --max-family N        Benchmark only. 0 for rustc hints, 1..8 to include families in order
-  -V, --version         Show version
-  -h, --help            Show help
-
-Only use trusted workspaces. Cargo can execute build scripts and procedural macros.
-Pass -- --offline to prevent Cargo downloads. Reports may contain private source.
-Exit 0 for no ownership errors, 1 for ownership errors, 2 for a tool failure.
-"#;
-
-struct Options {
-    json: bool,
-    short: bool,
-    open: bool,
-    html: bool,
-    tests: bool,
-    audit: bool,
-    public: bool,
-    diff: Option<String>,
-    apply: Option<usize>,
-    max: u8,
-    flags: Vec<String>,
-    manifest: Option<PathBuf>,
-}
-fn parse() -> Result<Options> {
-    let mut args = env::args().skip(1).peekable();
-    if args.peek().is_some_and(|s| s == "borrowmap") {
-        args.next();
-    }
-    let mut o = Options {
-        audit: false,
-        public: false,
-        diff: None,
-        json: false,
-        short: false,
-        open: false,
-        html: false,
-        tests: false,
-        apply: None,
-        max: 8,
-        flags: vec![],
-        manifest: None,
-    };
-    let mut pass = false;
-    while let Some(a) = args.next() {
-        let next = |arg: Option<String>| arg.ok_or_else(|| format!("{a} needs a value"));
-        match a.as_str() {
-            "--" if !pass => pass = true,
-            "--manifest-path" => o.manifest = Some(PathBuf::from(next(args.next())?)),
-            _ if a.starts_with("--manifest-path=") => {
-                o.manifest = Some(a["--manifest-path=".len()..].into())
-            }
-            _ if pass => o.flags.push(a),
-            "-h" | "--help" => {
-                print!("{HELP}");
-                std::process::exit(0)
-            }
-            "-V" | "--version" => {
-                println!("cargo-borrowmap {}", env!("CARGO_PKG_VERSION"));
-                std::process::exit(0)
-            }
-            "audit" => o.audit = true,
-            "--diff" => o.diff = Some(next(args.next())?),
-            "--public" => o.public = true,
-            "apply" if o.apply.is_none() => {
-                o.apply = Some(
-                    next(args.next())?
-                        .parse()
-                        .ok()
-                        .filter(|n: &usize| *n > 0)
-                        .ok_or("Expected a positive fix number")?,
-                )
-            }
-            "--json" => o.json = true,
-            "--tests" | "--verify-tests" => o.tests = true,
-            "--html" => o.html = true,
-            "--open" => o.open = true,
-            "--format" if next(args.next())? == "short" => o.short = true,
-            "--format=short" => o.short = true,
-            "--max-family" => {
-                o.max = next(args.next())?
-                    .parse()
-                    .ok()
-                    .filter(|n: &u8| *n <= 8)
-                    .ok_or("Use a family number from 0 to 8")?
-            }
-            "-p" | "--package" | "--target" | "--features" => {
-                o.flags.extend([a.clone(), next(args.next())?])
-            }
-            "--workspace"
-            | "--all-features"
-            | "--no-default-features"
-            | "--locked"
-            | "--offline"
-            | "--all-targets" => o.flags.push(a),
-            _ => {
-                return Err(format!(
-                    "Unexpected argument {a}. See cargo borrowmap --help."
-                ))
-            }
-        }
-    }
-    if o.json && (o.short || o.open) {
-        return Err("--json cannot be combined with --format short or --open".into());
-    }
-    if !o.audit && (o.diff.is_some() || o.public) {
-        return Err("Use --diff and --public with audit".into());
-    }
-    if o.apply.is_some()
-        && (o.audit || o.json || o.short || o.tests || o.open || o.html || !o.flags.is_empty())
-    {
-        return Err("Use cargo borrowmap apply <number> by itself".into());
-    }
-    for f in &o.flags {
-        if matches!(
-            f.split('=').next(),
-            Some(
-                "--target-dir"
-                    | "--message-format"
-                    | "--build-dir"
-                    | "--artifact-dir"
-                    | "--unit-graph"
-                    | "--help"
-                    | "--version"
-                    | "-h"
-                    | "-V"
-                    | "--"
-            )
-        ) {
-            return Err(format!("BorrowMap reserves the build directory and JSON message stream. Unsupported cargo option {f}"));
-        }
-    }
-    Ok(o)
-}
 fn cargo(root: &Path) -> Command {
     let mut c = Command::new("cargo");
     c.current_dir(root)
@@ -207,6 +61,40 @@ fn run() -> Result<i32> {
         Some(_) => return Err("--manifest-path must name a Cargo.toml file".into()),
         None => cwd,
     };
+    if let Some(req) = &opt.request {
+        let root = apply::locate(&start)?;
+        let _guard = workspace::lock(&root)?;
+        let plan = apply::load(&root, &req.numbers, req.token.as_deref())?;
+        if req.preview {
+            for fix in plan.choices() {
+                terminal::show(fix);
+            }
+            if req.numbers.len() > 1 {
+                println!("Individual previews. Applying will check the combination in scratch.");
+            }
+        } else {
+            if req.numbers.len() > 1 || plan.choices().any(|f| f["batch"].as_u64().unwrap_or(1) > 1)
+            {
+                recheck(&root, &plan)?;
+            }
+            apply::commit(&root, &plan)?;
+            let numbers = req
+                .numbers
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            println!(
+                "Applied {} {numbers}. Review the diff and rerun your check.",
+                if req.numbers.len() == 1 {
+                    "fix"
+                } else {
+                    "fixes"
+                }
+            );
+        }
+        return Ok(0);
+    }
     let original = metadata(&start)?;
     let root = Path::new(
         original["workspace_root"]
@@ -214,11 +102,6 @@ fn run() -> Result<i32> {
             .ok_or("Missing workspace root")?,
     );
     let _guard = workspace::lock(root)?;
-    if let Some(n) = opt.apply {
-        apply::run(root, n)?;
-        println!("Applied fix {n}. Review the diff and rerun your check.");
-        return Ok(0);
-    }
     if let Err(e) = apply::invalidate(root) {
         eprintln!("Cannot invalidate apply receipt: {e}")
     }
@@ -244,7 +127,19 @@ fn run() -> Result<i32> {
         .to_string();
     let mut ctx = lab::Lab::new(root, &scratch, &inside, &info, &opt);
     let mut report = ctx.analyze()?;
-    report["by"] = json!({"judge":"rustc","version":version,"command":ctx.baseline_command()});
+    report["by"] = json!({"judge":"rustc","version":version,"command":args::display_command(),"check":ctx.baseline_command()});
+    report["invocation"] = json!({"cwd":relative,"flags":opt.flags,"tests":opt.tests});
+    report["report_id"] = json!(
+        &apply::hash(
+            format!(
+                "{}-{:?}-{}",
+                root.display(),
+                SystemTime::now(),
+                std::process::id()
+            )
+            .as_bytes()
+        )[..16]
+    );
     report["timestamp"] = json!(SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -254,8 +149,8 @@ fn run() -> Result<i32> {
         .iter()
         .map(|p| &p["name"])
         .collect::<Vec<_>>());
-    let found = !list(&report["cases"]).is_empty();
     ctx.investigate(&mut report)?;
+    let found = !opt.audit && !list(&report["cases"]).is_empty();
     report["inputs"] = json!(inputs);
     let page = dir.join("index.html");
     let bytes = serde_json::to_vec(&report).map_err(|e| e.to_string())?;
@@ -277,7 +172,37 @@ fn run() -> Result<i32> {
     if opt.open {
         open(&page)?
     }
-    Ok(i32::from(found))
+    Ok(if found {
+        1
+    } else if !list(&report["other"]).is_empty() {
+        3
+    } else {
+        0
+    })
+}
+
+// Two disjoint text changes may conflict semantically. Reuse the
+// authenticated selection, including its features and working directory.
+fn recheck(root: &Path, plan: &apply::Plan) -> Result<()> {
+    let invocation = &plan.report["invocation"];
+    let opt = Options {
+        flags: serde_json::from_value(invocation["flags"].clone()).map_err(|e| e.to_string())?,
+        tests: invocation["tests"] == true,
+        audit: plan.report["audit"] == true,
+        ..Default::default()
+    };
+    let original = metadata(root)?;
+    let (scratch, _) = workspace::sync_project(root, &original)?;
+    let inside = scratch.join(
+        invocation["cwd"]
+            .as_str()
+            .ok_or("Missing check directory")?,
+    );
+    let meta = metadata(&inside)?;
+    if Path::new(meta["workspace_root"].as_str().unwrap_or_default()) != scratch {
+        return Err("Unexpected check directory".into());
+    }
+    lab::Lab::new(root, &scratch, &inside, &meta, &opt).verify_plan(plan)
 }
 
 fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
@@ -293,7 +218,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     let mut failed = BTreeSet::new();
     let mut compiled = BTreeSet::new();
     for line in out.stdout.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
-        let Ok(record) = serde_json::from_slice::<Value>(line) else {
+        let Ok(mut record) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
         if record["reason"] == "build-finished" {
@@ -318,10 +243,11 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
             .get(record["package_id"].as_str().unwrap_or_default())
             .copied()
             .unwrap_or("dependency");
-        let message = &record["message"];
+        let message = &mut record["message"];
         if message["level"] != "error" {
             continue;
         }
+        cargo_borrowmap::normalize_paths(root, message);
         failed.insert(package);
         if !seen.insert((
             package,
@@ -368,7 +294,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
         )
     });
     Ok(
-        json!({"version":3,"schema":3,"cases":cases,"other":other,"ok":out.status.success(),
+        json!({"version":4,"schema":4,"cases":cases,"other":other,"ok":out.status.success(),
         "compiled_packages":compiled,"failed_packages":failed,"outside":[]}),
     )
 }
@@ -377,7 +303,7 @@ fn main() {
     match run() {
         Ok(status) => std::process::exit(status),
         Err(e) => {
-            eprintln!("BorrowMap: {e}");
+            eprintln!("BorrowMap: {}", terminal::clean(&e));
             std::process::exit(2)
         }
     }

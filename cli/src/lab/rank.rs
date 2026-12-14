@@ -110,6 +110,20 @@ impl CandidateKind {
     /// rustc provides suggested byte replacements without an operation
     /// discriminant. Recognize only exact known hints. Everything else is review.
     pub fn compiler(edits: &[Edit]) -> Self {
+        // rustc may remove a dereference or parenthesize an expression
+        // in separate edits while appending the clone.
+        if edits
+            .iter()
+            .any(|e| matches!(e.replacement.trim(), ".clone()" | ").clone()"))
+            && edits.iter().all(|e| {
+                matches!(
+                    (e.before().trim(), e.replacement.trim()),
+                    ("", ".clone()" | ").clone()" | "(") | ("*", "")
+                )
+            })
+        {
+            return Self::Clone;
+        }
         let [e] = edits else { return Self::Compiler };
         match (e.before().trim(), e.replacement.trim()) {
             ("", ".clone()" | ".cloned()") => Self::Clone,

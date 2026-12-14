@@ -41,11 +41,11 @@ def invoke(binary, root, args, through):
         timeout=1800,
     )
     elapsed = time.monotonic() - t
-    if p.returncode not in (0, 1):
+    if p.returncode not in (0, 1, 3):
         raise RuntimeError(p.stderr.decode(errors="replace")[-2000:])
     report = json.loads(p.stdout)
-    if report.get("schema") != 3:
-        raise RuntimeError("The benchmark needs schema 3 JSON")
+    if report.get("schema") not in (3, 4):
+        raise RuntimeError("The benchmark needs schema 3 or 4 JSON")
     return elapsed, report
 
 
