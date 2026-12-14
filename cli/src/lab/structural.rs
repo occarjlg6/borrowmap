@@ -4,7 +4,121 @@
 use super::*;
 use syn::{spanned::Spanned, visit::Visit, Block, Expr, Pat, Signature, Stmt, Type};
 
-pub(super) fn guidance(case: &Value) -> String {
+/// Tailor the next step only when we can identify the expression in
+/// this file. Compiler text and labels can change across Rust releases.
+#[derive(Default)]
+struct Guidance {
+    pos: usize,
+    loop_source: Option<String>,
+    method: Option<String>,
+    binding: Option<String>,
+    closure: bool,
+    indices: Option<String>,
+    call: Option<String>,
+}
+
+impl<'a> Visit<'a> for Guidance {
+    fn visit_expr_for_loop(&mut self, e: &'a syn::ExprForLoop) {
+        if e.body.span().byte_range().contains(&self.pos) {
+            let mut receiver = e.expr.as_ref();
+            loop {
+                match receiver {
+                    Expr::Reference(r) => receiver = &r.expr,
+                    Expr::MethodCall(m) => receiver = &m.receiver,
+                    Expr::Path(p) => {
+                        self.loop_source = p.path.get_ident().map(ToString::to_string);
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+        }
+        syn::visit::visit_expr_for_loop(self, e);
+    }
+    fn visit_expr_method_call(&mut self, e: &'a syn::ExprMethodCall) {
+        if e.span().byte_range().contains(&self.pos) {
+            self.method = Some(e.method.to_string());
+        }
+        syn::visit::visit_expr_method_call(self, e);
+    }
+    fn visit_local(&mut self, l: &'a syn::Local) {
+        if l.span().byte_range().contains(&self.pos) {
+            if let Pat::Ident(i) = &l.pat {
+                self.binding = Some(i.ident.to_string());
+            }
+        }
+        syn::visit::visit_local(self, l);
+    }
+    fn visit_expr_closure(&mut self, e: &'a syn::ExprClosure) {
+        self.closure |= e.span().byte_range().contains(&self.pos);
+        syn::visit::visit_expr_closure(self, e);
+    }
+    fn visit_expr_index(&mut self, e: &'a syn::ExprIndex) {
+        if e.span().byte_range().contains(&self.pos) {
+            if let Expr::Path(p) = e.expr.as_ref() {
+                self.indices = p.path.get_ident().map(ToString::to_string);
+            }
+        }
+        syn::visit::visit_expr_index(self, e);
+    }
+    fn visit_expr_call(&mut self, e: &'a syn::ExprCall) {
+        if e.span().byte_range().contains(&self.pos) {
+            if let Expr::Path(p) = e.func.as_ref() {
+                self.call = p.path.get_ident().map(ToString::to_string);
+            }
+        }
+        syn::visit::visit_expr_call(self, e);
+    }
+}
+fn specific(ctx: &mut Lab<'_>, case: &Value) -> Option<String> {
+    let code = name(&case["code"]);
+    let pins = list(&case["pins"]);
+    let guard = (case["kind"] == "send")
+        .then(|| {
+            pins.iter()
+                .find(|p| p["role"] == "capture" && name(&p["label"]).contains("Guard"))
+        })
+        .flatten();
+    let pin = guard
+        .or_else(|| {
+            if code == "E0382" {
+                pins.iter()
+                    .find(|p| name(&p["label"]).contains("moved here"))
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| primary(case));
+    let src = ctx.original(pin["file"].as_str()?)?;
+    let mut g = Guidance {
+        pos: pin["byte_start"].as_u64()? as usize,
+        ..Default::default()
+    };
+    g.visit_file(&syntax::parse(&src).ok()?);
+    if guard.is_some() {
+        let binding = g.binding?;
+        let line = pins.iter().find(|p| p["role"] == "await")?["line"].as_u64()?;
+        return Some(format!("End the scope of `{binding}` before .await on line {line}. If you need the lock again, extract the required value first and reacquire it afterwards. Check for intervening writes."));
+    }
+    match (code, g.loop_source, g.method) {
+        ("E0502"|"E0499", Some(v), Some(m)) if matches!(m.as_str(),"push"|"insert"|"extend") =>
+            Some(format!("The iterator keeps `{v}` borrowed. Record pending additions during the loop and call `{m}` after iteration finishes. Check whether new elements should be visited.")),
+        ("E0502"|"E0499", Some(v), Some(m)) if matches!(m.as_str(),"remove"|"clear"|"pop") =>
+            Some(format!("The iterator keeps `{v}` borrowed. If the removal decision depends only on each element, consider `{v}.retain(...)`. Otherwise collect the keys to remove after the loop.")),
+        ("E0499"|"E0502", _, _) if g.indices.is_some() =>
+            Some(format!("Check whether the two accesses to `{}` overlap. For disjoint slices, use `split_at_mut`. For indices, validate bounds and distinctness first.",g.indices?)),
+        ("E0382",_,_) if g.call.is_some() =>
+            Some(format!("Check if `{}` needs ownership. If it only reads its argument, let it take a reference and update its callers. Otherwise decide which use needs a separate owned value.",g.call?)),
+        ("E0515",_,_) if g.closure =>
+            Some("The closure returns a reference to storage that ends during the call. Return an owned value or borrow from data kept by the caller.".into()),
+        _ => None,
+    }
+}
+
+pub(super) fn guidance(ctx: &mut Lab<'_>, case: &Value) -> String {
+    if let Some(advice) = specific(ctx, case) {
+        return advice;
+    }
     if name(&primary(case)["file"]).starts_with("<OUT_DIR>") {
         return "The error originates in generated Rust. Check build.rs or the generator inputs. Changes to the generated file would be lost on the next build.".into();
     }

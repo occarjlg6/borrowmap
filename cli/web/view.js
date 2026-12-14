@@ -491,6 +491,7 @@
           : 'Inspect the compiler message and check the requested lifetime or ownership at the highlighted site.';
       area.append(div('empty', el('b', '', heading), div('', c.guidance || fallback)));
     }
+    if (c.omitted_candidates) area.append(div('muted', c.omitted_candidates + ' alternatives skipped at the six-candidate limit.'));
     if (other.length) {
       const rows = other.map((f) =>
         disclosure(f.check + ' · ' + f.title, el('pre', 'reason', f.error || f.proof), f.patch && patch(f)),

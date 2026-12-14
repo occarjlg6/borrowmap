@@ -85,6 +85,7 @@
         "code": {"type": "string"},
         "title": {"type": "string"},
         "function": {"type": "string"},
+        "omitted_candidates": {"$ref": "#/$defs/count"},
         "rendered": {"type": ["string", "null"]},
         "category": {"enum": ["copy", "private", "public"]},
         "guidance": {"type": "string"},

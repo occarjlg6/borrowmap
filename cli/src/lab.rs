@@ -659,6 +659,18 @@ impl Lab<'_> {
             }
         }
         jobs.sort_by_key(|j| (j.idx, j.priority, j.c.edits.len(), j.c.family));
+        // Bound speculative builds per finding. Preserve every diagnostic
+        // and make truncation explicit rather than implying exhaustive search.
+        let mut planned = vec![0; list(&report["cases"]).len()];
+        jobs.retain(|job| {
+            planned[job.idx] += 1;
+            planned[job.idx] <= 6
+        });
+        for (i, n) in planned.into_iter().enumerate() {
+            if n > 6 {
+                report["cases"][i]["omitted_candidates"] = json!(n - 6);
+            }
+        }
         Ok(jobs)
     }
 
@@ -974,7 +986,7 @@ impl Lab<'_> {
             let accepted = fixes.iter().take_while(|(_, f)| f["check"] == "ok").count();
             case["fixes"] = Value::Array(fixes.into_iter().map(|(_, f)| f).collect());
             if accepted == 0 {
-                case["guidance"] = json!(structural::guidance(case));
+                case["guidance"] = json!(structural::guidance(self, case));
             }
             if !self.opt.json && (!self.opt.audit || accepted > 0) {
                 if self.opt.audit || i != 0 {

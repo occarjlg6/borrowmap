@@ -468,3 +468,23 @@ fn f(s:&mut Store<String>){let t=s.view(); s.value.clear(); println!("{t}");}
         .iter()
         .any(|f| f["kind"] == "EffectOrder" && f["check"] == "ok"));
 }
+
+#[test]
+fn no_fix_guidance_names_the_collection_in_the_actual_loop() {
+    let dir = Fixture::new(
+        "loop_advice",
+        r#"
+        fn extend(scores: &mut Vec<i32>) {
+            for score in scores.iter() {
+                if *score == 2 { scores.push(4); }
+            }
+        }
+    "#,
+    );
+    let r = cli(&dir.0, &[]);
+    let hint = r["cases"][0]["guidance"].as_str().unwrap();
+    assert!(
+        hint.contains("`scores`") && hint.contains("`push`"),
+        "{hint}"
+    );
+}

@@ -549,6 +549,11 @@ pub fn finish(case: &Value, short: bool, token: &str) {
         if case["kind"] != "audit" && !checked {
             out.push_str(&format!("  No local fix found · {} tried\n", fixes.len()));
         }
+        if let Some(n) = case["omitted_candidates"].as_u64() {
+            emit(&format!(
+                "  Skipped {n} additional candidates at the six-candidate limit.\n"
+            ));
+        }
         if let Some(hint) = case["guidance"].as_str() {
             out.push_str(&format!("  {}\n", clean(hint)));
         }
