@@ -1,0 +1,285 @@
+{
+  "rust_revision": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+  "sources": [
+    {
+      "path": "tests/ui/borrowck/borrowck-escaping-closure-error-1.rs",
+      "sha256": "e8ac1c640c603712c64a70595e9d805988f56eaa66198a6fb273e4bc6b4726dd",
+      "family": "E0373",
+      "edition": "2015",
+      "code": "E0373"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-escaping-closure-error-2.rs",
+      "sha256": "f6ace8e40838fd078a0ca4a3dff16e365a1f90e701bf0774f05fc83195e19c98",
+      "family": "E0373",
+      "edition": "2015",
+      "code": "E0373"
+    },
+    {
+      "path": "tests/ui/closures/2229_closure_analysis/diagnostics/borrowck/borrowck-3.rs",
+      "sha256": "1459f0bfcbfba0fd4c3fb1c52b4ccebc804bd5975a3cfee9d3e71f43d12ce933",
+      "family": "E0373",
+      "edition": "2021",
+      "code": "E0373"
+    },
+    {
+      "path": "tests/ui/async-await/issues/issue-66958-non-copy-infered-type-arg.rs",
+      "sha256": "e1a33cbfa73a405a368f53418af9e9d48f44e827cd62273d8ed15627bb91fdf3",
+      "family": "E0382",
+      "edition": "2018",
+      "code": "E0382"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-consume-unsize-vec.rs",
+      "sha256": "c2fa3f71c5908e134281700c49f07017064bba9d87ebfc0f7bb49d5a50416104",
+      "family": "E0382",
+      "edition": "2015",
+      "code": "E0382"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-loan-in-overloaded-op.rs",
+      "sha256": "1bf4658bcb28ce87077fba4239e9f980416f65f3cbdfd4951450ae3622741925",
+      "family": "E0382",
+      "edition": "2015",
+      "code": "E0382"
+    },
+    {
+      "path": "tests/ui/borrowck/cloning-in-async-block-121547.rs",
+      "sha256": "9ee4026a7525d3d4abd6a9d39da3b6559d235257de52ad1d27f2c01d674f7ec5",
+      "family": "E0382",
+      "edition": "2021",
+      "code": "E0382"
+    },
+    {
+      "path": "tests/ui/borrowck/moved-into-question-mark.rs",
+      "sha256": "55c1dfdc8f4b4738b62adfd55e13ccd736a937e0425a509ba428311e3efc8012",
+      "family": "E0382",
+      "edition": "2015",
+      "code": "E0382"
+    },
+    {
+      "path": "tests/ui/borrowck/moved-value-in-thread-loop-12041.rs",
+      "sha256": "0589994e28db9ecd83dd5d2ec635bf65e4d0dee70a3270f23f81ccf020607870",
+      "family": "E0382",
+      "edition": "2015",
+      "code": "E0382"
+    },
+    {
+      "path": "tests/ui/closures/2229_closure_analysis/diagnostics/closure-origin-multi-variant-diagnostics.rs",
+      "sha256": "1f551922cd2e038fd3459d4968716487631de623be68d1a9b465fbd1bc510166",
+      "family": "E0382",
+      "edition": "2021",
+      "code": "E0382"
+    },
+    {
+      "path": "tests/ui/closures/2229_closure_analysis/diagnostics/closure-origin-struct-diagnostics.rs",
+      "sha256": "a3c83b99c781887b2d7953a15a9332fff8e1b787ca2ebb87d3124b23618da84b",
+      "family": "E0382",
+      "edition": "2021",
+      "code": "E0382"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-anon-fields-struct.rs",
+      "sha256": "8fd94b363f29a44ad27838f8cef37ff484ef15cd02d3ca00c30767379af41b88",
+      "family": "E0499",
+      "edition": "2015",
+      "code": "E0499"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-anon-fields-tuple.rs",
+      "sha256": "738b12fe1c01f3c9129cfd1cfbdd07688a393ca8a70fb286f205c4024cd03282",
+      "family": "E0499",
+      "edition": "2015",
+      "code": "E0499"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-borrow-mut-object-twice.rs",
+      "sha256": "b0c22d69d42560c9a56da59feff945e62916a87ed7d7f25768df125029500580",
+      "family": "E0499",
+      "edition": "2015",
+      "code": "E0499"
+    },
+    {
+      "path": "tests/ui/borrowck/deref-and-mut-borrow-conflict.rs",
+      "sha256": "8d2470729b6a3d5deb2b5febe43483558f174182daf3d29a25e520da65fef904",
+      "family": "E0499",
+      "edition": "2015",
+      "code": "E0499"
+    },
+    {
+      "path": "tests/ui/borrowck/issue-51117.rs",
+      "sha256": "fd40945a037656ba534782479575ba493d4b81f58b4af4fab4b6ef6f969236eb",
+      "family": "E0499",
+      "edition": "2015",
+      "code": "E0499"
+    },
+    {
+      "path": "tests/ui/borrowck/multiple-mutable-borrows-error-65131.rs",
+      "sha256": "f08ce3cb2629f17ee15848531a13278ca22cfc040fcdc6d826752b6b143928dc",
+      "family": "E0499",
+      "edition": "2015",
+      "code": "E0499"
+    },
+    {
+      "path": "tests/ui/borrowck/two-phase-sneaky.rs",
+      "sha256": "d1f12817f09875867da2386880649732987257a346a3b954c0df59cbb3135547",
+      "family": "E0499",
+      "edition": "2015",
+      "code": "E0499"
+    },
+    {
+      "path": "tests/ui/closures/2229_closure_analysis/diagnostics/borrowck/borrowck-1.rs",
+      "sha256": "8d74009110dad0abf8b84990120e1d07a77af621cff4381c922f5b170ea33a42",
+      "family": "E0499",
+      "edition": "2021",
+      "code": "E0499"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-lend-flow-if.rs",
+      "sha256": "3c6c9764cb282308be856edff215b747c8d449afff90c450a7176f30d9c14e58",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-lend-flow.rs",
+      "sha256": "e8a19e003caa401411eaabf943cf6a42b12d96392a998d90d93c5dda40b58f8d",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-loan-blocks-mut-uniq.rs",
+      "sha256": "89a31ade912d13975cfeff65478edc5affa1aef4b1593b01fd3cf6ad3bbd044e",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-loan-vec-content.rs",
+      "sha256": "09a7fc84556e4b21a3f0bdc699f95bc700baeeef44ce01edbb425dcc63901835",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/borrowck-swap-mut-base-ptr.rs",
+      "sha256": "74c94106cb3be709f6d4f9c2cad8940bf2605718943844834ef2f2570cc4222f",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/closure-borrow-conflict-11192.rs",
+      "sha256": "0eb94f1ecf919641d88fad4f63cc5f3c779ca12c0414d6120fac672c7549fe4b",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/immutable-borrow-prevents-mut-method.rs",
+      "sha256": "ff9aea6927fecceb21f475fec4774ec353b9b8c36cede9f6a4cdb9f7b5ddd0a2",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/issue-47646.rs",
+      "sha256": "f009d1353fae01cc61de24d33604feebe25303bf8b33779deecde41f7415f84a",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/issue-82462.rs",
+      "sha256": "883ed7df7e9e5b78c05cd96074e56fab9771875cf56d1b4033cdf9d08e6a6cb4",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/suggest-storing-local-var-for-vector.rs",
+      "sha256": "a02b1602ad4283462b1430929a9f28212b1878deb600282d143b7908a8a39492",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/borrowck/two-phase-cannot-nest-mut-self-calls.rs",
+      "sha256": "46753ddbadb0b8559947b1a9c832156c5d6b5df21f8bdbd34cb3b68c8fc90c25",
+      "family": "E0502",
+      "edition": "2015",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/closures/2229_closure_analysis/diagnostics/borrowck/borrowck-closures-mut-and-imm.rs",
+      "sha256": "ad558eafb71d531e1554840dc1ffc9aa9085a5c521b4715d7722678366bc94ab",
+      "family": "E0502",
+      "edition": "2021",
+      "code": "E0502"
+    },
+    {
+      "path": "tests/ui/nll/issue-30438-a.rs",
+      "sha256": "4876b96b043ea419f1c9b787b6698316567ba05b4ccd7044edd45172594c6c2d",
+      "family": "E0515",
+      "edition": "2015",
+      "code": "E0515"
+    },
+    {
+      "path": "tests/ui/regions/regions-close-object-into-object-1.rs",
+      "sha256": "df15a192f714b3f01115f6790d2eae219c3e9d876fa7f2c2918778e90ff483d5",
+      "family": "E0515",
+      "edition": "2015",
+      "code": "E0515"
+    },
+    {
+      "path": "tests/ui/borrowck/issue-7573.rs",
+      "sha256": "cd44d30aeed14623acc8436c02a98dd5240d2b954b8a7d639bf2466982117a4a",
+      "family": "E0521",
+      "edition": "2015",
+      "code": "E0521"
+    },
+    {
+      "path": "tests/ui/nll/issue-54779-anon-static-lifetime.rs",
+      "sha256": "123e0cc215e16ca07b1a508ed7820333f885db50a9d69ec9efb6d5d7958bb7d2",
+      "family": "E0521",
+      "edition": "2015",
+      "code": "E0521"
+    },
+    {
+      "path": "tests/ui/nll/issue-52663-trait-object.rs",
+      "sha256": "e1d476822fc743fa101102e3ca503c5d9b493c1a98a78f799fe18164ca15c648",
+      "family": "E0597",
+      "edition": "2015",
+      "code": "E0597"
+    },
+    {
+      "path": "tests/ui/nll/issue-68550.rs",
+      "sha256": "cc8ba16652f105bd88371c26ab1e288c128daec3e42044ce3a37f958b5c3f6ab",
+      "family": "E0597",
+      "edition": "2015",
+      "code": "E0597"
+    },
+    {
+      "path": "tests/ui/async-await/async-fn/suggest-constrain.rs",
+      "sha256": "6fc3bc1eee22a13c61b983ba89b2607d5e786f805bea25ccf950a3cda583b299",
+      "family": "Send",
+      "edition": "2015",
+      "code": "E0277"
+    },
+    {
+      "path": "tests/ui/async-await/field-assign-nonsend.rs",
+      "sha256": "34c900685602b04d5ca2b5c4eba03d9bb79ce966c5e88c8aaa92e655cf18970c",
+      "family": "Send",
+      "edition": "2021",
+      "code": ""
+    },
+    {
+      "path": "tests/ui/async-await/issue-86507.rs",
+      "sha256": "dffedd543a21e3e8a405908f1f4e808ceb61dabefaab9cc311c99b76166fd76b",
+      "family": "Send",
+      "edition": "2018",
+      "code": ""
+    }
+  ]
+}
