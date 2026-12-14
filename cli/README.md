@@ -1,47 +1,81 @@
 # Using cargo-borrowmap
 
-Run `cargo install --locked --path cli` from the repository root. Check `cargo borrowmap --version`. The tested build uses stable Rust on Linux. See [measurements](../docs/Results.md) for the recorded toolchain. This private preview has no crates.io release.
+Build this private preview with stable Rust 1.89 or later. From the repository root, run `cargo install --locked --path cli` and verify `cargo borrowmap --version`. The package is unpublished. The [quick start](../README.md#quick-start) demonstrates the command in a small workspace.
 
-## Choose a scope
+## Inspect a project
+
+Use a trusted checkout. Save your editor buffers first. BorrowMap reads files on disk and runs the installed compiler with Cargo.
 
 | Command | Result |
 | --- | --- |
-| `cargo borrowmap` | Report the cause and ranked changes in the terminal. |
-| `cargo borrowmap -- -p api --features tls --all-targets` | Check a package with its normal Cargo options. |
+| `cargo borrowmap` | Trace the compiler error and show ranked changes, including a compact diff for the first available fix. |
+| `cargo borrowmap -- -p api --features tls --all-targets` | Check a package with its usual Cargo options. |
 | `cargo borrowmap --manifest-path path/to/Cargo.toml` | Start at that manifest’s directory. |
 | `cargo borrowmap -- --workspace --locked --offline` | Select the workspace and prevent Cargo downloads and dependency resolution changes. |
-| `cargo borrowmap --format short` | One line per finding with the first available apply command. |
-| `cargo borrowmap --json` | Print the [schema 3](../docs/Protocol.md) report on stdout. |
-| `cargo borrowmap --html` | Print the local report path. Use `--open` to also launch the system browser. |
-| `cargo borrowmap --tests` | Compare per-package tests before and after each accepted change. |
-| `cargo borrowmap apply 1` | Write the numbered patch after checking its report receipt and original file hashes. |
+| `cargo borrowmap --format short` | One line per finding. A change that needs review points to its preview. |
+| `cargo borrowmap --json` | Print a [schema 4](../docs/Protocol.md) report on stdout. |
+| `cargo borrowmap --html` | Print the local report path. Use `--open` to launch the system browser. |
+| `cargo borrowmap --verify-tests` | Compare selected package tests before and after each accepted change. This runs project code. |
+| `cargo borrowmap -- --tests` | Pass the test-target selector to `cargo check`. This compiles test targets without running the tests. |
 
-The separator forwards check flags. BorrowMap controls the JSON stream and build directory, handles the manifest path itself and adds `--keep-going` to collect failures across targets. It does not force lock, offline, feature or all-target settings. The command does not read unsaved editor buffers. If the project needs a particular toolchain, select it as usual.
+The separator forwards check flags. `-p`, `--workspace`, `--offline`, `--locked` and common target and feature options also work before it. BorrowMap handles the manifest, JSON message format and trial build directory and adds `--keep-going`. Use the same toolchain and flags as the failure. Slow interactive checks print progress on stderr. Captured streams, short format and JSON omit progress. Use `NO_COLOR=1` to disable colored terminal output and links.
 
-**Exit status** is `0` when no ownership error was found, `1` when ownership errors were found and `2` for a tool or invocation failure. A non-ownership compiler error is still printed. For automation that requires a successful build, check `ok` in the report or run Cargo itself. Applying a change has its own success or failure status.
+**Exit status for analysis** is `0` for a clean compiler check, `1` for any ownership error, `2` for invocation or tool failure, and `3` for other compiler errors alone. A mix of error types returns `1` and lists the other errors separately. An audit is advisory. Preview and apply return `0` for success or `2` for failure. Inspect test results separately. An analysis exit code describes the original compiler check, even when a candidate resolves the error.
 
-## Read the result
+## Read and compare
 
-A successful change made the target diagnostic disappear without a new diagnostic in that check. `resolved` can coexist with unrelated errors. A partial fix exposed another problem in the same function. A rejected one left the problem or introduced another error elsewhere. A site that could not be confirmed active is unverified. Only a numbered proposal can be applied. No local fix means the attempted changes did not produce an accepted answer. It is not a claim that no solution exists.
+1. Follow the numbered code locations in the terminal or **Source trace**. In the HTML, click a step to focus it, or use the left and right arrows. **Context** expands the nearby lines. Open the original compiler message for the complete wording.
+2. Select an option under **Checked fixes**. The first diff names the changed file. **Checked** names packages that were part of the trial. A library change can trigger additional checks of callers outside your package selection.
+3. Choose **Compare 2** for the effects, API changes, allocation risks, test outcomes and two diffs. Escape returns to the choices. Use `?` for all shortcuts. On small screens the two diffs stack.
+4. Review the diff, warnings and scope. Tests can pass without covering your change. The visible timestamp and optional Git revision give context for the saved snapshot. A star indicates tracked Git changes at analysis time. Save and rerun after editing.
 
-`--tests` skips packages already failing to compile on the baseline, reports skipped packages, preserves pre-existing failure names and withholds apply numbers when the test run is incomplete or detects new failures. The harness expects normal Cargo test output and exact workspace member names. Custom runners, flaky tests and integration environments need a separate check. Tests can have external side effects. Run your full suite after applying.
+A successful trial removes the target diagnostic without a new observed error in its checked scope. `resolved` can coexist with unrelated errors. A batch groups independent function bodies. Its remaining count refers to the other baseline diagnostics outside that function. Applying a member of a batch triggers a separate check.
+
+- **Local changes** come first. Review any copy, drop or evaluation behavior before choosing.
+- **Review behavior or API changes** includes changes to public signatures, execution order, panic conditions or locking. When only these are available, the CLI directs you to inspect the diff.
+- **Review only** includes test regressions, incomplete comparisons and advisory API decisions. These have no apply number. **Other attempts** explains partial, rejected or unverified proposals.
+- **No local fix found** means this bounded search found no eligible edit. Follow the advice at the diagnostic or inspect the compiler’s own suggestions. The [verification model](../docs/Protocol.md) explains the limits.
+
+## Preview and apply
+
+```sh
+cargo borrowmap show 1 2
+cargo borrowmap diff 1
+cargo borrowmap apply --dry-run 1
+```
+
+`show` and its alias `diff` read the latest local report. They can display mutually exclusive alternatives. The dry run checks that your selection can be staged together. All three are read-only and skip compilation. A dry run of multiple choices prints individual edits. Combined compiler checks happen during actual application.
+
+Use the command shown in your report, including `--report` and its ID when copying between terminals. For two **independent** changes, an example is `cargo borrowmap apply 1 3`. Repeated numbers, alternatives for one error and overlapping edits are refused. One patch that resolves multiple diagnostics has one number. Select it once.
+
+The tool checks a combination in the private copy and repeats test verification if the original analysis requested it. It then verifies the report and inputs again, stages every file and replaces each by rename. A successful apply consumes the authorization for that report. Always inspect `git diff` and rerun the original `cargo check` and relevant tests.
+
+## What test verification covers
+
+`--tests` before the separator is a compatibility alias for `--verify-tests`. The latter is clearer. The test runner keeps the selected package scope even when a public change requires additional compiler checks. It records skipped baseline packages, existing failures and new failures. If a previously unbuildable package has a failing test after a change, there is no passing baseline for it. BorrowMap conservatively withholds the apply number for that failure.
+
+Zero executed tests provide no behavioral evidence. An incomplete harness or a newly observed failure blocks the change. Custom runners, flaky tests and services needed by integration tests warrant a separate check. Use exact member names for per-package verification. Running tests can have external effects.
 
 ## Experimental clean-build audit
 
 ```sh
-cargo borrowmap audit --diff HEAD --tests -- --offline
+cargo borrowmap audit --diff HEAD --verify-tests -- --offline
 cargo borrowmap audit --public
 ```
 
-A clean baseline is required. `--diff REV` considers edited lines in tracked files relative to the revision. Untracked files are excluded in this mode. Copy removals may have a patch. Private signature findings are suggestions for review. Public signature findings are hidden unless `--public` is set and are always API decisions. Removing a custom `Clone` can change behavior even if a check succeeds. This optional command is separate from the normal repair flow. Whether it belongs in the product remains an owner decision.
+A clean baseline is required. `--diff REV` considers edited lines of tracked files relative to the revision. Copy removals may have a patch. Private signature findings remain advisory. `--public` includes public API decisions for review. Removing a custom `Clone` can change behavior even if a check succeeds. The audit has a 128 MiB source budget charged by unique file.
 
-## Local files and trust
+## Troubleshooting
 
-- The workspace root holds `target/borrowmap/{scratch,index.html,latest.json}`. The mirror and compiler artifacts are reused. It omits `target` and `.git` directories, rejects links and special files, and limits mirrored files to 512 MiB total. Edited files must be ordinary workspace Rust files no larger than 2 MiB. Absolute paths, dependencies outside the workspace, generated code and build scripts relying on a particular checkout layout can prevent faithful reproduction.
-- The HTML and JSON can contain file paths, source excerpts, compiler output and patches. The scratch tree can contain ignored local files. Keep this directory private. Removing `target/borrowmap` while no command is running clears the report and cache. This does not undo an applied edit.
-- The receipt is a SHA-256 digest under the user’s state directory, normally `$XDG_STATE_HOME/borrowmap` or `$HOME/.local/state/borrowmap` on Unix. A copied or manually changed report cannot authorize an edit. Without a usable state directory the command can still show results.
-- Source files are replaced individually using staged writes. On a reported error the tool attempts rollback. A crash can interrupt a multi-file change. Use version control. The digest guards the edited files only. Recheck if the build configuration or another package changes.
-- A scratch tree isolates source edits. Cargo, tools and tests retain your operating-system permissions, including access to the network. `--offline` controls Cargo dependency downloads. Never run this on an untrusted repository.
+| Symptom | Next step |
+| --- | --- |
+| No usable report or stale receipt | Save, rerun from the correct workspace and use the fresh number. If using a state directory, keep it outside the project. |
+| Other compiler errors | Fix the earliest syntax, type or configuration error, then check again. It may hide ownership errors. |
+| Missing dependency, target or feature | Reproduce the original Cargo command with the same configuration. Populate the cache before using `--offline`. |
+| Link or generated file in the edit path | Change the owning source or generator. BorrowMap refuses edits through links and generated paths. |
+| Empty or very large scratch copy | Clean locked builds usually skip scratch. Review build scripts, unsupported layouts and the [limits](../SECURITY.md) for a cold or incomplete build. |
+
+Analysis creates `target/borrowmap/index.html` and `latest.json`. They may include private code and paths. Read [local data and trust](../SECURITY.md) before sharing.
 
 ## Development
 
@@ -51,7 +85,11 @@ From this repository root run
 cargo fmt --manifest-path cli/Cargo.toml --check
 cargo clippy --locked --manifest-path cli/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path cli/Cargo.toml
+cargo build --locked --release --manifest-path cli/Cargo.toml
+python3 cli/tests/protocol.py cli/target/release/cargo-borrowmap
+python3 cli/tests/native.py cli/target/release/cargo-borrowmap
+python3 cli/tests/progress.py cli/target/release/cargo-borrowmap
 node cli/tests/view.cjs
 ```
 
-The last command needs Playwright and Chromium. To test the report contract, install Python’s jsonschema package and run `python3 cli/tests/protocol.py` after installing the CLI. An optional compiler-corpus check uses `cd cli && node tests/rustc-ui.mjs /path/to/rust stable beta` with the compiler sources and both toolchains. See [benchmark reproduction](../docs/Results.md) before touching a protected split.
+Protocol tests use Python’s `jsonschema` package. The PTY test uses POSIX. On Windows add `.exe` to the binary path. The browser test needs Node, Playwright and Chromium. Set `BORROWMAP_PERF=1` on an idle host to enforce a 250 ms budget for six large-report renders. An optional [compiler-corpus check](../docs/Results.md) uses upstream sources. See the [native workflow](../.github/workflows/verify.yml) for exact dependency versions.

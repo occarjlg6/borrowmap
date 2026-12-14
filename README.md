@@ -1,12 +1,10 @@
 # BorrowMap
 
-Find a lower-cost change for an ownership error, see the diff, and check what the Rust compiler accepts in your Cargo workspace.
+**Compare fixes for a Rust ownership error before editing your code.** Run `cargo borrowmap` where `cargo check` fails. Read the lines that created the conflict, inspect a diff and see which packages the compiler actually checked. Optional tests can rule out a change that compiles but breaks behavior.
 
-**Private preview.** Run it locally on trusted code. No service, account, model download or telemetry is involved in analysis. Cargo can execute build scripts and procedural macros. An explicit `--tests` can also execute your tests.
+Private preview · `cargo-borrowmap 0.3.0` · stable Rust 1.89+ to build · no account or telemetry. Run only on trusted projects. Cargo can run build scripts and procedural macros. Test verification also runs project tests.
 
-## Try it
-
-With a recent stable Rust toolchain and access to this repository, run
+## Quick start
 
 ```sh
 git clone https://github.com/occarjlg6/borrowmap.git
@@ -16,31 +14,42 @@ cd cli/fixtures/store-workspace
 cargo borrowmap
 ```
 
-The fixture intentionally fails with `E0502`. The command exits with status `1` because it found an ownership error. Check the three proposed changes with `cargo borrowmap --open`. An alternative for a terminal session is `cargo borrowmap --format short`.
-
-In the sample, `shelf_label` reads the catalog but the answer comes entirely from the SKU. Its signature ties the result to both. The first proposed change removes one lifetime from the catalog argument. Moving the restock call can change which label gets printed. Owning the label can allocate. All three pass the compiler check. Only the developer can decide which behavior to preserve.
-
-## Use it in your project
-
-Run it where your usual check fails. For example, if you run `cargo check -p app --features metrics`, use `cargo borrowmap -- -p app --features metrics`. Check the printed proof and costs and read the complete diff before applying a change.
+The fixture intentionally fails with `E0502` and exits `1`. In `app/src/report.rs` the application needs a label, restocks the catalog, then prints the label. The signature of `store::pricing::shelf_label` ties that label to both the catalog and the SKU, even though its characters come from the SKU alone.
 
 ```sh
-cargo borrowmap --open
-cargo borrowmap apply 1
-git diff
-cargo check
+cargo borrowmap show 1 2
 ```
 
-Repeat your original flags when rechecking a real change. Each run replaces the local report. A number belongs only to that workspace’s latest report. Apply refuses stale edited files, and a successful apply consumes the report’s authorization. A plain run never applies edits.
+| Choice in this fixture | Why it compiles | What to decide |
+| --- | --- | --- |
+| 1 · Own the result | The label is copied before restocking. | Keeps the public API and observed value. The copy may allocate. |
+| 2 · Loosen the signature | The output borrows only from the SKU. | Avoids copying. Review the public contract and downstream callers. |
+| 3 · Move the operation first | The label is read after restocking. | A previously unknown SKU may now print a different label. |
 
-A successful trial means the reported error disappeared without new observed errors in the checked scope. Other errors may remain. A batch checks distinct functions together. Treat every diff as a proposal, especially changes in effects, public contracts, copying and concurrency.
+For a visual comparison, run `cargo borrowmap --open`, select **Compare 2** and use the two menus. The numbered source steps lead from the borrow to the signature, conflict and later use. Escape returns to the choices. The report opens locally. It cannot change your files.
+
+To see the difference between compilation and testing, run `cargo borrowmap --verify-tests`. The sample contains a separate, intentionally failing rounding test. Check which failures were already present. The [three-crate exercise](bench/field/README.md#external-sessions-after-gate-1) also tests the order of inventory operations.
+
+## Use it on your code
+
+Save the files and match the options you normally pass to Cargo.
+
+```sh
+cargo borrowmap -- -p app --features metrics
+cargo borrowmap show 1
+cargo borrowmap apply --dry-run 1
+```
+
+If the diff does what you intend, use the `apply` command printed with that report. Then inspect `git diff` and run your original check and tests. The command accepts multiple compatible numbers, such as `cargo borrowmap apply 1 3`. It checks the combination in a private copy before writing. A fresh analysis replaces the current report and its numbers.
+
+**A successful compiler trial is limited evidence.** Other errors can remain. A batch checks several functions together. New test failures and incomplete test comparisons block application. A numbered change still needs your judgment about API compatibility, cost, effects and missing tests.
 
 ## Project guide
 
-- [Command reference and safety limits](cli/README.md)
-- [How the engine decides, including the JSON contract](docs/Protocol.md)
-- [Recorded evidence, remaining risks and reproduction](docs/Results.md)
-- [Private field study and release decisions](docs/Field-study.md)
-- [Everyday benchmark](bench/everyday/README.md) · [Hard benchmark](bench/hard/README.md) · [Field log](bench/field/README.md)
+- [CLI reference and troubleshooting](cli/README.md) · [Local data and security](SECURITY.md)
+- [Verification model and JSON schema 4](docs/Protocol.md)
+- [Review findings and engineering decisions](docs/Gemini-review.md) · [Results and reproduction](docs/Results.md)
+- [Executable safety checks](bench/safety/README.md) · [Compiler and behavior cases](bench/real/README.md) · [Performance](bench/scale/README.md)
+- [Everyday benchmark](bench/everyday/README.md) · [Hard benchmark](bench/hard/README.md) · [Field study](docs/Field-study.md)
 
-The [browser demo](https://github.com/occarjlg6/iamjose/pull/152) is frozen and uses a separate model. This command runs the local Rust compiler. It does not import the demo or its research engine. The [old editor prototype](archive/README.md) is archived. This package has publishing disabled.
+This command uses the installed Rust compiler. The [earlier browser demo](https://github.com/occarjlg6/iamjose/pull/152) uses a separate research model. The [old extension](archive/README.md) is archived. Publishing is disabled.
