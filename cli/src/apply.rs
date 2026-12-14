@@ -115,8 +115,33 @@ pub fn invalidate(root: &Path) -> Result<()> {
     }
 }
 
+// Schema 3 stored just the digest. Its apply command did not check the
+// manifest, workspace inputs or risk tier. Bind the format in both directions
+// so an older executable cannot consume a current selection either.
+fn stamp(bytes: &[u8]) -> String {
+    format!("v4:{}", hash(bytes))
+}
+
 pub fn seal(root: &Path, bytes: &[u8]) -> Result<()> {
-    workspace::write_private(&receipt(root)?, hash(bytes).as_bytes())
+    workspace::write_private(&receipt(root)?, stamp(bytes).as_bytes())
+}
+
+fn verified_report(root: &Path) -> Result<Value> {
+    let path = root.join("target/borrowmap/latest.json");
+    let bytes = workspace::read_private(&path, 64 * 1024 * 1024)?;
+    let expected = stamp(&bytes);
+    let stored = workspace::read_private(&receipt(root)?, expected.len() as u64)?;
+    if stored != expected.as_bytes() {
+        return Err(
+            "Report changed or came from a different BorrowMap version. Run cargo borrowmap again."
+                .into(),
+        );
+    }
+    let report: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if report["schema"] != 4 || report["version"] != 4 || !report["inputs"].is_object() {
+        return Err("Incompatible analysis. Run cargo borrowmap again.".into());
+    }
+    Ok(report)
 }
 
 /// Resolve an authenticated report without running Cargo. Stop at the
@@ -157,13 +182,19 @@ impl Plan {
         Ok(files)
     }
     fn validate(&self, root: &Path) -> Result<()> {
-        if let Some(inputs) = self.report.get("inputs") {
-            workspace::verify_inputs(
-                root,
-                &serde_json::from_value(inputs.clone()).map_err(|e| e.to_string())?,
-            )?;
+        let inputs: workspace::Inputs =
+            serde_json::from_value(self.report["inputs"].clone()).map_err(|e| e.to_string())?;
+        if !matches!(inputs.get("Cargo.toml"), Some(Some(_))) || !inputs.contains_key("Cargo.lock")
+        {
+            return Err("Missing workspace inputs. Run cargo borrowmap again.".into());
         }
+        workspace::verify_inputs(root, &inputs)?;
         for (file, edits) in self.files()? {
+            if !matches!(inputs.get(file), Some(Some(_))) {
+                return Err(format!(
+                    "Missing input {file:?}. Run cargo borrowmap again."
+                ));
+            }
             validate_file(root, file, edits)?;
         }
         Ok(())
@@ -245,12 +276,7 @@ fn unchanged(root: &Path, file: &str, expected: &str) -> Result<PathBuf> {
 }
 
 pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan> {
-    let report_path = root.join("target/borrowmap/latest.json");
-    let bytes = workspace::read_private(&report_path, 64 * 1024 * 1024)?;
-    if workspace::read_private(&receipt(root)?, 64)? != hash(&bytes).as_bytes() {
-        return Err("Report changed. Rerun cargo borrowmap before applying.".into());
-    }
-    let report: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let report = verified_report(root)?;
     let recorded = report["workspace"]
         .as_str()
         .ok_or("Report missing workspace")?;
@@ -282,7 +308,7 @@ pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan>
             {
                 if n == 0
                     || fix["check"] != "ok"
-                    || fix["tier"] == "blocked"
+                    || !matches!(fix["tier"].as_str(), Some("local" | "review"))
                     || list(&fix["edits"]).is_empty()
                     || fix["tests"]["new_failures"].as_u64().unwrap_or_default() > 0
                     || fix["tests"]["incomplete"] == true
@@ -323,11 +349,7 @@ pub fn run(root: &Path, n: usize) -> Result<()> {
 pub fn commit(root: &Path, plan: &Plan) -> Result<()> {
     // Compiler checks may have taken time. Revalidate the authenticated
     // analysis and all inputs again immediately before staging.
-    let bytes =
-        workspace::read_private(&root.join("target/borrowmap/latest.json"), 64 * 1024 * 1024)?;
-    if workspace::read_private(&receipt(root)?, 64)? != hash(&bytes).as_bytes()
-        || serde_json::from_slice::<Value>(&bytes).ok().as_ref() != Some(&plan.report)
-    {
+    if verified_report(root)? != plan.report {
         return Err("Report changed while preparing this edit.".into());
     }
     plan.validate(root)?;

@@ -38,6 +38,8 @@ A successful trial removes the target diagnostic without a new observed error in
 
 ## Preview and apply
 
+**After upgrading from 0.2, run `cargo borrowmap` again in the project.** Discard any copied apply command from the old report. New checks can change which edit is first. A report from another version can still be read as HTML, but its numbers cannot be reused with a different receipt format.
+
 ```sh
 cargo borrowmap show 1 2
 cargo borrowmap diff 1

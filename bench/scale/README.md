@@ -31,6 +31,8 @@ The wrapper counts invocations of rustc including Cargo queries that pass throug
 - `scratch_mb` measures logical file lengths **after** the process exits, in decimal MB. `extra_warm_disk_run` separately samples temporary and retained file lengths about every 10 ms plus walk time. Its peak is a lower bound and can exceed the retained-space target. It does not measure allocated filesystem blocks. Registry seeds are temporary independent copies to prevent writes through to the user’s build products.
 - The [native tests](../../cli/tests/native.py) verify that dependency reuse leaves the original artifact bytes intact and that an ordinary check still works. When no eligible cache is available, Cargo rebuilds in scratch.
 
+A failed compiler trial can leave a partial dependency graph in its private incremental cache. [Cleanup](../../cli/src/cache.rs) acquires both Cargo locks and the session lock without waiting before removing just that unfinished file. Already completed caches remain warm. The [space comparison](../../docs/Results.md#paired-performance) measures the retained size after the first trial separately from the final size and sampled peak.
+
 ## Optional published package
 
 W6 uses the [published tokio-util 0.7.20 package](https://crates.io/crates/tokio-util/0.7.20) with its normalized manifest, lockfile, tests and original source tree. No upstream files are committed to this repository. [Preparation](published.py) verifies the archive’s SHA-256 and populates the host’s registry cache. Run the measurement offline after preparation. In a trusted disposable environment, run

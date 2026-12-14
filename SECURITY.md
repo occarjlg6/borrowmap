@@ -15,9 +15,11 @@ BorrowMap has no account, upload service or telemetry. Its HTML is a self-contai
 | `target/borrowmap/latest.json` and `index.html` | Local paths, command flags, diagnostics, snippets, diffs, hashes and possibly test names or errors. Replaced on the next completed analysis. |
 | `target/borrowmap/scratch/` | May contain **whole files**, including non-Rust assets. Cargo outputs and private trial workspaces can survive across runs. Temporary dependency copies normally disappear when the command exits. |
 | `target/borrowmap/workspace.lock` | Serializes cooperating BorrowMap commands in this checkout. Other programs can still edit the project. |
-| `$XDG_STATE_HOME/borrowmap/` | A file named by a digest of the absolute workspace path, containing the latest report’s SHA-256. The fallback is `$HOME/.local/state/borrowmap/` or `%LOCALAPPDATA%/borrowmap/` on Windows. The directory must be outside the workspace. |
+| `$XDG_STATE_HOME/borrowmap/` | A file named by a digest of the absolute workspace path, containing a `v4:` prefix followed by the latest report’s SHA-256. The fallback is `$HOME/.local/state/borrowmap/` or `%LOCALAPPDATA%/borrowmap/` on Windows. The directory must be outside the workspace. |
 
 Keep `target/` out of version control and CI uploads. Do not publish or sync reports as static assets. After stopping all runs you can discard the workspace’s `target/borrowmap/` directory. Removing a local receipt disables application until a new analysis. Protect the checkout, build output and state directory with normal OS permissions. The receipt detects an edited or mismatched report. Anyone who controls your account could replace both the data and the receipt.
+
+[Cache maintenance](cli/src/cache.rs) may remove unfinished `dep-graph.part.bin` files in BorrowMap’s own trial targets. It requires the known debug directory layout and exclusive access to the Cargo and incremental session locks. Busy, linked and unfamiliar directories are skipped. This cleanup leaves the developer’s build tree and completed incremental graphs alone. Other cache files may accumulate.
 
 ## Boundaries of a checked patch
 

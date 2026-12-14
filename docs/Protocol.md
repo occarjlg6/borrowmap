@@ -2,6 +2,8 @@
 
 The private CLI emits [JSON Schema 4](report-v4.schema.json). [Schema 3](report-v3.schema.json) remains available for historical data. A version 3 client must update before it reads a version 4 report. Validate the numeric `schema` field before inspecting the other fields. Optional fields can be added within a version. Breaking changes require a new version. [Contract tests](../cli/tests/protocol.py) validate real CLI output against the schema.
 
+The receipt for the current schema contains `v4:` and the SHA-256 of the exact saved JSON. The older client expects a bare 64-byte digest. After switching between these versions, start with `cargo borrowmap`. A local receipt for the wrong format, an incomplete record of inputs or an unknown risk tier cannot authorize an edit. [Upgrade tests](../cli/tests/native.py) exercise both preview and application without changing an incompatible report’s source files.
+
 ## What a successful check means
 
 **The targeted diagnostic disappeared and the compiler reported no new error in the checked scope.** Other baseline errors can remain. A batch supplies evidence for the group. Only an individual run measures the result of that edit alone. No compiler result guarantees preserved behavior, good performance or compatibility with users outside the workspace.

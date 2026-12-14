@@ -71,6 +71,18 @@ def main():
             assert not list((scratch / 'target').rglob('libsyn-*.rmeta')), 'syn rebuilt in scratch'
             assert not list((scratch / 'target').rglob('libserde_json-*.rmeta')), 'serde_json rebuilt'
         assert hashes() == before and src.read_bytes() == alias.read_bytes() == broken
+        # A digest-only receipt from 0.2 must not let either version apply
+        # an analysis checked under the other version's assumptions.
+        receipt, = (base / 'state/borrowmap').iterdir()
+        snapshot = (root / 'target/borrowmap/latest.json').read_bytes()
+        legacy = hashlib.sha256(snapshot).hexdigest().encode()
+        stamp = receipt.read_bytes()
+        assert stamp == b'v4:' + legacy
+        receipt.write_bytes(legacy)
+        for args in [('show', '1'), ('apply', '--dry-run', '1'), ('apply', '1')]:
+            run(binary, *args, expect=2)
+            assert src.read_bytes() == broken
+        receipt.write_bytes(stamp)
         run(binary, 'apply', '1', '--report', report['report_id'])
         assert src.read_bytes() != broken and alias.read_bytes() == broken
         assert b'\n' not in src.read_bytes().replace(b'\r\n', b'')

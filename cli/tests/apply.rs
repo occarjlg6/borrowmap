@@ -36,9 +36,23 @@ impl Temp {
         json!({"file":file, "hash":apply::hash(src.as_bytes()), "before":from,
              "replacement":to, "start":start,"end":start+from.len()})
     }
-    fn report(&self, fixes: Value) {
-        let bytes =
-            serde_json::to_vec(&json!({"workspace": self.0, "cases":[{"fixes":fixes}]})).unwrap();
+    fn report(&self, mut fixes: Value) {
+        self.put("Cargo.toml", "[package]\nname='test'\nversion='0.1.0'\n");
+        let mut inputs =
+            json!({"Cargo.toml":apply::hash(self.read("Cargo.toml").as_bytes()),"Cargo.lock":null});
+        for fix in fixes.as_array_mut().unwrap() {
+            fix["tier"] = json!("local");
+            for edit in fix["edits"].as_array().unwrap() {
+                inputs[edit["file"].as_str().unwrap()] = edit["hash"].clone();
+            }
+        }
+        self.seal(&json!({
+            "schema": 4, "version": 4, "workspace": self.0,
+            "inputs": inputs, "cases": [{"fixes": fixes}]
+        }));
+    }
+    fn seal(&self, report: &Value) {
+        let bytes = serde_json::to_vec(report).unwrap();
         workspace::write_private(&self.0.join("target/borrowmap/latest.json"), &bytes).unwrap();
         apply::seal(&self.0, &bytes).unwrap();
     }
@@ -160,6 +174,51 @@ fn stale_or_untrusted_report_prevents_all_writes() {
     assert!(apply::run(&root.0, 1).is_err());
     assert_eq!(root.read("src/a.rs"), src);
     assert_eq!(root.read("src/b.rs"), "first\nsecond\n");
+}
+
+#[test]
+fn a_receipt_cannot_upgrade_an_obsolete_or_incomplete_analysis() {
+    let root = Temp::new();
+    fs::create_dir_all(root.0.join("target/borrowmap")).unwrap();
+    let edit = root.edit("src/a.rs", "abc", "xyz");
+    root.report(json!([{"number":1, "check":"ok", "edits":[edit]}]));
+    let good: Value = serde_json::from_str(&root.read("target/borrowmap/latest.json")).unwrap();
+    let before = root.read("src/a.rs");
+    for (parent, key) in [
+        ("", "schema"),
+        ("", "version"),
+        ("", "inputs"),
+        ("/inputs", "Cargo.toml"),
+        ("/inputs", "Cargo.lock"),
+        ("/inputs", "src/a.rs"),
+        ("/cases/0/fixes/0", "tier"),
+    ] {
+        let mut invalid = good.clone();
+        let object = invalid
+            .pointer_mut(parent)
+            .unwrap()
+            .as_object_mut()
+            .unwrap();
+        assert!(object.remove(key).is_some());
+        root.seal(&invalid);
+        assert!(apply::run(&root.0, 1).is_err(), "{parent}/{key}");
+    }
+    let mut legacy = good.clone();
+    legacy["schema"] = json!(3);
+    legacy["version"] = json!(3);
+    root.seal(&legacy);
+    for args in [
+        &["show", "1"][..],
+        &["apply", "--dry-run", "1"],
+        &["apply", "1"],
+    ] {
+        let result = root.invoke(args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("Run cargo borrowmap again"));
+    }
+    assert_eq!(root.read("src/a.rs"), before);
+    root.seal(&good);
+    apply::run(&root.0, 1).unwrap();
 }
 
 #[test]
