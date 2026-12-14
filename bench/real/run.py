@@ -154,7 +154,7 @@ def main():
     cases = list(inputs(opt.rust_repo))
     require(len({record['path'] for record, _ in cases}) == len(cases), 'Duplicate case')
     require(Counter(record['family'] for record, _ in cases) == upstream.COUNTS, 'Wrong distribution')
-    result = dict(panel='reductions' if authored else 'upstream', rubric='changed-tokens-v1',
+    result = dict(panel='reductions' if authored else 'upstream', rubric=cost.RUBRIC,
                   rustc=sp.check_output(['rustc', '-V'], text=True).strip(),
                   corpus=upstream.digest(json.dumps([r for r, _ in cases], sort_keys=True).encode()),
                   binary=upstream.digest(binary.read_bytes()) if binary else None, rows=[])

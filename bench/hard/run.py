@@ -326,7 +326,7 @@ def benchmark(opt, output):
             scores["version"] = run([str(cli), "--version"], path)[0].strip()
             levels = list(range(9)) if opt.ladder else [opt.max_family]
             scores["runs"] = {}
-            scores["rubric"] = "legacy" if opt.legacy else "changed-tokens-v1"
+            scores["rubric"] = "legacy" if opt.legacy else cost.RUBRIC
             root = path / "trial"
             generate(root, cases)
             for phase in levels:

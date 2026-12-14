@@ -20,7 +20,8 @@ BENCH = ROOT / "bench"
 DAILY = BENCH / "everyday" / "results"
 HARD = BENCH / "hard"
 RELEASE = ROOT / "cli/target/release/cargo-borrowmap"
-RUBRIC = "changed-tokens-v1"
+sys.path.insert(0, str(BENCH))
+from cost import RUBRIC
 ARCHIVE = BENCH / "results/v4"
 
 
@@ -147,15 +148,25 @@ def live(protected):
     oracle = load(safety)
     require(oracle["binary"] == digest and len(oracle["passed"]) >= 24 and not oracle["failed"],
             "behavior or workspace regression")
+    behavioral = out / "real.json"
+    run(runner, "bench/real/run.py", "--binary", RELEASE, "--output", behavioral)
+    panel = load(behavioral)
+    require(panel["binary"] == digest and panel["rubric"] == RUBRIC, "contract build or rubric")
+    scenarios = panel["counts"]
+    require(scenarios["errors"] == scenarios["read"] == 40 and scenarios["regressions"] == 0,
+            "failed behavioral contract")
     run(runner, "bench/scale/run.py", RELEASE, "--repeats", "5", "--output", scale)
     paired = load(scale)
     require(paired["binary"] == digest, "scale build")
     result = {
         "binary": digest, "rubric": RUBRIC, "rustc": paired["rustc"],
-        "safety_passed": len(oracle["passed"]),
+        "safety_passed": len(oracle["passed"]), "behavioral_contracts": scenarios,
         "scale": {k: v["medians"] for k, v in paired["samples"].items()},
         "technical_targets": scale_targets(paired["samples"]),
     }
+    # These are development regressions. A CLI offering nothing cannot
+    # clear this gate, and passing it does not constitute a release trial.
+    result["technical_targets"]["contract_coverage"] = scenarios["behavior_passed"] >= 24
     if protected:
         run(runner, "bench/hard/run.py", "--split", "all", "--output", hard)
         total = load(hard)

@@ -64,7 +64,7 @@ def observation(args, today):
     # its path, diagnostic IDs, rendered text, edits, commands or test output.
     return {
         "incident": args.incident, "date": today.isoformat(), "case": args.case,
-        "read": bool(args.report), "code": code, "first_class": top, "rubric": "changed-tokens-v1",
+        "read": bool(args.report), "code": code, "first_class": top, "rubric": cost.RUBRIC,
         "chosen": args.chosen.strip(), "reference_class": args.reference,
         "printed_by_rustc": args.rustc == "yes" if top is not None else None,
         "changed": args.changed, "voluntary": args.voluntary,

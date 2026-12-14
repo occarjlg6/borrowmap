@@ -150,7 +150,7 @@ def main():
     report = dict(
         command=shlex.join(["python3", "bench/everyday/confirm.py", *sys.argv[1:]]),
         binary=src["binary"],
-        rubric="changed-tokens-v1",
+        rubric=score.cost.RUBRIC,
         versions=floor.versions(),
         split=src["split"],
         overall=totals,

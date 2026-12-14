@@ -128,6 +128,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(cost.classify(edits), cost.UNRATED)
         self.assertFalse(score.offered(dict(check="ok", number=None)))
 
+    def test_structural_extractions_are_not_free(self):
+        cost = score.cost
+        initial = dict(before="", replacement="let ix = v.len() - 1;", start=1)
+        replace = dict(before="v.len()-1", replacement="ix", start=2)
+        self.assertEqual(cost.classify([replace, initial]), cost.STRUCTURE)
+        self.assertEqual(cost.classify([initial, dict(replace, replacement="x")]), cost.UNRATED)
+        self.assertEqual(cost.classify([initial, dict(replace, file="other.rs")]), cost.UNRATED)
+        self.assertEqual(cost.classify([dict(initial, replacement="let ix = v.clone();"), replace]), cost.COPY)
+        self.assertEqual(cost.classify([dict(initial, replacement="*"), dict(replace, before="*", replacement="")]), cost.STRUCTURE)
+        self.assertEqual(cost.classify([dict(initial, replacement=".take()"), dict(replace, before="v.take();", replacement="")]), cost.STRUCTURE)
+        self.assertEqual(cost.classify([dict(initial, replacement=" + Send")]), cost.SIGNATURE)
+        self.assertEqual(cost.classify([dict(initial, replacement="v.first().copied()")]), cost.STRUCTURE)
+        self.assertEqual(cost.classify([dict(initial, replacement='r#"a".clone()"#')]), cost.UNRATED)
+
     def test_all_hint_marks(self):
         edit = dict(
             file_name="src/demo.rs",
