@@ -279,31 +279,32 @@ pub fn cause(root: &Path, case: &Value, short: bool) {
     emit(&out);
 }
 
+fn wrap(text: &str, len: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        if lines.last().unwrap().chars().count() + 1 + word.chars().count() > len
+            && !lines.last().unwrap().is_empty()
+        {
+            lines.push(String::new());
+        }
+        if !lines.last().unwrap().is_empty() {
+            lines.last_mut().unwrap().push(' ');
+        }
+        for c in word.chars() {
+            if lines.last().unwrap().chars().count() >= len {
+                lines.push(String::new());
+            }
+            lines.last_mut().unwrap().push(c);
+        }
+    }
+    lines
+}
+
 fn columns(id: &str, title: &str, cost: &str, proof: &str, heading: bool) -> String {
     let total = width();
     let len1 = total * 42 / 100;
     let len2 = total * 31 / 100;
     let len3 = total - len1 - len2 - 5;
-    let wrap = |text: &str, len: usize| {
-        let mut lines = vec![String::new()];
-        for word in text.split_whitespace() {
-            if lines.last().unwrap().chars().count() + 1 + word.chars().count() > len
-                && !lines.last().unwrap().is_empty()
-            {
-                lines.push(String::new());
-            }
-            if !lines.last().unwrap().is_empty() {
-                lines.last_mut().unwrap().push(' ');
-            }
-            for c in word.chars() {
-                if lines.last().unwrap().chars().count() >= len {
-                    lines.push(String::new());
-                }
-                lines.last_mut().unwrap().push(c);
-            }
-        }
-        lines
-    };
     let a = wrap(title, len1 - 2);
     let b = wrap(cost, len2 - 2);
     let c = wrap(proof, len3);
@@ -448,7 +449,9 @@ pub fn fix(root: &Path, fix: &Value, short: bool, first_choice: bool) {
     }
     if fix["tier"] == "review" || first_choice {
         for risk in list(&fix["risks"]) {
-            out.push_str(&format!("     {}\n", style("33", &text(risk))));
+            for line in wrap(&text(risk), width() - 5) {
+                out.push_str(&format!("     {}\n", style("33", &line)));
+            }
         }
     }
     if first_choice && !id.is_empty() {
@@ -483,7 +486,7 @@ pub fn finish(case: &Value, short: bool, token: &str) {
     if short {
         let tail = match (accepted, command) {
             (Some(f), Some(_)) if f["tier"] == "review" => format!(
-                " | Review {} | cargo borrowmap show {}",
+                " | Review {} | cargo borrowmap show {} --report {token}",
                 text(&f["cost"]),
                 f["number"]
             ),
@@ -542,9 +545,19 @@ pub fn finish(case: &Value, short: bool, token: &str) {
     if let (Some(cmd), Some(choice)) = (command, accepted) {
         let n = &choice["number"];
         if choice["tier"] == "review" {
-            out.push_str(&format!("\n  Review the trade-off before applying. Run cargo borrowmap show {n} --report {token}\n"));
+            out.push_str(&format!("\n  Review the trade-off before applying.\n  Inspect #{n}  cargo borrowmap show {n} --report {token}\n"));
         } else {
-            out.push_str(&format!("\n  {}\n", style("1;36", &cmd)));
+            out.push('\n');
+            if let Some(other) = fixes
+                .iter()
+                .filter_map(|f| f["number"].as_u64())
+                .find(|id| Some(*id) != n.as_u64())
+            {
+                out.push_str(&format!(
+                    "  Inspect #{other}  cargo borrowmap show {other} --report {token}\n"
+                ));
+            }
+            out.push_str(&format!("  Apply #{n}    {}\n", style("1;36", &cmd)));
         }
     } else {
         if case["kind"] != "audit" && !checked {
@@ -634,7 +647,7 @@ pub fn summary(root: &Path, report: &Value, short: bool, html: Option<&Path>) {
         }
     }
     if !cases.is_empty() && !report["tests"].is_object() {
-        emit("  Tests were not requested. Use --verify-tests to check behavior covered by your tests.\n");
+        emit("  Tests were not requested. Rerun with --verify-tests to run project tests.\n");
     } else if report["tests"].is_object() {
         emit(&format!(
             "  Baseline tests · {}\n",

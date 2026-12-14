@@ -1,16 +1,46 @@
-"""Verify the slow-command notice on a real terminal and JSON silence. POSIX only."""
-import errno
+"""POSIX pseudo-terminal coverage. No real browser or project is opened."""
+import fcntl
 import json
 import os
 from pathlib import Path
 import pty
+import re
+import shutil
+import struct
 import subprocess as sp
 import sys
 import tempfile
+import termios
+
+
+def capture(binary, root, flags, env, cols=80, lines=24, stderr=True):
+    master, slave = pty.openpty()
+    try:
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', lines, cols, 0, 0))
+        result = sp.run([binary, *flags, '--offline'], cwd=root, stdout=sp.PIPE if stderr else slave,
+                        stderr=slave if stderr else sp.PIPE, timeout=60,
+                        env=dict(env, TERM='xterm', COLUMNS=str(cols), LINES=str(lines)))
+        # A macOS PTY discards outstanding output when the last slave closes.
+        # Drain the small fixture while we still hold the slave open.
+        os.set_blocking(master, False)
+        chunks = []
+        while True:
+            try:
+                data = os.read(master, 8192)
+            except BlockingIOError:
+                break
+            if not data:
+                break
+            chunks.append(data)
+        return result, b''.join(chunks).replace(b'\r\n', b'\n')
+    finally:
+        os.close(slave)
+        os.close(master)
 
 
 def main():
     binary = Path(sys.argv[1]).resolve()
+    store = Path(__file__).resolve().parents[1] / 'fixtures/store-workspace'
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / 'project'
         root.mkdir()
@@ -18,35 +48,43 @@ def main():
         (root / 'Cargo.toml').write_text('[package]\nname="waiting"\nversion="0.1.0"\nedition="2021"\n')
         (root / 'src/main.rs').write_text('fn main() { let x:u32 = false; }\n')
         wrapper = root / 'slow'
-        wrapper.write_text('#!/bin/sh\nif [ "$3" = "waiting" ]; then sleep 0.55; fi\nexec "$@"\n')
+        wrapper.write_text('#!/bin/sh\ncase " $* " in *" --crate-name waiting "*) sleep 0.65;; esac\nexec "$@"\n')
         wrapper.chmod(0o700)
-
+        env = dict(os.environ, XDG_STATE_HOME=str(Path(td) / 'state'))
+        env.pop('NO_COLOR', None)
         for flags in ([], ['--json'], ['--format', 'short']):
-            master, slave = pty.openpty()
-            try:
-                result = sp.run([binary, *flags, '--offline'], cwd=root, stdout=sp.PIPE, stderr=slave,
-                                env=dict(os.environ, RUSTC_WRAPPER=str(wrapper), TERM='xterm',
-                                         XDG_STATE_HOME=str(Path(td) / 'state')), timeout=60)
-                assert result.returncode == 3, result
-                os.close(slave)
-                slave = None
-                try:
-                    output = os.read(master, 8192)
-                except OSError as e:
-                    if e.errno != errno.EIO:
-                        raise
-                    output = b''
-                if flags:
-                    assert not output, output
-                else:
-                    assert b'[borrowmap]' in output and b'Baseline' in output, output
-                if '--json' in flags:
-                    assert json.loads(result.stdout)['other'][0]['code'] == 'E0308'
-            finally:
-                os.close(master)
-                if slave is not None:
-                    os.close(slave)
-    print('Progress appeared only on slow interactive checks.')
+            result, output = capture(binary, root, flags, dict(env, RUSTC_WRAPPER=str(wrapper)))
+            assert result.returncode == 3, result
+            if flags:
+                assert not output, output
+            else:
+                assert b'[borrowmap]' in output and b'Baseline' in output, output
+            if '--json' in flags:
+                assert json.loads(result.stdout)['other'][0]['code'] == 'E0308'
+
+        workspace = Path(td) / 'store with spaces'
+        shutil.copytree(store, workspace, ignore=shutil.ignore_patterns('target'))
+        for cols, lines in [(80, 24), (120, 40)]:
+            proc, output = capture(binary, workspace, [], dict(env, NO_COLOR='1'), cols, lines, stderr=False)
+            assert proc.returncode == 1 and not proc.stderr, proc
+            assert b'\x1b' not in output
+            receipt = json.loads((workspace / 'target/borrowmap/latest.json').read_bytes())['report_id']
+            screen = output.decode()
+            expected = ['error[E0502]', 'app/src/report.rs:6:5', 'store/src/pricing.rs:10:',
+                        'Checked changes', 'Trade-off', 'Verification', 'Local changes',
+                        '1 Own the result', '--- a/app/src/report.rs', '+++ b/app/src/report.rs',
+                        '.to_owned()', 'Review behavior or API', '2 Loosen the signature',
+                        '3 Move the operation first', f'cargo borrowmap show 2 --report {receipt}',
+                        f'cargo borrowmap apply 1 --report {receipt}', '--verify-tests']
+            assert all(s in screen for s in expected), ([s for s in expected if s not in screen], screen)
+            positions = [screen.index(s) for s in expected]
+            assert positions == sorted(positions), screen
+            rows = screen.splitlines()
+            assert all(len(line) <= cols for line in rows[rows.index('  Local changes'):]), screen
+            assert 'cargo borrowmap show 2' in '\n'.join(rows[-lines:])
+        _, colored = capture(binary, workspace, [], env, stderr=False)
+        assert re.search(rb'\x1b\[[\d;]+m', colored)
+    print('Slow progress, quiet streams, NO_COLOR and 80×24 / 120×40 terminal layouts verified.')
 
 
 if __name__ == '__main__':

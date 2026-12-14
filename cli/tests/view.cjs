@@ -55,6 +55,39 @@ function buildExample() {
   }
 }
 
+// Portable reduction of the 2,500-line case with independent errors
+// at the top, middle and bottom. Use the actual compiler report.
+function largeReport() {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'borrowmap-large-'));
+  try {
+    fs.mkdirSync(path.join(temp, 'src'));
+    fs.writeFileSync(path.join(temp, 'Cargo.toml'),
+      '[workspace]\n[package]\nname="large"\nversion="0.1.0"\nedition="2021"\n');
+    const rust = Array.from({ length: 2500 }, (_, i) => 'pub fn id_' + i + '() -> u32 { ' + i + ' }');
+    rust[9] = 'pub fn log(s:String){drop(s); println!("{s}");}';
+    rust[1249] = 'pub fn read(v:Vec<u32>){let _n=v.into_iter().count(); println!("{v:?}");}';
+    rust[2499] = 'pub fn start(n:u32){std::thread::spawn(||println!("{n}"));}';
+    fs.writeFileSync(path.join(temp, 'src/lib.rs'), rust.join('\n') + '\n');
+    const res = spawnSync('cargo', ['run', '--quiet', '--offline', '--locked', '--',
+      '--manifest-path', path.join(temp, 'Cargo.toml'), '--offline', '--json'],
+      { cwd, encoding: 'utf8', timeout: 120_000 });
+    assert.ifError(res.error);
+    assert.equal(res.status, 1, res.stderr);
+    const data = JSON.parse(res.stdout);
+    assert.deepEqual(data.cases.map((c) => c.code).sort(), ['E0373', 'E0382', 'E0382']);
+    for (const c of data.cases) {
+      const first = c.fixes.find((f) => f.number);
+      assert(first, c.title);
+      assert.equal(first.remaining, 2);
+      assert.doesNotMatch(first.proof, /rustc ok/);
+      assert.doesNotMatch(first.title, /on each iteration/);
+    }
+    return data;
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const html = process.argv[2] ? fs.readFileSync(process.argv[2], 'utf8') : buildExample();
   const script = /(<script type="application\/json" id="report">)([\s\S]*?)(<\/script>)/;
@@ -66,7 +99,8 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
   const errors = [];
   try {
-    async function open(width, data = null, mode = 'light') {
+    const loadTimes = [];
+    async function open(width, data = null, mode = 'light', measure = false) {
       const page = await browser.newPage({
         offline: true,
         colorScheme: mode,
@@ -80,7 +114,12 @@ async function main() {
             (_, before, body, after) => before + JSON.stringify(data).replaceAll('<', '\\u003c') + after,
           )
         : html;
+      const start = performance.now();
       await page.setContent(payload);
+      if (measure) {
+        assert(await page.evaluate(() => document.querySelector('.badge')?.offsetWidth > 0));
+        loadTimes.push(Math.round(performance.now() - start));
+      }
       page.setDefaultTimeout(3000);
       assert.deepEqual(errors, []);
       return page;
@@ -295,6 +334,21 @@ async function main() {
         await fits(mixed);
         await mixed.close();
       }
+    if (!process.argv[2]) {
+      const large = largeReport();
+      for (const width of [1440, 900, 600]) {
+        for (const mode of ['light', 'dark']) {
+          const page = await open(width, large, mode, true);
+          for (let i = 0; i < 3; i++) {
+            await fits(page);
+            await page.keyboard.press('j');
+          }
+          await page.close();
+        }
+      }
+      console.log('2,500 lines, three errors, setContent through first layout (ms)', loadTimes);
+      if (process.env.BORROWMAP_PERF) assert(Math.max(...loadTimes) < 250);
+    }
     const multiAudit = await open(900, { ...report, cases: [auditCase, auditCase], other: [], audit: true });
     assert.equal(await multiAudit.locator('#switcher select').getAttribute('aria-label'), 'Select audit finding');
     await multiAudit.close();
