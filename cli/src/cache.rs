@@ -263,19 +263,36 @@ mod tests {
             assert!(part.exists(), "incomplete layout");
             File::create(lock).unwrap();
         }
+        for path in inc.ancestors() {
+            let meta = path.symlink_metadata().unwrap();
+            assert!(
+                meta.is_dir() && workspace::direct(&meta),
+                "unexpected alias on {}",
+                path.display()
+            );
+        }
+        assert!(same_directory(&inc) && plain(&part));
+        trim_trials(&root);
+        assert!(!part.exists(), "idle graph was not trimmed");
+        fs::write(&part, "next").unwrap();
         for lock in &locks {
-            let _busy = exclusive(lock).unwrap();
+            let busy = exclusive(lock).unwrap();
             trim_trials(&root);
             assert!(part.exists(), "workspace in use");
+            busy.unlock().unwrap();
         }
         trim_trials(&root);
-        assert!(!part.exists());
+        assert!(!part.exists(), "graph still present after releasing locks");
         assert_eq!(fs::read(abandoned.join("dep-graph.bin")).unwrap(), b"final");
         assert!(success.join("dep-graph.part.bin").is_file());
         assert!(own.join("dep-graph.part.bin").is_file());
         assert!(locks.iter().all(|p| p.is_file()));
         #[cfg(unix)]
         {
+            fs::hard_link(own.join("dep-graph.part.bin"), &part).unwrap();
+            trim_trials(&root);
+            assert!(part.is_file());
+            fs::remove_file(&part).unwrap();
             std::os::unix::fs::symlink(&own, inc.join("s-123-alt-working")).unwrap();
             File::create(inc.join("s-123-alt.lock")).unwrap();
             std::os::unix::fs::symlink(own.join("dep-graph.part.bin"), &part).unwrap();
