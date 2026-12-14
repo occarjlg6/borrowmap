@@ -102,6 +102,18 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate.published.verify(b"unexpected archive")
 
+    def test_project_panel_keeps_no_offers_in_the_denominator(self):
+        def panel(passed, qualified):
+            return dict(counts=dict(errors=10, behavior_passed=passed,
+                                    novel_within_cost_and_tested=qualified))
+
+        low = evaluate.production_sample(panel(5, 4), panel(6, 4))
+        self.assertEqual(low, dict(cases=20, behavior_passed=11, qualified=8,
+                                   required=9, meets_45_percent=False))
+        self.assertTrue(evaluate.production_sample(panel(5, 4), panel(6, 5))["meets_45_percent"])
+        with self.assertRaises(ValueError):
+            evaluate.production_sample(panel(10, 10))
+
     def test_p95_nearest_rank_separates_first_run(self):
         rows = [("first-broken", dict(time_s=2000))]
         for label in ["borrowmap", "check", "show"]:

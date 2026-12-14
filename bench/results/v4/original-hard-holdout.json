@@ -1,0 +1,49 @@
+{
+  "command": "python3 run.py --binary \"$BINARY\" --split holdout --output ../.cache/original-hard-holdout.json",
+  "corpus": "610756e1619a4a344513bf0b93c423d34fb70ed8ead45ce185428e4612b7a7bf",
+  "packages": 10,
+  "split": "holdout",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "verified": {
+    "diagnostics": 12,
+    "hints": 3,
+    "hints_passed": 3,
+    "errors_with_passing_hint": 3,
+    "references": 10
+  },
+  "binary": "34bf3fd561fb508671d737bcb30b84d534884e58e5d05d3daac0f27471dfe720",
+  "version": "cargo-borrowmap 0.2.0",
+  "runs": {
+    "default": {
+      "alone": {
+        "errors": 12,
+        "read": 12,
+        "offered": 7,
+        "cheapest": 4,
+        "worse": 0,
+        "new": 2,
+        "wait": 0.2273,
+        "accepted": 9,
+        "unrated": 3,
+        "matching_first": 3,
+        "no_offer_unexplained": 0
+      },
+      "together": {
+        "errors": 12,
+        "read": 12,
+        "offered": 7,
+        "cheapest": 4,
+        "worse": 0,
+        "new": 2,
+        "wait": 1.7216,
+        "accepted": 9,
+        "unrated": 3,
+        "matching_first": 3,
+        "no_offer_unexplained": 0
+      },
+      "offered_mismatches": 0
+    }
+  },
+  "rubric": "changed-tokens-v2"
+}

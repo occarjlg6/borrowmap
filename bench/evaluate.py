@@ -23,6 +23,7 @@ RELEASE = ROOT / "cli/target/release/cargo-borrowmap"
 sys.path.insert(0, str(BENCH))
 from cost import RUBRIC
 from safety.run import ALL_CASES
+from safety import history
 from real import overlap
 from scale import published
 ARCHIVE = BENCH / "results/v4"
@@ -193,6 +194,44 @@ def previous_run(out, current, rustc):
     return {"binary": digest, **earlier}
 
 
+def historical_safety(data, digest, rustc, *, prior=False):
+    require(data["binary"] == digest and data["rustc"] == rustc, "safety history build")
+    counts = history.outcomes(data["rows"])
+    require(data["outputs"] == counts, "safety history summary")
+    indexed = {r["id"]: r for r in data["rows"]}
+    mixed = [indexed[key] for key in history.MIXED]
+    public = [indexed[key] for key in history.LIBRARIES]
+    if not prior:
+        require(counts == {"preserved": len(history.OUTPUTS)}, "lost or changed expected output")
+        require(all(r["offered"] and r["observed_errors"] == r["remaining"] for r in mixed),
+                "incorrect reported errors")
+        require(all(r["proposed"] and not r["offered"] for r in public), "library change accepted")
+        require(indexed["links"]["exit"] == 0, "unrelated symlink failure")
+    return {"outputs": counts, "mixed": mixed, "library_edits": public, "links_exit": indexed["links"]["exit"]}
+
+
+def previous_technical(out, digest, rustc):
+    """Use the same estimator for the reviewed CLI, with no release exemption."""
+    hard = {}
+    for split in ("holdout", "all"):
+        old = load(out / f"original-hard-{split}.json")
+        now = load(out / ("hard.json" if split == "holdout" else "hard-all.json"))
+        require(old["binary"] == digest and old["rustc"] == rustc and old["rubric"] == RUBRIC
+                and old["split"] == now["split"] == split and old["corpus"] == now["corpus"]
+                and old["verified"] == now["verified"], f"hard {split} before/after inputs")
+        hard[split] = old
+    earlier = load(out / "original-everyday.json")
+    current = load(out / "everyday.json")
+    require(earlier["versions"] == current["versions"] and earlier["batch"] == current["batch"]
+            and earlier["through"] == current["through"] and earlier["targets"].keys() == current["targets"].keys()
+            and all(earlier["targets"][name][k] == entry[k] for name, entry in current["targets"].items()
+                    for k in ("cases", "errors")), "everyday before/after inputs")
+    previous = scorecard(earlier, load(out / "original-everyday-verified.json"), hard["holdout"])
+    return {"everyday_grouped": earlier["overall"],
+            "everyday_isolated_replay_of_grouped_offers": previous["everyday_isolated_replay_of_grouped_offers"],
+            "hard_solo": previous["hard_solo"], "hard_all": hard["all"]["runs"]["default"]}
+
+
 def review_overlap(panel, digest, version):
     """Do not silently count missing, duplicate or unmeasurable quick fixes."""
     require(panel["binary"] == digest and panel["version"] == version, "review comparison build")
@@ -213,6 +252,16 @@ def published_package(data, digest, rustc):
     return {k: v for k, v in result.items() if k != "runs"}
 
 
+def production_sample(*panels):
+    """Report the review's stricter target separately from behavioral coverage."""
+    total = sum(p["counts"]["errors"] for p in panels)
+    passing = sum(p["counts"]["behavior_passed"] for p in panels)
+    qualified = sum(p["counts"]["novel_within_cost_and_tested"] for p in panels)
+    require(total == 20 and qualified <= passing <= total, "project change panel size")
+    return {"cases": total, "behavior_passed": passing, "qualified": qualified,
+            "required": 9, "meets_45_percent": qualified * 100 >= 45 * total}
+
+
 def evidence(out, protected, archived=False):
     paired = load(out / "scale.json")
     digest = paired["binary"]
@@ -228,6 +277,7 @@ def evidence(out, protected, archived=False):
         "binary": digest, "rubric": RUBRIC, "rustc": rustc,
         "safety_passed": len(oracle["passed"]), "behavioral_contracts": panel["counts"],
         "change_analogues": changes["counts"], "replication": repeat_panel["counts"],
+        "combined_project_examples": production_sample(changes, repeat_panel),
         "scale": {k: v["medians"] for k, v in paired["samples"].items()},
         "latency": {k: v["latency"] for k, v in paired["samples"].items()},
         "extra_warm_disk_run": {k: paired["samples"][k]["extra_warm_disk_run"] for k in ("W4", "W5")},
@@ -239,6 +289,9 @@ def evidence(out, protected, archived=False):
     result["technical_targets"]["changes_coverage"] = changes["counts"]["behavior_passed"] >= 5
     result["technical_targets"]["replication_coverage"] = repeat_panel["counts"]["behavior_passed"] >= 5
     if protected:
+        result["technical_targets"]["project_changes_qualified"] = (
+            result["combined_project_examples"]["meets_45_percent"]
+        )
         total = load(out / "hard-all.json")
         require(total["binary"] == digest and total["rubric"] == RUBRIC and total["rustc"] == rustc,
                 "hard build, compiler or rubric")
@@ -250,12 +303,17 @@ def evidence(out, protected, archived=False):
                 not r["no_offer_unexplained"] for r in [rows["alone"], rows["together"]])
         )
     if archived:
-        result["upstream_compile_only"] = contracts(out / "upstream.json", "upstream", 40,
-                                                    digest, rustc)["counts"]
+        upstream = contracts(out / "upstream.json", "upstream", 40, digest, rustc)
+        result["upstream_compile_only"] = upstream["counts"]
         analyzer = load(out / "analyzer.json")
         result["quickfix_comparison"] = quickfix_comparison(panel, analyzer)
         result["review_overlap"] = review_overlap(load(out / "review-actions.json"), digest, analyzer["version"])
-        result["previous_build"] = previous_run(out, [panel, changes, repeat_panel], rustc)
+        earlier = previous_run(out, [panel, changes, repeat_panel, upstream], rustc)
+        earlier.update(previous_technical(out, earlier["binary"], rustc))
+        earlier["safety_comparison"] = historical_safety(
+            load(out / "original-history.json"), earlier["binary"], rustc, prior=True)
+        result["safety_comparison"] = historical_safety(load(out / "history.json"), digest, rustc)
+        result["previous_build"] = earlier
         result["published_package"] = published_package(load(out / "published.json"), digest, rustc)
     return result
 

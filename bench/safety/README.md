@@ -27,3 +27,13 @@ Add `--cases C01 C12b C17 C45d C49` to investigate a subset or `--output bench/.
 An edit can compile and still print a different label, call a helper in the wrong order or release a lock too soon. The first run deliberately omits `--verify-tests` so the ranking has to stand on its own. C17 and C51 then reset the inputs, request test verification and require the failing candidate to lose its number. C52 checks CRLF and non-ASCII text. [controls.py](controls.py) contains the environment and refusal scenarios.
 
 These tests assess the named behavior in each fixture. They cannot establish semantic equivalence, the user’s preferred trade-off or coverage on unseen projects. The [real-source panel](../real/README.md) and [moderated study](../../docs/Field-study.md) answer different questions.
+
+## Replay across versions
+
+[history.py](history.py) uses commands supported in both 0.2 and 0.3. It checks behavior without relying on a particular strategy, risk field or schema-4 label. It needs POSIX symlinks. Set `BINARY` to a trusted release executable and run
+
+```sh
+python3 bench/safety/history.py "$BINARY" --output bench/.cache/history.json
+```
+
+It runs 39 single-choice programs in fresh projects. For each, it applies number 1, runs the binary and compares its output with the fixture’s expected output. It separately measures the two mixed cases, two library edits and a clean crate with valid and dangling links. In a library case it specifically tries the receiver edit if offered and independently checks the full workspace. In the mixed cases it compares the reported remaining count with Cargo’s actual error count after applying one patch. Only code in the repository’s synthetic fixtures runs.

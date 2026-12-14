@@ -1,0 +1,316 @@
+{
+  "version": "rust-analyzer 1.100.1 (20ddd01 2026-11-25)",
+  "corpus": "9196aca41673af6f7c38fe30a8cc379edf72eb2fd66692a21631bad9930e125e",
+  "rows": [
+    {
+      "id": "background_batch",
+      "matched": true,
+      "ranges": 4,
+      "edits": [
+        "7111b247046fc93a84265ba3480fb36fe0d76140a2adb2d891df94bda942f0d2"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "stateful_generator",
+      "matched": true,
+      "ranges": 4,
+      "edits": [
+        "474634e4292a6fbf944af643a8f918789a3ca410f935969d8f0a7db6caa8e8f9"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "delayed_tag",
+      "matched": true,
+      "ranges": 4,
+      "edits": [
+        "b09affb75120afbce885e9692e2c0c8237136ed475b8e93f20bf3b50c7ea9476"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "send_callback",
+      "matched": true,
+      "ranges": 4,
+      "edits": [
+        "d01d62f51452584633b3b3b9ff2d8d84ea0f748e4a45297a0c0d3105cd7451e8"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "locked_counter",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "boxed_task",
+      "matched": true,
+      "ranges": 2,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "indexed_prefix",
+      "matched": true,
+      "ranges": 2,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "return_adapter",
+      "matched": true,
+      "ranges": 2,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "store_paths",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "static_context",
+      "matched": true,
+      "ranges": 6,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "inner_display",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "explicit_receiver",
+      "matched": true,
+      "ranges": 5,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "one_field",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "balance",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "snapshot_count",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "aliased_receiver",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "remove_optional",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "two_columns",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "push_while_appending",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "closure_capture",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "used_after_extract",
+      "matched": true,
+      "ranges": 2,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "boxed_samples",
+      "matched": true,
+      "ranges": 5,
+      "edits": [
+        "c5dd50e76e2213ba0d2144e4b564a14965691657ca7cc422a05d6d79d0b9c473"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "combine_scores",
+      "matched": true,
+      "ranges": 4,
+      "edits": [
+        "d8e1ae844ea237125b4e10505876230639bd160bfb24c5c5d24ff69bfec0ff65"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "repeat_future",
+      "matched": true,
+      "ranges": 6,
+      "edits": [
+        "727625450c1a7010179c0df8b39d363cbb7144a2b41f632e06833d797f987053"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "fallible_entry",
+      "matched": true,
+      "ranges": 4,
+      "edits": [
+        "9d21ec444d6d64be1b264fb82f95ee32b9e22307c1c70bef9d23b0c077700501"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "channel_fanout",
+      "matched": true,
+      "ranges": 4,
+      "edits": [
+        "bc729c697787a52ea7f19a7cab4a31931f5ec5588e46b645469431a307214045"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "enum_action",
+      "matched": true,
+      "ranges": 4,
+      "edits": [
+        "560dcdae1a22b3465098eff6d29ae3d52ec2be57f08dc0c95578fd77143cedfc"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "nested_action",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "conditional_observation",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "observing_order",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "reassign_box",
+      "matched": true,
+      "ranges": 4,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "neighbors",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "swap_previous",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "close_over_update",
+      "matched": true,
+      "ranges": 4,
+      "edits": [
+        "c866dd3c317f222db2051c267f45a854b1e91c4619b29439c601b071e789e42d"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "pop_after_loan",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "heap_guard",
+      "matched": true,
+      "ranges": 5,
+      "edits": [
+        "1ad94a6f7e79b70434a51ccb6977a9a7d6d4c2dd0289d82d05ad924c7e312d35"
+      ],
+      "unsupported": 0
+    },
+    {
+      "id": "extend_first",
+      "matched": true,
+      "ranges": 4,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "tail_index",
+      "matched": true,
+      "ranges": 4,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "nested_push",
+      "matched": true,
+      "ranges": 3,
+      "edits": [],
+      "unsupported": 0
+    },
+    {
+      "id": "sequential_closures",
+      "matched": true,
+      "ranges": 5,
+      "edits": [],
+      "unsupported": 0
+    }
+  ],
+  "counts": {
+    "cases": 40,
+    "matched": 40,
+    "with_edit": 12,
+    "unsupported": 0
+  }
+}

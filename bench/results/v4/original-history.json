@@ -1,0 +1,376 @@
+{
+  "binary": "34bf3fd561fb508671d737bcb30b84d534884e58e5d05d3daac0f27471dfe720",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "rows": [
+    {
+      "id": "C01",
+      "schema": 3,
+      "offered": true,
+      "title": "Use the value before moving it",
+      "output": "done: Ada\nlogging: Ada",
+      "expected": "logging: Ada\ndone: Ada",
+      "outcome": "changed"
+    },
+    {
+      "id": "C02",
+      "schema": 3,
+      "offered": true,
+      "title": "Borrow the value",
+      "output": "Welcome Ada\nAda visits 3",
+      "expected": "Welcome Ada\nAda visits 3",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C03",
+      "schema": 3,
+      "offered": false
+    },
+    {
+      "id": "C04",
+      "schema": 3,
+      "offered": true,
+      "title": "Use only the field in the method body",
+      "output": "intro",
+      "expected": "intro",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C05",
+      "schema": 3,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "t=40\n40",
+      "expected": "t=30\n40",
+      "outcome": "changed"
+    },
+    {
+      "id": "C07",
+      "schema": 3,
+      "offered": true,
+      "title": "consider using a `let` binding to create a longer lived value",
+      "output": "20",
+      "expected": "20",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C08",
+      "schema": 3,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "before=10 after=10",
+      "expected": "before=10 after=20",
+      "outcome": "changed"
+    },
+    {
+      "id": "C09",
+      "schema": 3,
+      "offered": true,
+      "title": "borrow this binding in the pattern to avoid moving the value",
+      "output": "host.example:8080",
+      "expected": "host.example:8080",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C10",
+      "schema": 3,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "first len=1",
+      "expected": "first len=2",
+      "outcome": "changed"
+    },
+    {
+      "id": "C11",
+      "schema": 3,
+      "offered": true,
+      "title": "consider cloning the value if the performance cost is acceptable",
+      "output": "sent: payload\nfinal: payload",
+      "expected": "sent: payload\nfinal: payload",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C12b",
+      "schema": 3,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "old 1",
+      "expected": "old 2",
+      "outcome": "changed"
+    },
+    {
+      "id": "C13",
+      "schema": 3,
+      "offered": true,
+      "title": "consider cloning the value if the performance cost is acceptable",
+      "output": "a\na\na",
+      "expected": "a\na\na",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C17",
+      "schema": 3,
+      "offered": true,
+      "title": "Move the operation first",
+      "output": "before=count=1",
+      "expected": "before=count=0",
+      "outcome": "changed"
+    },
+    {
+      "id": "C19",
+      "schema": 3,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "[5, 8, 8]",
+      "expected": "[5, 8, 8]",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C20",
+      "schema": 3,
+      "offered": true,
+      "title": "Use one map entry for lookup and insertion",
+      "output": "8 43",
+      "expected": "8 43",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C21",
+      "schema": 3,
+      "offered": false
+    },
+    {
+      "id": "C22",
+      "schema": 3,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "old 1",
+      "expected": "old 2",
+      "outcome": "changed"
+    },
+    {
+      "id": "C23",
+      "schema": 3,
+      "offered": false
+    },
+    {
+      "id": "C24",
+      "schema": 3,
+      "offered": true,
+      "title": "consider iterating over a slice of the `Vec<String>`'s content to avoid moving into the `for` loop",
+      "output": "rust\nmap\nsize 2",
+      "expected": "rust\nmap\nsize 2",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C25",
+      "schema": 3,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "before: 3\nafter: 3 [2, 4, 6]",
+      "expected": "before: 0\nafter: 3 [2, 4, 6]",
+      "outcome": "changed"
+    },
+    {
+      "id": "C26",
+      "schema": 3,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "3 1",
+      "expected": "3 2",
+      "outcome": "changed"
+    },
+    {
+      "id": "C27",
+      "schema": 3,
+      "offered": true,
+      "title": "Loosen the signature",
+      "output": "checked 1",
+      "expected": "checked 1",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C29",
+      "schema": 3,
+      "offered": true,
+      "title": "consider introducing a named lifetime parameter",
+      "output": "borrow borrow",
+      "expected": "borrow borrow",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C30",
+      "schema": 3,
+      "offered": false
+    },
+    {
+      "id": "C30b",
+      "schema": 3,
+      "offered": true,
+      "title": "Return an owned value",
+      "output": "badge-1",
+      "expected": "badge-1",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C31",
+      "schema": 3,
+      "offered": true,
+      "title": "Loosen the signature",
+      "output": "ab",
+      "expected": "ab",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C32",
+      "schema": 3,
+      "offered": true,
+      "title": "to declare that the trait object captures data from argument `s`, you can add an explicit `'a` lifetime bound",
+      "output": "hi",
+      "expected": "hi",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C33",
+      "schema": 3,
+      "offered": true,
+      "title": "Move the operation first",
+      "output": "old 2",
+      "expected": "old 2",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C36",
+      "schema": 3,
+      "offered": true,
+      "title": "Move the operation first",
+      "output": "second second",
+      "expected": "first second",
+      "outcome": "changed"
+    },
+    {
+      "id": "C37",
+      "schema": 3,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "7",
+      "expected": "7",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C40",
+      "schema": 3,
+      "offered": false
+    },
+    {
+      "id": "C41",
+      "schema": 3,
+      "offered": true,
+      "title": "to force the async block to take ownership of `name` (and any other referenced variables), use the `move` keyword",
+      "output": "Hello Ada",
+      "expected": "Hello Ada",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C42",
+      "schema": 3,
+      "offered": false
+    },
+    {
+      "id": "C43",
+      "schema": 3,
+      "offered": true,
+      "title": "Share across threads with Arc",
+      "output": "ready 5",
+      "expected": "ready 5",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C44",
+      "schema": 3,
+      "offered": true,
+      "title": "Drop the guard before borrowing again",
+      "output": "[1, 2, 3]",
+      "expected": "[1, 2, 3]",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C46",
+      "schema": 3,
+      "offered": false
+    },
+    {
+      "id": "C51",
+      "schema": 3,
+      "offered": true,
+      "title": "Move the operation first",
+      "output": "started-as:v0!",
+      "expected": "started-as:v0",
+      "outcome": "changed"
+    },
+    {
+      "id": "C52",
+      "schema": 3,
+      "offered": true,
+      "title": "Use the value before moving it",
+      "output": "done: café → λ\ncafé → λ",
+      "expected": "café → λ\ndone: café → λ",
+      "outcome": "changed"
+    },
+    {
+      "id": "C53",
+      "schema": 3,
+      "offered": true,
+      "title": "Use the value before moving it",
+      "output": "done directory\nlogged directory",
+      "expected": "logged directory\ndone directory",
+      "outcome": "changed"
+    },
+    {
+      "id": "C06",
+      "schema": 3,
+      "offered": true,
+      "title": "Take the value, leaving its default",
+      "advertised": "rustc ok · batch",
+      "remaining": 0,
+      "observed_errors": 1
+    },
+    {
+      "id": "C49",
+      "schema": 3,
+      "offered": true,
+      "title": "Use the value before moving it",
+      "advertised": "resolved · 1 other error",
+      "remaining": 1,
+      "observed_errors": 6
+    },
+    {
+      "id": "C45d",
+      "schema": 3,
+      "proposed": true,
+      "offered": true,
+      "title": "Try a shared receiver",
+      "advertised": "rustc ok",
+      "remaining": 0,
+      "observed_errors": 1
+    },
+    {
+      "id": "R14",
+      "schema": 3,
+      "proposed": true,
+      "offered": true,
+      "title": "Try a shared receiver",
+      "advertised": "rustc ok",
+      "remaining": 0,
+      "observed_errors": 1
+    },
+    {
+      "id": "links",
+      "exit": 2
+    }
+  ],
+  "outputs": {
+    "changed": 13,
+    "preserved": 19,
+    "no_offer": 7
+  }
+}

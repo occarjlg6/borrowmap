@@ -1,0 +1,394 @@
+{
+  "binary": "8b22c82f1c1e997622e2caed4fce2613746dce9d41e2b1f2cc38227d6cc410e4",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "rows": [
+    {
+      "id": "C01",
+      "schema": 4,
+      "offered": true,
+      "title": "Let log_name borrow name as &str",
+      "output": "logging: Ada\ndone: Ada",
+      "expected": "logging: Ada\ndone: Ada",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C02",
+      "schema": 4,
+      "offered": true,
+      "title": "Borrow the value",
+      "output": "Welcome Ada\nAda visits 3",
+      "expected": "Welcome Ada\nAda visits 3",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C03",
+      "schema": 4,
+      "offered": true,
+      "title": "Reborrow the mutable reference",
+      "output": "Rust!?",
+      "expected": "Rust!?",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C04",
+      "schema": 4,
+      "offered": true,
+      "title": "Borrow an owned snapshot",
+      "output": "intro",
+      "expected": "intro",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C05",
+      "schema": 4,
+      "offered": true,
+      "title": "Take the mutable borrow after the read",
+      "output": "t=30\n40",
+      "expected": "t=30\n40",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C07",
+      "schema": 4,
+      "offered": true,
+      "title": "Consider using a `let` binding to create a longer lived value",
+      "output": "20",
+      "expected": "20",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C08",
+      "schema": 4,
+      "offered": true,
+      "title": "Keep the value before the change",
+      "output": "before=10 after=20",
+      "expected": "before=10 after=20",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C09",
+      "schema": 4,
+      "offered": true,
+      "title": "Borrow this binding in the pattern to avoid moving the value",
+      "output": "host.example:8080",
+      "expected": "host.example:8080",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C10",
+      "schema": 4,
+      "offered": true,
+      "title": "Clone the value before the change",
+      "output": "first len=2",
+      "expected": "first len=2",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C11",
+      "schema": 4,
+      "offered": true,
+      "title": "Let send borrow payload as &str",
+      "output": "sent: payload\nfinal: payload",
+      "expected": "sent: payload\nfinal: payload",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C12b",
+      "schema": 4,
+      "offered": true,
+      "title": "Clone the optional value",
+      "output": "old 2",
+      "expected": "old 2",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C13",
+      "schema": 4,
+      "offered": true,
+      "title": "Let render borrow template as &str",
+      "output": "a\na\na",
+      "expected": "a\na\na",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C17",
+      "schema": 4,
+      "offered": true,
+      "title": "Own the result",
+      "output": "before=count=0",
+      "expected": "before=count=0",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C19",
+      "schema": 4,
+      "offered": true,
+      "title": "Check both indices (panics on overlap or out of bounds)",
+      "output": "[5, 8, 8]",
+      "expected": "[5, 8, 8]",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C20",
+      "schema": 4,
+      "offered": true,
+      "title": "Use one map entry for lookup and insertion",
+      "output": "8 43",
+      "expected": "8 43",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C21",
+      "schema": 4,
+      "offered": true,
+      "title": "Remove matching entries with retain",
+      "output": "1 7",
+      "expected": "1 7",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C22",
+      "schema": 4,
+      "offered": true,
+      "title": "Clone the optional value",
+      "output": "old 2",
+      "expected": "old 2",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C23",
+      "schema": 4,
+      "offered": true,
+      "title": "Split the slice at the shared boundary",
+      "output": "[1, 2, 4, 6]",
+      "expected": "[1, 2, 4, 6]",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C24",
+      "schema": 4,
+      "offered": true,
+      "title": "Consider iterating over a slice of the `Vec<String>`'s content to avoid moving into the `for` loop",
+      "output": "rust\nmap\nsize 2",
+      "expected": "rust\nmap\nsize 2",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C25",
+      "schema": 4,
+      "offered": true,
+      "title": "Build the iterator after the read",
+      "output": "before: 0\nafter: 3 [2, 4, 6]",
+      "expected": "before: 0\nafter: 3 [2, 4, 6]",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C26",
+      "schema": 4,
+      "offered": true,
+      "title": "Clone the optional value",
+      "output": "3 2",
+      "expected": "3 2",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C27",
+      "schema": 4,
+      "offered": true,
+      "title": "Loosen the signature",
+      "output": "checked 1",
+      "expected": "checked 1",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C29",
+      "schema": 4,
+      "offered": true,
+      "title": "Consider introducing a named lifetime parameter",
+      "output": "borrow borrow",
+      "expected": "borrow borrow",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C30",
+      "schema": 4,
+      "offered": true,
+      "title": "Return the owned local directly",
+      "output": "unknown",
+      "expected": "unknown",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C30b",
+      "schema": 4,
+      "offered": true,
+      "title": "Return the owned local directly",
+      "output": "badge-1",
+      "expected": "badge-1",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C31",
+      "schema": 4,
+      "offered": true,
+      "title": "Loosen the signature",
+      "output": "ab",
+      "expected": "ab",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C32",
+      "schema": 4,
+      "offered": true,
+      "title": "To declare that the trait object captures data from argument `s`, you can add an explicit `'a` lifetime bound",
+      "output": "hi",
+      "expected": "hi",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C33",
+      "schema": 4,
+      "offered": true,
+      "title": "Own the result",
+      "output": "old 2",
+      "expected": "old 2",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C36",
+      "schema": 4,
+      "offered": true,
+      "title": "Own the result",
+      "output": "first second",
+      "expected": "first second",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C37",
+      "schema": 4,
+      "offered": true,
+      "title": "Finish the borrow before the blocked access",
+      "output": "7",
+      "expected": "7",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C40",
+      "schema": 4,
+      "offered": true,
+      "title": "Release the guard before awaiting",
+      "output": "2",
+      "expected": "2",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C41",
+      "schema": 4,
+      "offered": true,
+      "title": "To force the async block to take ownership of `name` (and any other referenced variables), use the `move` keyword",
+      "output": "Hello Ada",
+      "expected": "Hello Ada",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C42",
+      "schema": 4,
+      "offered": true,
+      "title": "Join the threads within the borrow's scope",
+      "output": "sum? 6",
+      "expected": "sum? 6",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C43",
+      "schema": 4,
+      "offered": true,
+      "title": "Share across threads with Arc",
+      "output": "ready 5",
+      "expected": "ready 5",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C44",
+      "schema": 4,
+      "offered": true,
+      "title": "Drop the guard before borrowing again",
+      "output": "[1, 2, 3]",
+      "expected": "[1, 2, 3]",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C46",
+      "schema": 4,
+      "offered": true,
+      "title": "Let count borrow key as &str",
+      "output": "record latency\ncommit latency",
+      "expected": "record latency\ncommit latency",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C51",
+      "schema": 4,
+      "offered": true,
+      "title": "Own the result",
+      "output": "started-as:v0",
+      "expected": "started-as:v0",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C52",
+      "schema": 4,
+      "offered": true,
+      "title": "Let log borrow value as &str",
+      "output": "café → λ\ndone: café → λ",
+      "expected": "café → λ\ndone: café → λ",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C53",
+      "schema": 4,
+      "offered": true,
+      "title": "Let record borrow event as &str",
+      "output": "logged directory\ndone directory",
+      "expected": "logged directory\ndone directory",
+      "outcome": "preserved"
+    },
+    {
+      "id": "C06",
+      "schema": 4,
+      "offered": true,
+      "title": "Clone the moved value",
+      "advertised": "target resolved in batch · 1 other baseline error",
+      "remaining": 1,
+      "observed_errors": 1
+    },
+    {
+      "id": "C49",
+      "schema": 4,
+      "offered": true,
+      "title": "Clone the moved value",
+      "advertised": "target resolved in batch · 6 other baseline errors",
+      "remaining": 6,
+      "observed_errors": 6
+    },
+    {
+      "id": "C45d",
+      "schema": 4,
+      "proposed": true,
+      "offered": false
+    },
+    {
+      "id": "R14",
+      "schema": 4,
+      "proposed": true,
+      "offered": false
+    },
+    {
+      "id": "links",
+      "exit": 0
+    }
+  ],
+  "outputs": {
+    "preserved": 39
+  }
+}
