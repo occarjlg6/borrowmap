@@ -73,12 +73,18 @@ def messages(pipe, received):
         received.put(None)
 
 
+class ContentModified(ValueError):
+    """LSP -32801. Workspace indexing invalidated an in-flight request."""
+
+
 class Session:
     def __init__(self, base, process, features):
         self.pipe = process.stdin
         self.inbox = queue.Queue()
         self.pending = {}
         self.diagnostics = {}
+        self.quiescent = None
+        self.checks = set()
         self.next = 0
         self.workspace = [{'name': 'contracts', 'uri': base.as_uri()}]
         self.options = {
@@ -90,6 +96,7 @@ class Session:
             self.options['cargo']['features'] = list(features)
         threading.Thread(target=messages, args=(process.stdout, self.inbox), daemon=True).start()
         capabilities = {
+            'experimental': {'serverStatusNotification': True},
             'workspace': {'configuration': True, 'workspaceFolders': True},
             'window': {'workDoneProgress': True},
             'textDocument': {'codeAction': {
@@ -127,6 +134,16 @@ class Session:
             if method == 'workspace/workspaceFolders':
                 result = self.workspace
             self.send(id=msg['id'], result=result)
+        elif method == 'experimental/serverStatus':
+            self.quiescent = msg['params']['quiescent']
+        elif method == '$/progress':
+            token = msg['params']['token']
+            if str(token).startswith('rust-analyzer/flycheck/'):
+                event = msg['params']['value']['kind']
+                if event == 'begin':
+                    self.checks.add(token)
+                elif event == 'end':
+                    self.checks.discard(token)
         elif method == 'textDocument/publishDiagnostics':
             payload = msg['params']
             self.diagnostics[payload['uri']] = payload['diagnostics']
@@ -139,10 +156,24 @@ class Session:
             self.pump(deadline)
         response = self.pending.pop(self.next)
         if response.get('error'):
-            raise ValueError(f"{method} failed: {response['error']}")
+            error = response['error']
+            if error.get('code') == -32801:
+                raise ContentModified(f"{method} invalidated by language server")
+            raise ValueError(f"{method} failed: {error}")
         return response.get('result')
 
     def quickfixes(self, uri, diagnostic, span, source):
+        # The measured buffers stay at version 1. On ContentModified, fetch
+        # the entire action list again, including any deferred resolutions.
+        # Never record a rejected request as an empty set of suggestions.
+        for attempt in range(3):
+            try:
+                return self.read_actions(uri, diagnostic, span, source)
+            except ContentModified:
+                if attempt == 2:
+                    raise
+
+    def read_actions(self, uri, diagnostic, span, source):
         actions = self.request('textDocument/codeAction', {
             'textDocument': {'uri': uri}, 'range': span,
             'context': {'diagnostics': [diagnostic], 'only': ['quickfix'], 'triggerKind': 1},
@@ -183,10 +214,15 @@ def measure(base, proc, sources, *, features=(), timeout=120):
         return [v for v in server.diagnostics.get(uri, []) if matches(v)]
 
     deadline = time.monotonic() + timeout
-    while not all(diagnostics(uri, row) for uri, row in sources.items()):
+    # A first diagnostic can arrive while indexing or before the rest of
+    # Cargo's diagnostics. Give the editor the complete set of ranges.
+    while (not server.quiescent or server.checks
+           or not all(diagnostics(uri, row) for uri, row in sources.items())):
         try:
             server.pump(deadline)
         except TimeoutError:
+            if not server.quiescent or server.checks:
+                raise TimeoutError('rust-analyzer did not finish indexing or checking') from None
             break
     snapshot = {uri: diagnostics(uri, row) for uri, row in sources.items()}
     output = []
@@ -219,7 +255,8 @@ def run_server(base, sources, **options):
     with sp.Popen(['rust-analyzer'], cwd=base, env=env, stdin=sp.PIPE, stdout=sp.PIPE) as proc:
         try:
             rows = measure(base, proc, sources, **options)
-            proc.wait(timeout=10)
+            if proc.wait(timeout=10):
+                raise RuntimeError(f'Language server exited with status {proc.returncode}')
         finally:
             if proc.poll() is None:
                 proc.kill()

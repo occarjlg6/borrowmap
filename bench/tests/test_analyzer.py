@@ -2,9 +2,10 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "real"))
-from analyzer import bytes_after, edits_for
+from analyzer import ContentModified, Session, bytes_after, edits_for
 
 
 def change(line, start, end, text):
@@ -35,3 +36,22 @@ class EditorTests(unittest.TestCase):
         self.assertEqual(edits_for({"edit": {"documentChanges": [doc]}}, uri), changes)
         self.assertFalse(edits_for({"edit": {"changes": {uri: changes, "other": changes}}}, uri))
         self.assertFalse(edits_for({"edit": {"documentChanges": [doc, doc]}}, uri))
+
+    def test_stale_resolutions_restart_the_request_and_never_count_as_no_edit(self):
+        client = Session.__new__(Session)
+        uri = "file:///saved.rs"
+        late = {"kind": "quickfix", "data": {}}
+        valid = {"edit": {"changes": {uri: [change(0, 0, 0, "&")]}}}
+        client.request = Mock(side_effect=[[late], ContentModified(), [valid]])
+        edits, missing = client.quickfixes(uri, {}, {}, "name")
+        self.assertEqual((len(edits), missing), (1, 0))
+        self.assertEqual([call.args[0] for call in client.request.call_args_list],
+                         ["textDocument/codeAction", "codeAction/resolve", "textDocument/codeAction"])
+        client.request = Mock(side_effect=ContentModified())
+        with self.assertRaises(ContentModified):
+            client.quickfixes(uri, {}, {}, "name")
+        self.assertEqual(client.request.call_count, 3)
+        client.request = Mock(side_effect=ValueError("other"))
+        with self.assertRaisesRegex(ValueError, "other"):
+            client.quickfixes(uri, {}, {}, "name")
+        self.assertEqual(client.request.call_count, 1)

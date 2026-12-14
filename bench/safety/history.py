@@ -25,6 +25,28 @@ class Measured(Exception):
     """Stop the fixture before its ordinary assertions or a second analysis."""
 
 
+def has_edit(message):
+    """Any structured replacement counts, even a deletion or an untested hint."""
+    return (any(span.get("suggested_replacement") is not None for span in message.get("spans", []))
+            or any(has_edit(child) for child in message.get("children", [])))
+
+
+def compiler_edits(root, before, flags, command):
+    # Reproduce the same dependency-free input in a fresh project. Running Cargo
+    # in the measured checkout could create a lockfile between inspect and apply.
+    with tempfile.TemporaryDirectory() as other:
+        path = Path(other)
+        (path / "Cargo.toml").write_bytes((root / "Cargo.toml").read_bytes())
+        (path / "src").mkdir()
+        (path / "src/main.rs").write_bytes(before)
+        proc = command(path, "cargo", "check", "--offline", "--message-format=json", *flags)
+        messages = [item["message"] for item in map(json.loads, proc.stdout.splitlines())
+                    if item["reason"] == "compiler-message"]
+        run.require(proc.returncode == 101 and any(m["level"] == "error" for m in messages),
+                    "Could not reproduce the original error in the compiler comparison")
+        return any(has_edit(m) for m in messages)
+
+
 def trial(binary, key, base):
     env = dict(os.environ, XDG_STATE_HOME=str(base / "state"), CARGO_TERM_COLOR="never")
     row = {"id": key}
@@ -35,6 +57,12 @@ def trial(binary, key, base):
     def measure(_, root, report):
         edits = [f for case in report["cases"] for f in case["fixes"]]
         row["schema"] = report["schema"]
+        flags = ["--features", "metrics"] if key == "C46" else []
+        if key in OUTPUTS:
+            src = root / "src/main.rs"
+            before = src.read_bytes()
+            row.update(input=sha256(before).hexdigest(),
+                       rustc_has_edit=compiler_edits(root, before, flags, command))
         if key in LIBRARIES:
             # Recheck the public edit even if it was not ranked first.
             trials = [f for f in edits if any(e["file"].replace("\\", "/") == "core_lib/src/lib.rs"
@@ -58,7 +86,7 @@ def trial(binary, key, base):
             row.update(advertised=pick["proof"], remaining=pick.get("remaining"),
                        observed_errors=len(errors))
         else:
-            flags = ["--features", "metrics"] if key == "C46" else []
+            row["after_sha256"] = sha256(src.read_bytes()).hexdigest()
             result = command(root, "cargo", "run", "--offline", "--quiet", *flags)
             observed = result.stdout.decode().replace("\r\n", "\n").strip()
             row.update(output=observed, expected=run.EXPECTED[key],

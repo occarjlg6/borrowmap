@@ -85,6 +85,50 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evaluate.review_overlap(bad, "build", "server")
 
+    def test_editor_repeats_credit_all_edits_on_the_same_source_and_server(self):
+        row = dict(id="A", input="input", code="E0502", matched=True, ranges=3,
+                   unsupported=0, edits=[], offered=True, after_sha256="one")
+        main = dict(version="same", rows=[row])
+        prior = dict(main, rows=[dict(row, edits=["one", "two"], after_sha256="else")])
+        combined = evaluate.overlap.combine(main, [prior])
+        self.assertEqual(combined["counts"]["same_after"], 1)
+        self.assertEqual(combined["rows"][0]["edits"], [])
+        self.assertEqual(evaluate.overlap.pooled(combined)[0]["edits"], ["one", "two"])
+        unknown = dict(main, rows=[dict(row, unsupported=1)])
+        self.assertEqual(evaluate.overlap.combine(main, [unknown])["counts"]["comparable"], 0)
+        for bad in (dict(prior, version="other"), dict(prior, rows=[]),
+                    dict(prior, rows=[dict(row, input="other")]), dict(prior, rows=[dict(row, code="E0382")])):
+            with self.assertRaises(ValueError):
+                evaluate.overlap.combine(main, [bad])
+
+    def test_structured_suggestions_include_deletions_and_nested_help(self):
+        has_edit = evaluate.history.has_edit
+        self.assertTrue(has_edit({"children": [{"children": [{"spans": [{"suggested_replacement": ""}]}]}]}))
+        self.assertFalse(has_edit({"spans": [{"suggested_replacement": None}], "children": [{}]}))
+
+    def test_no_edits_comparison_requires_matching_sources_and_observed_application(self):
+        programs = evaluate.history.OUTPUTS
+        rows = [dict(id=key, input=key, offered=True, outcome="preserved", rustc_has_edit=n == 1,
+                     after_sha256="applied") for n, key in enumerate(programs)]
+        new = {"rows": rows}
+        old = {"rows": [dict(r, outcome="changed" if n == 0 else "preserved") for n, r in enumerate(rows)]}
+        editor = [dict(id=key, input=key, matched=n != 2, unsupported=int(n == 3),
+                       cross_document=n == 4, ranges=1, after_sha256="applied", offered=True,
+                       edits=["alternative"] if n == 5 else []) for n, key in enumerate(programs)]
+        measure = evaluate.overlap.behavior_without_edits
+        size = len(programs)
+        self.assertEqual(measure(old, new, {"rows": editor}),
+                         dict(programs=size, comparable=size - 3, no_rustc_edit=size - 4,
+                              no_editor_edit=size - 4, neither=size - 5,
+                              preserved_before=size - 6, preserved_after=size - 5))
+        for change in (dict(input="other"), dict(after_sha256="other"), dict(ranges=0), dict(offered=False)):
+            with self.assertRaises(ValueError):
+                measure(old, new, {"rows": [dict(editor[0], **change), *editor[1:]]})
+        with self.assertRaises(ValueError):
+            measure(old, new, {"rows": editor[:-1] + [editor[0]]})
+        with self.assertRaises(ValueError):
+            measure(old, {"rows": [dict(rows[0], rustc_has_edit=True), *rows[1:]]}, {"rows": editor})
+
     def test_published_archive_and_round_trip_must_match(self):
         timing = {k: {"n": 20} for k in ("check", "borrowmap", "show")}
         row = dict(package=evaluate.published.NAME, sha256=evaluate.published.SHA256,

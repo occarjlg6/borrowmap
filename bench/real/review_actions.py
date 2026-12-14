@@ -8,7 +8,7 @@ import tempfile
 import analyzer
 from run import replay, require
 from safety import run as safety
-from real.overlap import ELIGIBLE, summarize
+from real.overlap import ELIGIBLE, combine, summarize
 from upstream import digest
 
 
@@ -29,7 +29,8 @@ def compare(key, root, report):
     # Use the same feature and the original saved input. All other eligible
     # fixture workspaces have just one failing member in the default build.
     features = ('metrics',) if key == 'C46' else ()
-    row, = analyzer.run_server(root, {path.as_uri(): source}, features=features, timeout=20)
+    row, = analyzer.run_server(root, {path.as_uri(): source}, features=features, timeout=45)
+    require(path.read_bytes() == raw, f'Source changed while comparing {key}')
     row.update(input=digest(raw), code=case['code'], offered=bool(first))
     if first:
         def local(e):
@@ -62,6 +63,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
     parser.add_argument('--cases', choices=ELIGIBLE, nargs='+')
+    parser.add_argument('--include', type=Path, action='append', default=[],
+                        help='Also credit editor actions observed on the same inputs and server')
     parser.add_argument('--output', type=Path, required=True)
     opt = parser.parse_args()
     require(len(ELIGIBLE) == len(set(ELIGIBLE)) == 55, 'Unexpected source challenge set')
@@ -74,6 +77,8 @@ def main():
         print(key, result['matched'], len(result['edits']), result['unsupported'], flush=True)
     require(digest(binary.read_bytes()) == data['binary'], 'CLI changed during comparison')
     data['counts'] = summarize(data['rows'])
+    if opt.include:
+        data = combine(data, [json.loads(p.read_bytes()) for p in opt.include])
     opt.output.parent.mkdir(exist_ok=True, parents=True)
     opt.output.write_text(json.dumps(data, indent=2) + '\n')
     print(data['counts'])
