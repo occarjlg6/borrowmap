@@ -24,7 +24,8 @@ pub fn direct(meta: &Metadata) -> bool {
     !meta.is_symlink()
 }
 
-fn ordinary(meta: &Metadata) -> bool {
+/// A direct regular file, with one directory entry on Unix.
+pub fn ordinary(meta: &Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

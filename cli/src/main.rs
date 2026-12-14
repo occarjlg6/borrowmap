@@ -287,8 +287,12 @@ fn run() -> Result<i32> {
         .iter()
         .map(|p| &p["name"])
         .collect::<Vec<_>>());
-    ctx.investigate(&mut report)?;
+    let investigation = ctx.investigate(&mut report);
     drop(seeded);
+    if needs_scratch {
+        cache::trim_trials(root);
+    }
+    investigation?;
     if let Some(checked) = report["trace"][0]["command"].as_str() {
         report["by"]["check"] = json!(checked);
     }
@@ -344,7 +348,9 @@ fn recheck(root: &Path, plan: &apply::Plan) -> Result<()> {
     if Path::new(meta["workspace_root"].as_str().unwrap_or_default()) != scratch {
         return Err("Unexpected check directory".into());
     }
-    lab::Lab::new(root, &scratch, &inside, &meta, &opt).verify_plan(plan)
+    let result = lab::Lab::new(root, &scratch, &inside, &meta, &opt).verify_plan(plan);
+    cache::trim_trials(root);
+    result
 }
 
 fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {

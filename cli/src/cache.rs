@@ -156,3 +156,133 @@ impl Drop for Seeds {
         }
     }
 }
+
+/// A failed incremental rustc invocation can leave a large unfinished
+/// dependency graph. Repeated unsuccessful candidates accumulate these
+/// even when a later patch succeeds. Keep the last successful caches.
+/// Only the ordinary, private debug profile is recognized. Missing locks,
+/// an unfamiliar layout or any contention leave cleanup to the compiler.
+pub(super) fn trim_trials(root: &Path) {
+    let target = root.join("target/borrowmap/scratch/target");
+    for dir in [
+        target.join("debug"),
+        target.join("workspace-trials/target/debug"),
+    ] {
+        let inc = dir.join("incremental");
+        if !same_directory(&inc) {
+            continue;
+        }
+        let Some(_cargo) = exclusive(&dir.join(".cargo-lock")) else {
+            continue;
+        };
+        let Some(_build) = exclusive(&dir.join(".cargo-build-lock")) else {
+            continue;
+        };
+        for unit in subdirs(&inc) {
+            for session in subdirs(&unit) {
+                let Some(id) = session
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.strip_suffix("-working"))
+                    .filter(|id| {
+                        id.starts_with("s-")
+                            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    })
+                else {
+                    continue;
+                };
+                let part = session.join("dep-graph.part.bin");
+                if !plain(&part) {
+                    continue;
+                }
+                if let Some(_session) = exclusive(&unit.join(format!("{id}.lock"))) {
+                    // Unlink precisely this temporary file. Leave the session
+                    // directory, lock and all other files to rustc's own GC.
+                    let _ = fs::remove_file(part);
+                }
+            }
+        }
+    }
+}
+
+fn subdirs(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|path| {
+            path.symlink_metadata()
+                .is_ok_and(|m| m.is_dir() && workspace::direct(&m))
+        })
+}
+
+fn plain(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|m| workspace::ordinary(&m))
+}
+
+fn exclusive(path: &Path) -> Option<File> {
+    if !plain(path) {
+        return None;
+    }
+    let file = File::options().read(true).write(true).open(path).ok()?;
+    file.try_lock().ok()?;
+    Some(file)
+}
+
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_unlocked_partial_graphs_in_the_private_build_are_discarded() {
+        let root = support::temp_dir("trial-cache").canonicalize().unwrap();
+        let profile = root.join("target/borrowmap/scratch/target/debug");
+        let inc = profile.join("incremental/mine-123");
+        let abandoned = inc.join("s-123-xyz-working");
+        let success = inc.join("s-123-xyz-success");
+        let own = root.join("target/debug/incremental/mine-123/s-123-xyz-working");
+        for dir in [&abandoned, &success, &own] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("dep-graph.part.bin"), "tmp").unwrap();
+        }
+        let part = abandoned.join("dep-graph.part.bin");
+        fs::write(abandoned.join("dep-graph.bin"), "final").unwrap();
+        let locks = [
+            profile.join(".cargo-lock"),
+            profile.join(".cargo-build-lock"),
+            inc.join("s-123-xyz.lock"),
+        ];
+        for lock in &locks {
+            trim_trials(&root);
+            assert!(part.exists(), "incomplete layout");
+            File::create(lock).unwrap();
+        }
+        for lock in &locks {
+            let _busy = exclusive(lock).unwrap();
+            trim_trials(&root);
+            assert!(part.exists(), "workspace in use");
+        }
+        trim_trials(&root);
+        assert!(!part.exists());
+        assert_eq!(fs::read(abandoned.join("dep-graph.bin")).unwrap(), b"final");
+        assert!(success.join("dep-graph.part.bin").is_file());
+        assert!(own.join("dep-graph.part.bin").is_file());
+        assert!(locks.iter().all(|p| p.is_file()));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&own, inc.join("s-123-alt-working")).unwrap();
+            File::create(inc.join("s-123-alt.lock")).unwrap();
+            std::os::unix::fs::symlink(own.join("dep-graph.part.bin"), &part).unwrap();
+            trim_trials(&root);
+            assert!(part.is_symlink());
+            assert!(own.join("dep-graph.part.bin").is_file());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+}
