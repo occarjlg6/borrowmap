@@ -11,23 +11,41 @@
 <body>
   <header>
     <div class="top">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-        <path d="M5 5v14m0-7c9 0 6-7 14-7M5 12c9 0 6 7 14 7"/>
-        <circle cx="5" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/>
+      <svg class="brand" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+        <path d="M7 8v16m0-8c11 0 7-9 18-9M7 16c11 0 7 9 18 9"/>
+        <circle cx="7" cy="7" r="3"/><circle cx="7" cy="25" r="3"/><circle cx="25" cy="7" r="3"/><circle cx="25" cy="25" r="3"/>
       </svg>
       <b>BorrowMap</b>
-      <span class="slash">/</span><code id="workspace"></code>
+      <div class="identity"><span class="slash">/</span><code id="workspace"></code><code id="revision"></code></div>
       <span class="meta" id="compiler"></span>
+      <button id="keys" type="button" aria-haspopup="dialog" aria-keyshortcuts="?">Keys <kbd>?</kbd></button>
       <button id="theme" type="button"></button>
     </div>
   </header>
   <main>
-    <nav id="switcher" aria-label="Compiler diagnostics"></nav>
+    <div class="status">
+      <div id="snapshot"><time id="age"></time> <span>Run BorrowMap again after editing.</span></div>
+      <nav hidden id="switcher" aria-label="Compiler diagnostics"></nav>
+    </div>
     <section id="case" aria-label="Selected diagnostic">
       <noscript>Enable JavaScript to inspect this local report.</noscript>
     </section>
     <footer id="footer"></footer>
   </main>
+  <dialog id="help" aria-labelledby="help-title">
+    <div class="bar"><h2 id="help-title">Keyboard shortcuts</h2><button id="close" type="button">Close</button></div>
+    <dl>
+      <dt>Next or previous finding</dt><dd><kbd>j</kbd> <kbd>k</kbd></dd>
+      <dt>Jump to a numbered fix</dt><dd><kbd>1</kbd> – <kbd>9</kbd></dd>
+      <dt>Step through source</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd>
+      <dt>Change selected fix</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd>
+      <dt>Compare two fixes</dt><dd><kbd>d</kbd></dd>
+      <dt>Copy selected apply command</dt><dd><kbd>c</kbd></dd>
+      <dt>Show or hide shortcuts</dt><dd><kbd>?</kbd></dd>
+      <dt>Return to the report</dt><dd><kbd>Esc</kbd></dd>
+    </dl>
+    <p>Commands run in your terminal. This offline snapshot cannot read your current files or apply changes.</p>
+  </dialog>
   <div id="notice" role="status"></div>
   <script type="application/json" id="report"><!--REPORT--></script>
   <script><!--APP--></script>

@@ -49,6 +49,34 @@ fn open(path: &Path) -> Result<()> {
     Ok(())
 }
 
+// Optional context for a read-only snapshot. Avoid refreshing Git's index or
+// scanning untracked build artifacts. No source or remote URL is collected.
+fn git_state(root: &Path) -> Option<Value> {
+    let run = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
+            .args(args)
+            .output()
+            .ok()?;
+        out.status.success().then_some(out.stdout)
+    };
+    let id = String::from_utf8(run(&["rev-parse", "--short", "--verify", "HEAD"])?).ok()?;
+    let head = id.trim();
+    if !(4..=64).contains(&head.len()) || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let dirty = run(&[
+        "status",
+        "--porcelain",
+        "--untracked-files=no",
+        "--ignore-submodules=all",
+    ])
+    .map(|s| !s.is_empty());
+    Some(json!({"head":head,"dirty":dirty}))
+}
+
 fn first_cause(root: &Path, opt: &Options, report: &Value) {
     if !opt.json && !opt.audit && !opt.short {
         if let Some(case) = list(&report["cases"]).first() {
@@ -228,6 +256,9 @@ fn run() -> Result<i32> {
         .unwrap_or_default()
         .as_secs());
     report["workspace"] = json!(root);
+    if let Some(state) = git_state(root) {
+        report["git"] = state;
+    }
     report["packages"] = json!(list(&info["packages"])
         .iter()
         .map(|p| &p["name"])

@@ -36,7 +36,13 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         demo = Path(work) / "demo"
         shutil.copytree(CLI / "fixtures/store-workspace", demo, ignore=shutil.ignore_patterns("target"))
+        sp.run(["git","init","-q"], cwd=demo, check=True)
+        sp.run(["git","add","."], cwd=demo, check=True)
+        sp.run(["git","-c","user.name=Test","-c","user.email=test@example.com",
+                "-c","commit.gpgSign=false","commit","-qm","fixture"], cwd=demo, check=True)
         result = report(demo, "--tests")
+        assert result["git"]["dirty"] is False
+        assert "--tests" in result["by"]["command"]
         for damage in ("status", "hash", "source", "tests", "blocked", "scope"):
             changed = copy.deepcopy(result)
             fix = changed["cases"][0]["fixes"][0]
@@ -54,7 +60,9 @@ def main():
                 fix["tests"]["new_failures"] = 1
             if validate.is_valid(changed):
                 raise ValueError(f"Undetected invalid numbered patch ({damage})")
-        report(demo, "-p", "store", status=0)
+        with (demo / "app/src/main.rs").open("a") as source:
+            source.write("// tracked change\n")
+        assert report(demo, "-p", "store", status=0)["git"]["dirty"] is True
         sample = Path(work) / "sample"
         (sample / "src").mkdir(parents=True)
         (sample / "Cargo.toml").write_text("[package]\nname='sample'\nversion='0.1.0'\nedition='2021'\n")

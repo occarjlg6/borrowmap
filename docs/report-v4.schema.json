@@ -11,6 +11,14 @@
     "timestamp": {"$ref": "#/$defs/count"},
     "ok": {"type": "boolean"},
     "workspace": {"type": "string"},
+    "git": {
+      "type": "object",
+      "required": ["head", "dirty"],
+      "properties": {
+        "head": {"type": "string", "pattern": "^[a-f0-9]{4,64}$"},
+        "dirty": {"type": ["boolean", "null"]}
+      }
+    },
     "packages": {"$ref": "#/$defs/names"},
     "failed_packages": {"$ref": "#/$defs/names"},
     "by": {

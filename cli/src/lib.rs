@@ -76,10 +76,16 @@ fn context(root: &Path, file: &str, line: usize) -> Vec<Value> {
     let Some(text) = workspace::source(root, file) else {
         return Vec::new();
     };
+    excerpt(&text, line)
+}
+
+/// At most three lines of nearby context on either side. The report
+/// remains usable offline without storing whole buffers for navigation.
+pub fn excerpt(text: &str, line: usize) -> Vec<Value> {
     text.lines()
         .enumerate()
-        .skip(line.saturating_sub(2))
-        .take(if line < 2 { 2 } else { 3 })
+        .skip(line.saturating_sub(4))
+        .take(3 + line.min(4))
         .map(|(i, s)| json!({"line": i + 1, "text": s}))
         .collect()
 }

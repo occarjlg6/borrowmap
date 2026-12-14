@@ -42,13 +42,7 @@ fn excerpt(
     end_col: usize,
 ) -> Value {
     let text = src.lines().nth(line.saturating_sub(1)).unwrap_or_default();
-    let context = src
-        .lines()
-        .enumerate()
-        .skip(line.saturating_sub(2))
-        .take(3)
-        .map(|(i, s)| json!({"line":i+1,"text":s}))
-        .collect::<Vec<_>>();
+    let context = cargo_borrowmap::excerpt(src, line);
     json!({"file":file,"role":role,"label":label,"line":line,"end_line":line,
         "col":col,"end_col":end_col,"text":text,"context":context,"primary":role=="assertion"})
 }
