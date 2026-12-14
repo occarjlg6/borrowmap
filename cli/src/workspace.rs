@@ -1,6 +1,8 @@
 //! All compiler trials run under target/borrowmap/scratch. Holding lock()
 //! serializes the whole sequence, including publishing or applying a report.
-use std::collections::BTreeSet;
+use crate::{apply::hash, list};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -74,7 +76,10 @@ fn rust_path(root: &Path, file: &str) -> Option<PathBuf> {
             if !directory(&m) {
                 return None;
             }
-        } else if !ordinary(&m) || m.len() > 2 * 1024 * 1024 {
+        // Source reads can safely share an inode. Both scratch writes and
+        // apply replace the directory entry, never truncate a linked inode.
+        // Lock files, reports, scratch copies and receipts still require nlink=1.
+        } else if !direct(&m) || !m.is_file() || m.len() > 2 * 1024 * 1024 {
             return None;
         }
     }
@@ -205,7 +210,7 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
 
 pub(crate) fn destination(root: &Path, file: &str) -> Result<PathBuf> {
     rust_path(root, file)
-        .ok_or_else(|| format!("Expected an unaliased Rust source inside the workspace: {file:?}"))
+        .ok_or_else(|| format!("Expected a regular Rust source inside the workspace: {file:?}"))
 }
 
 pub fn replace(root: &Path, file: &str, content: &str) -> Result<()> {
@@ -242,72 +247,224 @@ fn remove_cache(path: &Path, m: &Metadata) -> Result<()> {
     r.map_err(|e| format!("Cannot refresh {} ({e})", path.display()))
 }
 
-fn mirror(src: &Path, dest: &Path, remaining: &mut u64, top: bool) -> Result<()> {
-    let mut keep = BTreeSet::new();
-    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let name = entry.file_name();
-        if name == "target" || name == ".git" {
-            continue;
+/// Paths Cargo declared as inputs take precedence over directory heuristics.
+/// Keep ordinary files outside packages too (e.g. include_str!("../docs/...")).
+#[derive(Default)]
+struct Mirror {
+    important: BTreeSet<PathBuf>,
+    ignored: BTreeSet<PathBuf>,
+    remaining: u64,
+    inputs: Inputs,
+}
+
+pub type Inputs = BTreeMap<String, Option<String>>;
+
+fn cargo_input(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "rs")
+        || matches!(
+            path.file_name().and_then(|f| f.to_str()),
+            Some("Cargo.toml" | "Cargo.lock" | "rust-toolchain" | "rust-toolchain.toml")
+        )
+        || path.ends_with(".cargo/config")
+        || path.ends_with(".cargo/config.toml")
+}
+
+impl Mirror {
+    fn new(root: &Path, meta: &Value) -> Self {
+        let mut this = Self {
+            remaining: 512 * 1024 * 1024,
+            ..Self::default()
+        };
+        for file in [
+            "Cargo.toml",
+            "Cargo.lock",
+            ".cargo/config",
+            ".cargo/config.toml",
+            "rust-toolchain",
+            "rust-toolchain.toml",
+        ] {
+            this.inputs.insert(file.to_owned(), None);
+            this.important.insert(root.join(file));
         }
-        let from = entry.path();
-        let to = dest.join(&name);
-        keep.insert(name);
-        let meta = entry.metadata().map_err(|e| e.to_string())?;
-        if !direct(&meta) || !(meta.is_dir() || meta.is_file()) {
-            return Err(format!(
-                "Cannot mirror link or special file {}",
-                from.display()
-            ));
-        }
-        let mut previous = info(&to)?;
-        if let Some(m) = &previous {
-            if !directory(m) && !ordinary(m) {
-                return Err(format!("Unsafe entry in scratch copy: {}", to.display()));
-            }
-            if meta.is_dir() != m.is_dir() {
-                remove_cache(&to, m)?;
-                previous = None;
+        for p in list(&meta["packages"]) {
+            let paths = std::iter::once(&p["manifest_path"])
+                .chain(list(&p["targets"]).iter().map(|t| &t["src_path"]))
+                .chain(list(&p["dependencies"]).iter().map(|d| &d["path"]));
+            for path in paths.filter_map(Value::as_str).map(Path::new) {
+                this.important.insert(path.to_owned());
             }
         }
-        if meta.is_dir() {
-            if previous.is_none() {
-                private_dir(&to)?;
-            }
-            mirror(&from, &to, remaining, false)?;
-        } else {
-            *remaining = remaining
-                .checked_sub(meta.len())
-                .ok_or("Scratch copy exceeds 512 MiB.")?;
-            let bytes =
-                fs::read(&from).map_err(|e| format!("Cannot read {} ({e})", from.display()))?;
-            if previous
-                .is_some_and(|m| meta.len() == m.len() && m.permissions() == meta.permissions())
-                && equal_bytes(&to, &bytes).map_err(|e| e.to_string())?
+        // Git is optional. Ask it for ignored directories only, avoiding a walk
+        // of the build cache. Never discard regular ignored source files.
+        if root.join(".git").exists() {
+            if let Ok(out) = std::process::Command::new("git")
+                .current_dir(root)
+                .args([
+                    "ls-files",
+                    "-z",
+                    "--others",
+                    "--ignored",
+                    "--exclude-standard",
+                    "--directory",
+                    "--",
+                    ".",
+                    ":(exclude)target",
+                ])
+                .output()
             {
+                if out.status.success() {
+                    for d in out
+                        .stdout
+                        .split(|b| *b == 0)
+                        .filter_map(|s| std::str::from_utf8(s).ok())
+                        .filter_map(|s| s.strip_suffix('/'))
+                    {
+                        this.ignored.insert(root.join(d));
+                    }
+                }
+            }
+        }
+        this
+    }
+
+    fn skip(&self, path: &Path) -> bool {
+        let cache = matches!(
+            path.file_name().and_then(|x| x.to_str()),
+            Some(
+                "node_modules"
+                    | ".venv"
+                    | "venv"
+                    | ".direnv"
+                    | ".nix-profile"
+                    | "__pycache__"
+                    | ".next"
+                    | ".cache"
+                    | "dist"
+                    | "out"
+            )
+        );
+        (cache || self.ignored.contains(path))
+            && !self.important.iter().any(|p| p.starts_with(path))
+    }
+
+    fn mirror(&mut self, root: &Path, src: &Path, dest: &Path) -> Result<()> {
+        let mut keep = BTreeSet::new();
+        for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let name = entry.file_name();
+            if name.eq_ignore_ascii_case("target") || name.eq_ignore_ascii_case(".git") {
                 continue;
             }
-            Pending::stage(&to, &bytes, Some(meta.permissions()), false)?.commit(&to)?;
+            let from = entry.path();
+            let to = dest.join(&name);
+            let meta = from.symlink_metadata().map_err(|e| e.to_string())?;
+            if !direct(&meta) || !(meta.is_dir() || meta.is_file()) {
+                if cargo_input(&from) || self.important.iter().any(|p| p.starts_with(&from)) {
+                    return Err(format!("Cargo input {} is a link or special file. Use a regular file for compiler trials.",from.display()));
+                }
+                // Never follow symlinks, including dangling links and junctions.
+                continue;
+            }
+            if meta.is_dir() && self.skip(&from) {
+                continue;
+            }
+            keep.insert(name);
+            let mut previous = info(&to)?;
+            if let Some(m) = &previous {
+                if !directory(m) && !ordinary(m) {
+                    return Err(format!("Unsafe entry in scratch copy: {}", to.display()));
+                }
+                if meta.is_dir() != m.is_dir() {
+                    remove_cache(&to, m)?;
+                    previous = None;
+                }
+            }
+            if meta.is_dir() {
+                if previous.is_none() {
+                    private_dir(&to)?;
+                }
+                self.mirror(root, &from, &to)?;
+            } else {
+                self.remaining = self
+                    .remaining
+                    .checked_sub(meta.len())
+                    .ok_or("Scratch copy exceeds 512 MiB.")?;
+                let bytes =
+                    fs::read(&from).map_err(|e| format!("Cannot read {} ({e})", from.display()))?;
+                if cargo_input(&from) {
+                    let key = from
+                        .strip_prefix(root)
+                        .unwrap()
+                        .to_str()
+                        .ok_or("Non-UTF8 Rust input path")?;
+                    self.inputs.insert(key.to_owned(), Some(hash(&bytes)));
+                }
+                if previous
+                    .is_some_and(|m| meta.len() == m.len() && m.permissions() == meta.permissions())
+                    && equal_bytes(&to, &bytes).map_err(|e| e.to_string())?
+                {
+                    continue;
+                }
+                Pending::stage(&to, &bytes, Some(meta.permissions()), false)?.commit(&to)?;
+            }
         }
-    }
-    // A prior trial, build script, or interrupted run may have created files
-    // outside the build tree. They must not be visible on a subsequent check.
-    for entry in fs::read_dir(dest).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        if (top && entry.file_name() == "target") || keep.contains(&entry.file_name()) {
-            continue;
+        // A prior trial, build script, or interrupted run may have created files
+        // outside the build tree. They must not be visible on a subsequent check.
+        for entry in fs::read_dir(dest).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if (root == src && entry.file_name() == "target") || keep.contains(&entry.file_name()) {
+                continue;
+            }
+            let m = entry.metadata().map_err(|e| e.to_string())?;
+            remove_cache(&entry.path(), &m)?;
         }
-        let m = entry.metadata().map_err(|e| e.to_string())?;
-        remove_cache(&entry.path(), &m)?;
+        Ok(())
     }
-    Ok(())
 }
 
 pub fn sync(root: &Path) -> Result<PathBuf> {
+    sync_project(root, &Value::Null).map(|(p, _)| p)
+}
+
+pub fn sync_project(root: &Path, meta: &Value) -> Result<(PathBuf, Inputs)> {
     let dir = root.join("target/borrowmap");
     let scratch = dir.join("scratch");
     private_dir(&scratch)?;
     private_dir(&scratch.join("target"))?;
-    mirror(root, &scratch, &mut (512 * 1024 * 1024), true)?;
-    Ok(scratch)
+    let mut mirror = Mirror::new(root, meta);
+    mirror.mirror(root, root, &scratch)?;
+    Ok((scratch, mirror.inputs))
+}
+
+/// Revalidate the exact source and resolution inputs copied into the trial.
+/// Check ancestors without following a new directory alias. A previously
+/// absent lockfile/config appearing after the check is also a change.
+pub fn verify_inputs(root: &Path, inputs: &Inputs) -> Result<()> {
+    for (name, expected) in inputs {
+        let path = Path::new(name);
+        let mut at = root.to_path_buf();
+        let mut current = None;
+        for c in path.components() {
+            let Component::Normal(part) = c else {
+                return Err("Invalid workspace input".into());
+            };
+            at.push(part);
+            let Some(m) = info(&at)? else { break };
+            if !direct(&m) || (!m.is_dir() && !m.is_file()) {
+                return Err(format!("Stale analysis. Unsafe workspace input {name:?}."));
+            }
+            if m.is_file() {
+                if at != root.join(path) || m.len() > 512 * 1024 * 1024 {
+                    return Err(format!("Stale analysis. {name:?} changed."));
+                }
+                current = Some(hash(&fs::read(&at).map_err(|e| e.to_string())?));
+            }
+        }
+        if current != *expected {
+            return Err(format!(
+                "Stale analysis. {name:?} changed. Run cargo borrowmap again."
+            ));
+        }
+    }
+    Ok(())
 }

@@ -214,6 +214,12 @@ pub fn run(root: &Path, n: usize) -> Result<()> {
     {
         return Err("Report belongs to another workspace".into());
     }
+    if let Some(inputs) = report.get("inputs") {
+        workspace::verify_inputs(
+            root,
+            &serde_json::from_value(inputs.clone()).map_err(|e| e.to_string())?,
+        )?;
+    }
     let mut files = BTreeMap::new();
     for edit in selected(&report, n)? {
         let file = edit["file"].as_str().ok_or("Missing filename")?;

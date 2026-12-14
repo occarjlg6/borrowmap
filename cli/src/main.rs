@@ -222,7 +222,7 @@ fn run() -> Result<i32> {
     if let Err(e) = apply::invalidate(root) {
         eprintln!("Cannot invalidate apply receipt: {e}")
     }
-    let scratch = workspace::sync(root)?;
+    let (scratch, inputs) = workspace::sync_project(root, &original)?;
     let dir = root.join("target/borrowmap");
     let relative = start
         .strip_prefix(root)
@@ -256,6 +256,7 @@ fn run() -> Result<i32> {
         .collect::<Vec<_>>());
     let found = !list(&report["cases"]).is_empty();
     ctx.investigate(&mut report)?;
+    report["inputs"] = json!(inputs);
     let page = dir.join("index.html");
     let bytes = serde_json::to_vec(&report).map_err(|e| e.to_string())?;
     workspace::write_private(&page, html::render(&report).as_bytes())?;

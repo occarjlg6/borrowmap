@@ -237,7 +237,12 @@ fn no_writes_through_links_or_special_files() {
         }
         let edit = root.edit(name, "abc", "xyz");
         root.report(json!([{"number":1,"check":"ok","edits":[edit]}]));
-        assert!(apply::run(&root.0, 1).is_err());
+        if name == "src/alias.rs" {
+            apply::run(&root.0, 1).unwrap();
+            assert_eq!(root.read(name), "/* ν */ xyz\r\n");
+        } else {
+            assert!(apply::run(&root.0, 1).is_err());
+        }
     }
     assert_eq!(victim.read("src/a.rs"), "/* ν */ abc\r\n");
     assert_eq!(victim.read("src/b.rs"), "first\nsecond\n");
@@ -340,4 +345,76 @@ fn proof() {
     assert!(scratch.join("web/ran-test").is_file());
     assert!(!scratch.join("worker/ran-test").exists());
     assert!(!root.0.join("web/ran-test").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn irrelevant_links_and_large_caches_do_not_block_real_cargo_inputs() {
+    use std::os::unix::fs::symlink;
+    let root = Temp::new();
+    root.put("README.md", "docs");
+    root.put("docs/spec.txt", "kept");
+    root.put(
+        "Cargo.toml",
+        "[workspace]\nmembers=['dist/tool']\nresolver='2'\n",
+    );
+    root.put(
+        "dist/tool/Cargo.toml",
+        "[package]\nname='tool'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    root.put(
+        "dist/tool/src/main.rs",
+        "fn main(){println!(\"{}\",include_str!(\"../../../docs/spec.txt\"));}",
+    );
+    symlink("README.md", root.0.join("README_LINK.md")).unwrap();
+    symlink("missing", root.0.join("result")).unwrap();
+    root.put("node_modules/bin/cache", "ignored");
+    fs::File::options()
+        .write(true)
+        .open(root.0.join("node_modules/bin/cache"))
+        .unwrap()
+        .set_len(600 * 1024 * 1024)
+        .unwrap();
+    symlink(".", root.0.join("node_modules/loop")).unwrap();
+    let out = root.invoke(&["--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let scratch = root.0.join("target/borrowmap/scratch");
+    assert!(!scratch.join("node_modules").exists());
+    assert!(!scratch.join("README_LINK.md").is_symlink());
+    assert!(!scratch.join("result").is_symlink());
+    assert!(scratch.join("docs/spec.txt").is_file());
+    symlink("a.rs", root.0.join("src/linked.rs")).unwrap();
+    assert!(workspace::sync(&root.0).is_err());
+}
+
+#[test]
+fn apply_checks_member_manifests_lockfiles_and_related_sources() {
+    let root = Temp::new();
+    root.put("Cargo.toml", "[workspace]\nmembers=['dep']\nresolver='2'\n");
+    root.put(
+        "dep/Cargo.toml",
+        "[package]\nname='dep'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    root.put("dep/src/lib.rs", "fn oops(s:&String)->String{*s}");
+    let out = root.invoke(&["--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let original = root.read("dep/src/lib.rs");
+    for path in ["dep/Cargo.toml", "Cargo.toml", "src/b.rs"] {
+        let before = root.read(path);
+        root.put(path, &format!("{before}\n"));
+        let err = root.invoke(&["apply", "1"]);
+        assert!(
+            String::from_utf8_lossy(&err.stderr).contains("Stale"),
+            "{err:?}"
+        );
+        root.put(path, &before);
+    }
+    root.put("Cargo.lock", "# generated later\n");
+    assert_eq!(root.invoke(&["apply", "1"]).status.code(), Some(2));
+    assert_eq!(root.read("dep/src/lib.rs"), original);
 }
