@@ -1,5 +1,3 @@
-# Archived VS Code prototype
+# Historical editor prototype
 
-The files under `vscode/` preserve the last extension from [iamjose at 4714be0](https://github.com/occarjlg6/iamjose/tree/4714be019b8fa6dd3b3fd4b95d9c9dab20b91872/tools/borrowmap/vscode). Its README, packaging instructions, command switches, sibling paths and report reader refer to that revision. It cannot consume the current protocol. Do not install it against this CLI.
-
-The old repository commit retains its matching renderer, local compiler wrapper and paired assistant experiment. The next editor decision is in [the field study](../docs/Field-study.md).
+The [archived VS Code codebase](https://github.com/occarjlg6/borrowmap/tree/7c90e8c51153c840f27484e30314832602444d1a/archive/vscode) targets the earlier demo protocol. Its [matching CLI and renderer](https://github.com/occarjlg6/iamjose/tree/4714be019b8fa6dd3b3fd4b95d9c9dab20b91872/tools/borrowmap) remain in the original repository. The current CLI uses [schema 4](../docs/Protocol.md). See the [field study](../docs/Field-study.md) for the next editor decision.
