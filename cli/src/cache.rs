@@ -67,10 +67,16 @@ fn units(stdout: &[u8], target: &Path) -> BTreeSet<PathBuf> {
     result
 }
 
+// Canonical Windows paths gain a verbatim prefix, which Cargo need not
+// include. Check every directory in the path for junctions or symlinks
+// instead of comparing prefixed and unprefixed strings.
 fn same_directory(path: &Path) -> bool {
-    path.symlink_metadata()
-        .is_ok_and(|m| m.is_dir() && !m.is_symlink())
-        && path.canonicalize().is_ok_and(|p| p == path)
+    path.is_absolute()
+        && !path.components().any(|c| matches!(c, Component::ParentDir))
+        && path.ancestors().all(|dir| {
+            dir.symlink_metadata()
+                .is_ok_and(|m| workspace::direct(&m) && m.is_dir())
+        })
 }
 
 fn copy_contents(from: &Path, to: &Path, budget: &mut u64) -> io::Result<()> {
@@ -82,7 +88,7 @@ fn copy_contents(from: &Path, to: &Path, budget: &mut u64) -> io::Result<()> {
         if meta.is_dir() && same_directory(&source) {
             fs::create_dir(&dest)?;
             copy_contents(&source, &dest, budget)?;
-        } else if meta.is_file() && source.canonicalize()? == source {
+        } else if meta.is_file() && workspace::direct(&meta) {
             *budget = budget
                 .checked_sub(meta.len())
                 .ok_or(io::ErrorKind::FileTooLarge)?;

@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 type Result<T> = std::result::Result<T, String>;
 
-fn direct(meta: &Metadata) -> bool {
+/// A normal entry without symlink or reparse-point indirection.
+pub fn direct(meta: &Metadata) -> bool {
     // Windows directory junctions can be reported as directories.
     #[cfg(windows)]
     {

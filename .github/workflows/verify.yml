@@ -39,6 +39,7 @@ jobs:
       - run: cargo build --offline --locked --manifest-path cli/Cargo.toml --release
       - run: python -m pip install jsonschema==4.26.0
       - run: python cli/tests/protocol.py cli/target/release/cargo-borrowmap${{ matrix.ext }}
+      - run: python cli/tests/native.py cli/target/release/cargo-borrowmap${{ matrix.ext }}
       - run: python bench/safety/run.py cli/target/release/cargo-borrowmap${{ matrix.ext }}
       - if: runner.os != 'Windows'
         run: python cli/tests/progress.py cli/target/release/cargo-borrowmap
