@@ -274,6 +274,7 @@ pub(crate) struct Lab<'a> {
     flags: Vec<String>,
     selected: Vec<String>,
     narrow: bool,
+    reverse: std::cell::OnceCell<BTreeMap<String, scope::Packages>>,
 }
 struct Execution {
     out: Output,
@@ -348,6 +349,15 @@ impl<'a> Lab<'a> {
                 }
             }
         }
+        // Preserve the user's versioned selector for Cargo, while comparing
+        // it to workspace package names in the member graph.
+        for value in selected.iter_mut().chain(excludes.iter_mut()) {
+            if let Some((id, v)) = value.split_once('@') {
+                if pkgs.iter().any(|p| p["name"] == id && p["version"] == v) {
+                    *value = id.to_owned();
+                }
+            }
+        }
         selected.retain(|p| !excludes.contains(p));
         let narrow = selected.len() > 1
             && cwd == scratch
@@ -373,6 +383,7 @@ impl<'a> Lab<'a> {
             flags,
             selected,
             narrow,
+            reverse: std::cell::OnceCell::new(),
             trace: vec![],
             sources: BTreeMap::new(),
             probes: BTreeMap::new(),

@@ -497,3 +497,23 @@ fn even_locked_workspace_build_scripts_only_run_in_scratch() {
     assert!(!dir.join("marker").exists());
     assert!(dir.join("target/borrowmap/scratch/marker").is_file());
 }
+
+#[test]
+fn exact_version_selectors_keep_their_cargo_spelling_without_an_extra_trial() {
+    let dir = Temp::new();
+    workspace(&dir.0);
+    fs::write(
+        dir.0.join("src/main.rs"),
+        "fn main(){let s=String::new();drop(s);println!(\"{s}\");}",
+    )
+    .unwrap();
+    let r = run(&dir.0, &["--offline", "--json", "-p", "sample@0.1.0"]);
+    let fix = &r["cases"][0]["fixes"][0];
+    assert_eq!(fix["scope"], "sample");
+    assert_eq!(fix["number"], 1);
+    assert!(r["trace"].as_array().unwrap().iter().all(|t| t["command"]
+        .as_str()
+        .unwrap()
+        .contains("-p sample@0.1.0")
+        && t["purpose"] != "Verify workspace dependents"));
+}

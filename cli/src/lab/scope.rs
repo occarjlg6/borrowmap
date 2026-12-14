@@ -31,6 +31,122 @@ fn member_dep(dep: &Value, pkg: &Value) -> bool {
     dep["name"] == pkg["name"]
 }
 
+// A member and a registry package may have the same name. The path in
+// Cargo metadata is definitive for path edges. For ambiguous non-path
+// edges, use Cargo's resolved lock graph, including [patch] redirects.
+// Missing, old, or incomplete data retains the conservative name match.
+type Edges = BTreeMap<String, Packages>;
+
+fn lock_edges(text: &str, members: &[Value]) -> Option<Edges> {
+    let doc = toml_edit::Document::parse(text).ok()?;
+    if !matches!(doc.get("version")?.as_integer()?, 3 | 4) {
+        return None;
+    }
+    let packages = doc.get("package")?.as_array_of_tables()?;
+    let mut ids = vec![];
+    let mut sources = BTreeMap::new();
+    for p in packages {
+        let n = p.get("name")?.as_str()?;
+        let v = p.get("version")?.as_str()?;
+        let id = (n, v, p.get("source").and_then(|s| s.as_str()));
+        if id.2.is_none() && members.iter().any(|m| m["name"] == n && m["version"] == v) {
+            sources.insert(n, ids.len());
+        }
+        ids.push(id);
+    }
+    if sources.len() != members.len() {
+        return None;
+    }
+    let mut by_name = BTreeMap::<_, Vec<_>>::new();
+    for (idx, id) in ids.iter().enumerate() {
+        by_name.entry(id.0).or_default().push(idx);
+    }
+    let mut reverse = vec![vec![]; ids.len()];
+    for (index, p) in packages.iter().enumerate() {
+        let Some(deps) = p.get("dependencies") else {
+            continue;
+        };
+        for dep in deps.as_array()? {
+            let raw = dep.as_str()?;
+            let mut fields = raw.splitn(3, ' ');
+            let n = fields.next()?;
+            let v = fields.next();
+            let origin = fields.next().map(|s| s.trim_matches(['(', ')']));
+            let mut found = false;
+            for &idx in by_name.get(n)? {
+                let (_, version, source) = ids[idx];
+                if v.is_some_and(|s| s != version) {
+                    continue;
+                }
+                if let Some(o) = origin {
+                    if !source.is_some_and(|s| s == o || s.split('#').next() == Some(o)) {
+                        continue;
+                    }
+                }
+                reverse[idx].push(index);
+                found = true;
+            }
+            if !found {
+                return None;
+            }
+        }
+    }
+    let mut branches = Edges::new();
+    for (&n, &root) in &sources {
+        let mut todo = vec![root];
+        let mut visited = BTreeSet::new();
+        let related = branches.entry(n.to_owned()).or_default();
+        while let Some(node) = todo.pop() {
+            if !visited.insert(node) {
+                continue;
+            }
+            let name = ids[node].0;
+            if sources.get(name) == Some(&node) && node != root {
+                related.insert(name.to_owned());
+            }
+            todo.extend_from_slice(&reverse[node]);
+        }
+    }
+    Some(branches)
+}
+
+pub(super) fn reverse(root: &Path, meta: &Value) -> Edges {
+    let members = list(&meta["packages"]);
+    let mut edges = Edges::new();
+    let mut uncertain = vec![];
+    for p in members {
+        for d in list(&p["dependencies"]) {
+            for m in members.iter().filter(|m| member_dep(d, m)) {
+                let a = name(&m["name"]).to_string();
+                let b = name(&p["name"]).to_string();
+                if d["path"].is_string() {
+                    edges.entry(a).or_default().insert(b);
+                } else {
+                    uncertain.push((a, b));
+                }
+            }
+        }
+    }
+    if !uncertain.is_empty()
+        || fs::read_to_string(root.join("Cargo.toml"))
+            .is_ok_and(|s| s.contains("[patch") || s.contains("[replace"))
+    {
+        let resolved = fs::read_to_string(root.join("Cargo.lock"))
+            .ok()
+            .and_then(|s| lock_edges(&s, members));
+        if let Some(known) = resolved {
+            for (p, consumers) in known {
+                edges.entry(p).or_default().extend(consumers);
+            }
+        } else {
+            for (a, b) in uncertain {
+                edges.entry(a).or_default().insert(b);
+            }
+        }
+    }
+    edges
+}
+
 impl Lab<'_> {
     fn members(&self) -> &[Value] {
         list(&self.meta["packages"])
@@ -49,24 +165,18 @@ impl Lab<'_> {
             };
             active.insert(pkg.to_owned());
         }
-        loop {
-            let n = active.len();
-            for p in self.members() {
-                if active.contains(name(&p["name"])) {
-                    continue;
+        let edges = self
+            .reverse
+            .get_or_init(|| reverse(self.scratch, self.meta));
+        let mut todo = Vec::from_iter(active.iter().cloned());
+        while let Some(pkg) = todo.pop() {
+            for member in edges.get(&pkg).into_iter().flatten() {
+                if active.insert(member.clone()) {
+                    todo.push(member.clone());
                 }
-                if list(&p["dependencies"]).iter().any(|d| {
-                    self.members()
-                        .iter()
-                        .any(|m| active.contains(name(&m["name"])) && member_dep(d, m))
-                }) {
-                    active.insert(name(&p["name"]).to_owned());
-                }
-            }
-            if active.len() == n {
-                return active;
             }
         }
+        active
     }
 
     // With --no-deps, registry transitive feature sets are unknown. Only
@@ -269,5 +379,57 @@ impl Lab<'_> {
         }
         let exec = self.invoke(&args, "Verify workspace dependents")?;
         collect(&exec.out, self.meta, self.scratch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn registry_names_and_versions_are_not_member_edges() {
+        let members =
+            json!([{"name":"consumer","version":"0.1.0"},{"name":"lib","version":"1.0.0"}]);
+        let lock = r#"version=4
+[[package]]
+name="consumer"
+version="0.1.0"
+dependencies=["lib 2.0.0"]
+[[package]]
+name="lib"
+version="1.0.0"
+[[package]]
+name="lib"
+version="2.0.0"
+source="registry+https://registry.invalid/index"
+"#;
+        let edges = lock_edges(lock, list(&members)).unwrap();
+        assert!(edges["lib"].is_empty());
+        let local = lock.replace("lib 2.0.0", "lib 1.0.0");
+        assert!(lock_edges(&local, list(&members)).unwrap()["lib"].contains("consumer"));
+        let registry = lock.replace("2.0.0", "1.0.0").replace(
+            "lib 1.0.0",
+            "lib 1.0.0 (registry+https://registry.invalid/index)",
+        );
+        assert!(lock_edges(&registry, list(&members)).unwrap()["lib"].is_empty());
+        assert!(lock_edges("version=12", list(&members)).is_none());
+    }
+    #[test]
+    fn redirected_transitive_edge_is_visible_through_a_registry_package() {
+        let members = json!([{"name":"app","version":"0.1.0"},{"name":"lib","version":"1.0.0"}]);
+        let lock = r#"version=3
+[[package]]
+name="app"
+version="0.1.0"
+dependencies=["middleware"]
+[[package]]
+name="middleware"
+version="1.0.0"
+source="registry+https://registry.invalid/index"
+dependencies=["lib"]
+[[package]]
+name="lib"
+version="1.0.0"
+"#;
+        assert!(lock_edges(lock, list(&members)).unwrap()["lib"].contains("app"));
     }
 }
