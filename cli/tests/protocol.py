@@ -1,0 +1,70 @@
+"""Integration checks for the documented JSON contract. Requires python-jsonschema."""
+
+import copy
+import json
+from pathlib import Path
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+
+from jsonschema import Draft202012Validator
+
+CLI = Path(__file__).resolve().parents[1]
+SCHEMA = json.loads((CLI.parent / "docs/report-v3.schema.json").read_text())
+
+
+def main():
+    binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else shutil.which("cargo-borrowmap")
+    if not binary:
+        raise SystemExit("Pass the installed cargo-borrowmap executable as the first argument")
+    Draft202012Validator.check_schema(SCHEMA)
+    validate = Draft202012Validator(SCHEMA)
+
+    def report(project, *options, status=1):
+        command = [binary, *options, "--json", "--", "--offline"]
+        run = sp.run(command, cwd=project, capture_output=True)
+        if run.returncode != status:
+            raise RuntimeError(run.stderr.decode())
+        output = json.loads(run.stdout)
+        validate.validate(output)
+        saved = json.loads((project / "target/borrowmap/latest.json").read_text())
+        if saved != output:
+            raise ValueError("JSON and on-disk report diverged")
+        return output
+
+    with tempfile.TemporaryDirectory() as work:
+        demo = Path(work) / "demo"
+        shutil.copytree(CLI / "fixtures/store-workspace", demo, ignore=shutil.ignore_patterns("target"))
+        result = report(demo, "--tests")
+        for damage in ("status", "hash", "source", "tests"):
+            changed = copy.deepcopy(result)
+            fix = changed["cases"][0]["fixes"][0]
+            if damage == "status":
+                fix["check"] = "partial"
+            if damage == "hash":
+                fix["edits"][0]["hash"] = "truncated"
+            if damage == "source":
+                fix["edits"][0]["original"] = "unwanted full buffer"
+            if damage == "tests":
+                fix["tests"]["new_failures"] = 1
+            if validate.is_valid(changed):
+                raise ValueError(f"Undetected invalid numbered patch ({damage})")
+        report(demo, "-p", "store", status=0)
+        sample = Path(work) / "sample"
+        (sample / "src").mkdir(parents=True)
+        (sample / "Cargo.toml").write_text("[package]\nname='sample'\nversion='0.1.0'\nedition='2021'\n")
+        source = sample / "src/lib.rs"
+        source.write_text("pub fn bad(x:&Option<String>)->String{x.unwrap()}")
+        report(sample)
+        source.write_text("pub fn f()->bool{1}")
+        report(sample, status=0)
+        source.write_text("pub fn owned(x:String)->String{x.clone()}")
+        audit = report(sample, "audit", "--tests", status=0)
+        if audit["cases"][0]["category"] != "copy":
+            raise ValueError("Expected a checked copy omission")
+    print("Schema checks passed for fixes, test results, clean checks, unrelated errors and audits.")
+
+
+if __name__ == "__main__":
+    main()
