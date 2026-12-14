@@ -10,10 +10,21 @@ pub(super) struct Function {
     pub body: usize,
     pub name: String,
     pub public: bool,
+    pub opaque: bool,
 }
 impl Function {
     pub fn contains(&self, n: usize) -> bool {
         self.start <= n && n < self.end
+    }
+}
+#[derive(Default)]
+struct Opaque(bool);
+impl<'ast> Visit<'ast> for Opaque {
+    fn visit_type_impl_trait(&mut self, _: &'ast syn::TypeImplTrait) {
+        self.0 = true;
+    }
+    fn visit_type_macro(&mut self, _: &'ast syn::TypeMacro) {
+        self.0 = true;
     }
 }
 struct Functions(Vec<Function>);
@@ -34,7 +45,10 @@ impl<'ast> Visit<'ast> for Functions {
 }
 impl Functions {
     fn add(&mut self, s: &syn::Signature, vis: &syn::Visibility, b: &syn::Block) {
+        let mut opaque = Opaque(s.asyncness.is_some());
+        opaque.visit_return_type(&s.output);
         self.0.push(Function {
+            opaque: opaque.0,
             start: s.span().byte_range().start,
             end: b.span().byte_range().end,
             body: b.span().byte_range().start,
@@ -217,6 +231,9 @@ pub(super) fn prepare(
         let fns = cache.entry(file.clone()).or_insert_with(|| functions(src));
         if let Some(f) = find(fns, start) {
             e["fn_start"] = json!(f.start);
+            if f.opaque || e["end"].as_u64().unwrap_or(u64::MAX) > f.end as u64 {
+                e["opaque"] = json!(true);
+            }
             if start < f.body {
                 e["signature"] = json!(f.public);
                 if f.public {

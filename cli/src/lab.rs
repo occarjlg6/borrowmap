@@ -4,6 +4,7 @@ mod lens;
 mod local;
 mod proof;
 mod rank;
+mod scope;
 mod structural;
 mod testing;
 
@@ -345,9 +346,12 @@ impl<'a> Lab<'a> {
                 args.extend(["-p".into(), p.into()])
             }
         }
+        self.invoke(&args, purpose)
+    }
+    fn invoke(&mut self, args: &[String], purpose: &str) -> Result<Execution> {
         let now = Instant::now();
         let out = crate::cargo(self.cwd)
-            .args(&args)
+            .args(args)
             .env("CARGO_TARGET_DIR", self.scratch.join("target"))
             .output()
             .map_err(|e| format!("Cannot run cargo check: {e}"))?;
@@ -399,57 +403,6 @@ impl<'a> Lab<'a> {
             .max_by_key(|(dir, _)| dir.as_os_str().len())
             .map(|(_, n)| n)
     }
-    fn affected(&self, c: &Candidate, case: &Value) -> BTreeSet<String> {
-        if !self.narrow {
-            return self.selected.iter().cloned().collect();
-        }
-        let mut active = BTreeSet::from([name(&case["package"]).to_owned()]);
-        let mut dirs = BTreeSet::new();
-        for e in &c.edits {
-            if let Some(pkg) = self.package(name(&e["file"])) {
-                active.insert(pkg.into());
-            }
-        }
-        // Keep reverse dependencies even for a body edit. A caller can
-        // activate a feature on the defining crate, and the auto-traits
-        // of a returned future can change without a signature edit.
-        {
-            loop {
-                let n = active.len();
-                for p in list(&self.meta["packages"]) {
-                    if active.contains(name(&p["name"])) {
-                        if let Some(dir) = Path::new(name(&p["manifest_path"])).parent() {
-                            dirs.insert(dir);
-                        }
-                    }
-                }
-                for p in list(&self.meta["packages"]) {
-                    if list(&p["dependencies"])
-                        .iter()
-                        .any(|d| dirs.contains(Path::new(name(&d["path"]))))
-                    {
-                        active.insert(name(&p["name"]).into());
-                    }
-                }
-                if active.len() == n {
-                    break;
-                }
-            }
-        }
-        active.retain(|p| self.selected.contains(p));
-        // Package selection can also change the unified features of
-        // shared dependencies, even when only one member was edited.
-        // Leave Cargo's original selection intact in that situation.
-        let pkgs = list(&self.meta["packages"]);
-        if active.len() < self.selected.len()
-            && pkgs
-                .iter()
-                .any(|p| active.contains(name(&p["name"])) && !list(&p["dependencies"]).is_empty())
-        {
-            return self.selected.iter().cloned().collect();
-        }
-        active
-    }
 }
 
 struct Job {
@@ -482,7 +435,7 @@ impl Job {
         let mut edits = c.edits.clone();
         for e in &mut edits {
             let obj = e.as_object_mut().unwrap();
-            for key in ["original", "fn_start", "signature", "api"] {
+            for key in ["original", "fn_start", "signature", "api", "opaque"] {
                 obj.remove(key);
             }
         }
@@ -501,7 +454,12 @@ impl Job {
         self.c
             .edits
             .iter()
-            .all(|e| e["file"] == key.0 && e["fn_start"] == key.1 && rank::signature(e).is_none())
+            .all(|e| {
+                e["file"] == key.0
+                    && e["fn_start"] == key.1
+                    && rank::signature(e).is_none()
+                    && e["opaque"] != true
+            })
             .then_some(key)
     }
 }
@@ -605,37 +563,102 @@ impl Lab<'_> {
     ) -> Result<()> {
         let first = &jobs[ids[0]];
         let mut c = first.c.clone();
-        let mut scope = self.affected(&c, &report["cases"][first.idx]);
+
         for &id in &ids[1..] {
             let j = &jobs[id];
             c.edits.extend(j.c.edits.clone());
-            scope.extend(self.affected(&j.c, &report["cases"][j.idx]));
         }
         let purpose = if ids.len() == 1 {
             first.c.title.clone()
         } else {
             format!("{} independent functions", ids.len())
         };
-        let exec = self.trial(&c, scope.iter().map(String::as_str).collect(), &purpose)?;
-        let checked = collect(&exec.out, self.meta, self.scratch);
+        let scope = self.scope(&c);
+        let all = scope.all();
+        let checked = self.with_edits(&c, |ctx| {
+            let exec = ctx.check(
+                scope.selected.iter().map(String::as_str).collect(),
+                &purpose,
+            )?;
+            let after = collect(&exec.out, ctx.meta, ctx.scratch)?;
+            let extra = if scope.expand {
+                Some(ctx.consumers(&scope))
+            } else {
+                None
+            };
+            Ok((after, extra))
+        });
         let mut verdicts = vec![];
-        if let Ok(ref after) = checked {
+        if let Ok((after, extra)) = &checked {
             for &id in ids {
-                let mut v = proof::judge(
-                    report,
-                    after,
-                    &report["cases"][jobs[id].idx],
-                    &c,
-                    cache,
-                    ids.len() > 1,
-                );
-                v["scope"] = json!(scope.iter().cloned().collect::<Vec<_>>().join(", "));
+                let target = &report["cases"][jobs[id].idx];
+                let judge = |a: &Value| proof::judge(report, a, target, &c, cache, ids.len() > 1);
+                let mut v = judge(after);
+                let mut evidence = after;
+                if let Some(Ok(expanded)) = extra {
+                    evidence = expanded;
+                    let broader = judge(expanded);
+                    // A change has to succeed with both feature selections.
+                    if v["check"] == "ok"
+                        && (broader["check"] != "ok"
+                            || broader["remaining"].as_u64() > v["remaining"].as_u64())
+                    {
+                        v = broader;
+                    }
+                }
+                let verified: Vec<_> = scope
+                    .affected
+                    .iter()
+                    .filter(|p| {
+                        list(&evidence["compiled_packages"]).iter().any(|n| n == *p)
+                            && !list(&evidence["failed_packages"]).iter().any(|n| n == *p)
+                    })
+                    .collect();
+                let missing: Vec<_> = scope
+                    .affected
+                    .iter()
+                    .filter(|p| {
+                        !verified.contains(p)
+                            && !list(&evidence["failed_packages"]).iter().any(|n| n == *p)
+                    })
+                    .collect();
+                v["verified_dependents"] = json!(verified);
+                v["unchecked_dependents"] = json!(missing);
+                v["scope"] = json!(all.iter().cloned().collect::<Vec<_>>().join(", "));
                 v["batch"] = json!(ids.len());
-                if v["check"] == "ok" && v["remaining"] == 0 {
-                    if ids.len() > 1 {
-                        v["proof"] = json!("rustc ok · batch");
-                    } else if self.narrow && scope.len() < self.selected.len() {
-                        v["proof"] = json!(format!("rustc ok · {}", name(&v["scope"])));
+                v["verified_solo"] = json!(ids.len() == 1);
+                if v["check"] == "ok" {
+                    if let Some(Err(error)) = extra {
+                        v["check"] = json!("unverified");
+                        v["proof"] = json!("could not verify workspace dependents");
+                        v["error"] = json!(error);
+                    } else if !missing.is_empty() {
+                        v["check"] = json!("unverified");
+                        v["proof"] = json!("some workspace dependents were not compiled");
+                    } else if ids.len() > 1 {
+                        v["batch_remaining"] = v["remaining"].take();
+                        let count = proof::outside_function(report, target, cache);
+                        v["remaining"] = json!(count);
+                        v["remaining_basis"] = json!("baseline_outside_function");
+                        v["proof"] = json!(format!(
+                            "target resolved in batch · {count} other baseline error{}",
+                            if count == 1 { "" } else { "s" }
+                        ));
+                    } else if scope.narrow(self) {
+                        let outside = proof::outside_packages(report, &scope.selected);
+                        let count = v["remaining"].as_u64().unwrap_or(0) + outside as u64;
+                        v["remaining"] = json!(count);
+                        v["remaining_basis"] = json!("checked_plus_unchecked_baseline");
+                        v["proof"] = json!(if count == 0 {
+                            format!("rustc ok · {}", name(&v["scope"]))
+                        } else {
+                            format!(
+                                "resolved · {count} other error{} ({outside} outside check)",
+                                if count == 1 { "" } else { "s" }
+                            )
+                        });
+                    } else {
+                        v["remaining_basis"] = json!("observed");
                     }
                 }
                 verdicts.push(v);
@@ -646,7 +669,7 @@ impl Lab<'_> {
             self.execute(l, jobs, report, cache)?;
             return self.execute(r, jobs, report, cache);
         }
-        checked?;
+        let _ = checked?;
         let mut retry = vec![];
         for (id, v) in ids.iter().zip(verdicts) {
             if v["check"] == "retry" {

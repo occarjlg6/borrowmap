@@ -174,6 +174,36 @@ pub(super) fn translated(file: &str, n: usize, c: &Candidate) -> usize {
 fn issues(report: &Value) -> impl Iterator<Item = &Value> {
     list(&report["cases"]).iter().chain(list(&report["other"]))
 }
+// A joint check cannot establish a solo error count. Report original
+// diagnostics outside this function separately from observed batch errors.
+pub(super) fn outside_function(
+    report: &Value,
+    target: &Value,
+    funcs: &BTreeMap<String, Vec<rank::Function>>,
+) -> usize {
+    let p = primary(target);
+    let file = name(&p["file"]);
+    let f = funcs
+        .get(file)
+        .and_then(|fs| rank::find(fs, p["byte_start"].as_u64()? as usize));
+    issues(report)
+        .filter(|a| {
+            let q = primary(a);
+            q["file"] != file
+                || !f.is_some_and(|f| {
+                    q["byte_start"]
+                        .as_u64()
+                        .is_some_and(|n| f.contains(n as usize))
+                })
+        })
+        .count()
+}
+
+pub(super) fn outside_packages(report: &Value, scope: &scope::Packages) -> usize {
+    issues(report)
+        .filter(|v| !scope.contains(name(&v["package"])))
+        .count()
+}
 fn same(a: &Value, b: &Value, c: &Candidate) -> bool {
     if a["package"] != b["package"] || a["code"] != b["code"] || a["title"] != b["title"] {
         return false;

@@ -291,12 +291,25 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     let mut other = Vec::new();
     let mut finished = None;
     let mut failed = BTreeSet::new();
+    let mut compiled = BTreeSet::new();
     for line in out.stdout.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
         let Ok(record) = serde_json::from_slice::<Value>(line) else {
             continue;
         };
         if record["reason"] == "build-finished" {
             finished = record["success"].as_bool();
+        }
+        if record["reason"] == "compiler-artifact"
+            && !list(&record["target"]["kind"])
+                .iter()
+                .any(|k| k == "custom-build")
+        {
+            if let Some(pkg) = record["package_id"]
+                .as_str()
+                .and_then(|id| package_ids.get(id))
+            {
+                compiled.insert(*pkg);
+            }
         }
         if record["reason"] != "compiler-message" {
             continue;
@@ -356,7 +369,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     });
     Ok(
         json!({"version":3,"schema":3,"cases":cases,"other":other,"ok":out.status.success(),
-        "failed_packages":failed,"outside":[]}),
+        "compiled_packages":compiled,"failed_packages":failed,"outside":[]}),
     )
 }
 

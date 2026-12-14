@@ -283,3 +283,98 @@ pub fn extract(word:&Option<String>)->String {word.unwrap()}
     assert!(wrong["number"].is_null());
     assert!(fixes.iter().any(|f| f["check"] == "ok" && f["class"] == 4));
 }
+
+#[test]
+fn reverse_consumers_outside_default_members_are_checked_with_original_selection() {
+    let dir = Temp::new();
+    fs::write(dir.0.join("Cargo.toml"),"[workspace]\nresolver='2'\nmembers=['core_lib','app','bridge','worker']\ndefault-members=['app']\n").unwrap();
+    for (name,dep,src) in [
+        ("core_lib","", "pub struct Store {pub name:String,pub count:usize}\nimpl Store {pub fn count(&mut self)->usize {self.count}}"),
+        ("bridge","core_lib", "pub use core_lib::Store;"),
+        ("app","core_lib", r#"pub fn run(s:&mut core_lib::Store){
+            let label=&s.name;
+            let n=s.count();
+            println!("{label}:{n}");
+        }"#),
+        ("worker","bridge","pub const F:fn(&mut bridge::Store)->usize = bridge::Store::count;"),
+    ] {
+        let path=dir.0.join(name);
+        fs::create_dir_all(path.join("src")).unwrap();
+        let deps=if dep.is_empty(){String::new()}else{format!("[dependencies]\n{dep}={{path='../{dep}'}}\n")};
+        fs::write(path.join("Cargo.toml"),format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\n{deps}")).unwrap();
+        fs::write(path.join("src/lib.rs"),src).unwrap();
+    }
+    for args in [
+        vec![],
+        vec!["-p", "app"],
+        vec!["--", "--workspace", "--exclude", "worker"],
+    ] {
+        let report = run(&dir.0, &[&["--json", "--offline"][..], &args].concat());
+        let fix = report["cases"][0]["fixes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["title"] == "Try a shared receiver")
+            .unwrap();
+        assert_eq!(fix["check"], "rejected", "{fix}");
+        assert!(fix["number"].is_null());
+        assert_eq!(fix["new_errors"][0]["code"], "E0308");
+        assert_eq!(
+            fix["new_errors"][0]["location"]["file"],
+            "worker/src/lib.rs"
+        );
+    }
+    fs::write(
+        dir.0.join("worker/src/lib.rs"),
+        "pub fn run(s:&mut bridge::Store)->usize{s.count()}",
+    )
+    .unwrap();
+    let report = run(&dir.0, &["--json", "-p", "app", "--offline"]);
+    let fix = report["cases"][0]["fixes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["title"] == "Try a shared receiver")
+        .unwrap();
+    assert_eq!(fix["check"], "ok", "{fix}");
+    assert_eq!(
+        fix["verified_dependents"],
+        serde_json::json!(["app", "bridge", "core_lib", "worker"])
+    );
+    assert_eq!(fix["unchecked_dependents"], serde_json::json!([]));
+}
+
+#[test]
+fn batch_reports_original_errors_separately_and_opaque_returns_are_solo() {
+    let tmp = Temp::new();
+    workspace(&tmp.0);
+    for modifier in ["", "async ", "opaque"] {
+        let (prefix, ty) = if modifier == "opaque" {
+            ("", "impl AsRef<str>")
+        } else {
+            (modifier, "String")
+        };
+        fs::write(tmp.0.join("src/main.rs"),format!("struct D{{s:String}}\n{prefix}fn one(d:&mut D)->{ty}{{d.s}}\nfn two(d:&D)->String{{d.s}}\nfn main(){{}}")).unwrap();
+        let report = run(&tmp.0, &["--json", "--offline"]);
+        let fixes = report["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|c| c["fixes"].as_array().unwrap())
+            .filter(|f| f["number"].is_number())
+            .collect::<Vec<_>>();
+        assert!(fixes.len() >= 2, "{report}");
+        for f in &fixes {
+            assert_eq!(f["remaining"], 1, "{f}");
+            assert!(!f["proof"].as_str().unwrap().contains("rustc ok"));
+            if !modifier.is_empty() {
+                assert_eq!(f["verified_solo"], true);
+            }
+        }
+        if modifier.is_empty() {
+            assert!(fixes
+                .iter()
+                .any(|f| f["batch"] == 2 && f["batch_remaining"] == 0));
+        }
+    }
+}
