@@ -39,14 +39,14 @@ Use `--verify-tests` only with trusted projects. [Examples and policy](../cli/RE
 | `check` | `ok` resolved the target under the recorded checks. `partial` uncovered a related error. `rejected` failed the trial. `unverified` lacks adequate evidence. |
 | `tier` | `local` is a lower-risk candidate. `review` calls for extra judgment about effects, APIs, synchronization or another hazard. `blocked` cannot be applied, including a compiling change with a new test failure. |
 | `number` | A positive integer grants a selection in **this report**. Missing means preview or advice only. Always check `check` and `tier` as well. |
-| `review_id`, `advisory` | `r1` etc. identify read-only patches for `show`. An advisory signature audit has an inspectable `patch` and empty `edits`. |
+| `review_id`, `advisory` | `r1` etc. identify read-only patches for `show`. A signature audit or a change withheld for a specific warning has an inspectable `patch` and empty `edits`. |
 | `verified_solo`, `batch` | Whether this compiler trial ran alone and how many changes shared the run. Absence provides no such evidence. |
 | `remaining_basis = observed` | `remaining` counts other observed errors in this trial. |
 | `remaining_basis = checked_plus_unchecked_baseline` | `remaining` combines the observed count with original errors outside a narrowed check. |
 | `remaining_basis = baseline_outside_function` | `remaining` counts original errors outside the targeted function. `batch_remaining` describes the group result. Neither predicts the exact result of applying this change alone. |
 | `scope`, `verified_dependents`, `failed_dependents`, `unchecked_dependents` | Trial scope, compiled affected members, failing members and members with no evidence. A numbered change cannot have unchecked dependents. |
 | `configuration_checks`, `newly_visible` | Extra default-feature results and downstream failures independently observed with original signatures. |
-| `new_warnings` | Warnings first seen on this trial. High-risk lints including `dropping_references` and `unused_must_use` block a change. Other warnings prompt review. Newly visible `dead_code` is retained in JSON. |
+| `new_warnings` | Warnings first seen on this trial. High-risk lints including `dropping_references` and `unused_must_use` block a change. An unused assignment inside a replacement or a same-file method bypassed by an edit and reported as unused makes the patch advisory. Rust may first emit unrelated warnings after a compiler error is resolved. Inspect them with `show`, in the viewer or in JSON. |
 | `components` | Individual changes represented by one `Combined` patch. Inspect every cost before applying once. |
 | `proof`, `error`, `new_errors` | Display summary and optional details. Use the structured fields for logic. |
 
@@ -93,6 +93,7 @@ Run `cargo borrowmap --json --offline` in a trusted workspace. Stdout carries a 
 | `tests`, `fixes[].tests` | Optional baseline summary, failures and skipped packages, plus per-change evidence including new failures or incomplete runs. |
 | `by_kind`, `targets`, `active_features` | Counts of passed, failed and ignored cases by kind and target, with feature evidence for observed workspace artifacts. |
 | `selected`, `protected`, `ran`, `exercised`, `empty_edited` | Requested test packages, workspace exclusions, observed harnesses, direct case or custom-harness execution and edited packages with empty harnesses. |
+| `edited_tested_after_only` | Edited members whose own tests executed after the change with no matching baseline execution. Passing after the edit is useful evidence. The original behavior was unobserved. |
 | `new_failure_details`, `existing_failure_details`, `missing`, `lost_features` | Each failure has a package, source, kind, target, name and ID. Missing cases and lost features need investigation. |
 | `trace[]` | Purpose, display command, elapsed milliseconds and exit success for subprocess checks. |
 | `audit`, `examined`, `audit_counts`, `audit_diff`, `cases[].category` | Optional audit marker, attempted sites, finding and omission totals, tracked-only Git scope and category. Signature observations remain advisory. |

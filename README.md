@@ -10,7 +10,7 @@ In 0.4 you can [undo the last apply](cli/README.md#undo-an-apply), [save a works
 
 **[Read the complete tutorial](cli/README.md)** or jump straight to [an error code](cli/README.md#find-an-error-code), [comparing fixes](cli/README.md#read-the-report), [a three-crate repair](cli/README.md#follow-a-borrow-across-crates), [a clean-build audit](cli/README.md#audit-a-clean-build) or [limitations](cli/README.md#limits-and-local-data).
 
-The guide includes 42 dependency-free Cargo projects. From the repository root, install the command and use Python 3.10+ to write the examples to a new directory. You can also paste the examples by hand.
+The guide includes 43 dependency-free Cargo projects. From the repository root, install the command and use Python 3.10+ to write the examples to a new directory. You can also paste the examples by hand.
 
 ```sh
 cargo install --locked --path cli

@@ -1,6 +1,6 @@
 # Maintaining the BorrowMap guide
 
-[The user guide](../cli/README.md) is the single source for the crate README, Rustdoc landing page and 42 practice projects. [Cargo.toml](../cli/Cargo.toml) selects it with `readme`, and [the library](../cli/src/lib.rs) includes it verbatim. Keep the guide usable in isolation. Registry readers may have neither a repository checkout nor access to repository links.
+[The user guide](../cli/README.md) is the single source for the crate README, Rustdoc landing page and 43 practice projects. [Cargo.toml](../cli/Cargo.toml) selects it with `readme`, and [the library](../cli/src/lib.rs) includes it verbatim. Keep the guide usable in isolation. Registry readers may have neither a repository checkout nor access to repository links.
 
 ## Try the documentation from source
 

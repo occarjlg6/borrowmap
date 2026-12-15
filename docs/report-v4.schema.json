@@ -174,6 +174,7 @@
         "empty_edited": {"$ref": "#/$defs/names"},
         "outside_selection": {"$ref": "#/$defs/names"},
         "untested_dependents": {"$ref": "#/$defs/names"},
+        "edited_tested_after_only": {"$ref": "#/$defs/names"},
         "notes": {"$ref": "#/$defs/names"},
         "errors": {"$ref": "#/$defs/names"},
         "custom": {"$ref": "#/$defs/names"},
@@ -385,6 +386,13 @@
         "required": ["scope", "verified_solo", "batch", "verified_dependents", "unchecked_dependents", "remaining_basis", "remaining"]
       },
       "allOf": [
+        {
+          "if": {"required": ["advisory"]},
+          "then": {
+            "not": {"required": ["number"]},
+            "properties": {"tier": {"const": "blocked"}, "edits": {"maxItems": 0}}
+          }
+        },
         {
           "if": {"required": ["review_id"]},
           "then": {

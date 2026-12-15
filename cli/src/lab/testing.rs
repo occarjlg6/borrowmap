@@ -321,7 +321,16 @@ pub(super) fn delta(
             missing[0]
         )));
     }
+    // Test coverage of a previously broken member is still useful, but
+    // it cannot establish that the edited behavior matches a baseline.
+    let after_only = list(&after["exercised"])
+        .iter()
+        .filter(|pkg| {
+            list(&after["edited"]).contains(pkg) && !list(&before["exercised"]).contains(pkg)
+        })
+        .collect::<Vec<_>>();
     json!({"passed":after["passed"],"ignored":after["ignored"],"before":before["summary"],"after":after["summary"],
+        "edited_tested_after_only":after_only,
         "new_failures":new.len(),"new_failure_details":new,"existing_failure_details":existing,
         "newly_passing":old.iter().filter(|id|passing.contains(id.as_str())).count(),
         "incomplete":before["incomplete"]==true || after["incomplete"]==true || !missing.is_empty() || !lost.is_empty(),
@@ -336,6 +345,10 @@ pub(super) fn delta(
 }
 
 pub(super) fn label(delta: &Value) -> String {
+    let subject = |field: &str| match list(&delta[field]) {
+        [p] => name(p).to_owned(),
+        packages => format!("{} edited packages", packages.len()),
+    };
     let n = delta["new_failures"].as_u64().unwrap_or(0);
     if delta["timed_out"] == true {
         "tests timed out".into()
@@ -350,11 +363,16 @@ pub(super) fn label(delta: &Value) -> String {
     } else if !list(&delta["after_failures"]).is_empty() {
         "existing failures".into()
     } else if !list(&delta["empty_edited"]).is_empty() && delta["passed"] != 0 {
-        "no test cases ran in an edited package".into()
+        format!("no tests ran in {}", subject("empty_edited"))
     } else if !list(&delta["custom"]).is_empty() {
         "custom harness exited successfully · case counts unavailable".into()
     } else if delta["passed"] == 0 {
         "no tests ran".into()
+    } else if !list(&delta["edited_tested_after_only"]).is_empty() {
+        format!(
+            "{} tested only after the edit",
+            subject("edited_tested_after_only")
+        )
     } else if delta["scope"] == "affected" {
         "affected tests passed".into()
     } else if !list(&delta["untested_dependents"]).is_empty() || !list(&delta["notes"]).is_empty() {

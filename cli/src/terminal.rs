@@ -620,6 +620,23 @@ pub fn show(f: &Value) {
     if f["advisory"].is_string() {
         line("  ", &text(&f["advisory"]), "33");
     }
+    // Rust can first report dead code once type checking succeeds. Preserve
+    // the locations on request without attributing every lint to this edit.
+    for w in list(&f["new_warnings"])
+        .iter()
+        .filter(|w| w["code"] == "dead_code")
+    {
+        line(
+            "  ",
+            &format!(
+                "{}:{} · [dead_code] {}",
+                text(&w["file"]),
+                w["line"],
+                text(&w["message"])
+            ),
+            "33",
+        );
+    }
     let t = &f["tests"];
     if t.is_object() {
         line(
@@ -695,7 +712,17 @@ fn row(f: &Value, readonly: bool) {
         && t["new_failures"] == 0
         && t["passed"] != 0
     {
-        format!("{} · {} passed", text(&f["proof"]), t["passed"])
+        let where_passed =
+            if !list(&t["empty_edited"]).is_empty() && !list(&t["exercised"]).is_empty() {
+                format!(" in {}", packages(&t["exercised"]))
+            } else {
+                String::new()
+            };
+        format!(
+            "{} · {} passed{where_passed}",
+            text(&f["proof"]),
+            t["passed"]
+        )
     } else {
         text(&f["proof"])
     };

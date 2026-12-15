@@ -23,7 +23,10 @@ impl Lab<'_> {
         }
         let mut choices = BTreeMap::<String, BTreeMap<usize, usize>>::new();
         for (i, j) in jobs.iter().enumerate() {
-            if j.independent().is_none() || j.fix["remaining"].as_u64().unwrap_or_default() == 0 {
+            if j.fix["advisory"].is_string()
+                || j.independent().is_none()
+                || j.fix["remaining"].as_u64().unwrap_or_default() == 0
+            {
                 continue;
             }
             let blocked = j.fix["proof"] == "some workspace dependents were not compiled";
@@ -99,7 +102,7 @@ impl Lab<'_> {
                 joint.fix["dimensions"]["allocation"] = json!("May allocate");
             }
             self.execute(&[0], std::slice::from_mut(&mut joint), report, cache)?;
-            if joint.fix["check"] != "ok" {
+            if joint.fix["check"] != "ok" || joint.fix["advisory"].is_string() {
                 continue;
             }
             // A batch result is evidence for the group, not proof that

@@ -74,6 +74,11 @@ fn transitively_blocked_baselines_do_not_hide_a_working_fix() {
     let first = &r["cases"][0]["fixes"][0];
     assert_eq!(first["number"], 1, "{first}");
     assert_eq!(first["tests"]["passed"], 4);
+    assert_eq!(first["tests"]["edited_tested_after_only"], json!(["base"]));
+    assert!(first["proof"]
+        .as_str()
+        .unwrap()
+        .contains("tested only after the edit"));
     let r = dir.run(&["--test-scope=affected"]);
     let tests = &r["cases"][0]["fixes"][0]["tests"];
     assert_eq!(tests["ran"], json!(["app", "base", "client"]));
@@ -790,7 +795,7 @@ fn empty_and_ignored_harnesses_do_not_borrow_a_green_result_from_another_package
     assert!(fix["proof"]
         .as_str()
         .unwrap()
-        .contains("no test cases ran in an edited package"));
+        .contains("no tests ran in base"));
     assert!(!fix["proof"].as_str().unwrap().contains("tests ok"));
 }
 

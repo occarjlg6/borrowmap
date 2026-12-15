@@ -358,3 +358,44 @@ pub(super) fn harmful(w: &Value) -> bool {
             | "map_unit_fn"
     )
 }
+
+/// A successful build can expose unrelated lints that a borrow error had
+/// hidden. Withhold a diff only where the compiler points to the changed
+/// operation or the specific helper it bypasses. Spans refer to the whole
+/// compiler trial, which may contain edits to several different functions.
+pub(super) fn warning_advice(
+    choice: &Candidate,
+    trial: &Candidate,
+    warning: &Value,
+) -> Option<&'static str> {
+    let file = warning["file"].as_str()?;
+    let at = usize::try_from(warning["byte_start"].as_u64()?).ok()?;
+    match name(&warning["code"]) {
+        "unused_assignments" => {
+            for e in choice.edits.iter().filter(|e| e.file == file) {
+                let end = translated(file, e.range.end, trial);
+                if (end.saturating_sub(e.replacement.len())..end).contains(&at) {
+                    return Some("[unused_assignments] The edited code writes a value that is never read. Check the order of the write and the last read.");
+                }
+            }
+        }
+        "dead_code" => {
+            for e in choice.edits.iter().filter(|e| e.file == file) {
+                let Ok(call) = syn::parse_str::<syn::ExprMethodCall>(e.before()) else {
+                    continue;
+                };
+                let method = call.method.to_string();
+                let files = trial.changes().ok()?;
+                let site = files.get(file)?.get(at..)?;
+                if site
+                    .strip_prefix(&method)
+                    .is_some_and(|tail| tail.trim_start().starts_with(['(', '<']))
+                {
+                    return Some("[dead_code] The method this change bypasses is now unused. Review how to keep its behavior in one place.");
+                }
+            }
+        }
+        _ => {}
+    }
+    None
+}

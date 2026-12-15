@@ -237,7 +237,7 @@ If the diff does what the example asks, apply **the matching number** and verify
 | `E0382` · moved value | [Helper takes a string](#repair-a-moved-string) · [For loop](#keep-a-vector-after-a-loop) · [Partial move](#avoid-a-partial-move) · [Reborrow](#pass-an-optional-mutable-reference-twice) · [Mutable alias](#lend-a-mutable-reference-to-a-local-binding) · [Lock snapshot](#read-a-value-before-releasing-a-lock) · [Joint fix](#repair-a-library-and-check-its-consumer) |
 | `E0716` · dropped temporary | [Owner of a slice](#keep-the-owner-of-a-temporary-alive) · [Formatted fallback](#keep-a-formatted-fallback-alive) |
 | `E0506` · assignment during a borrow | [Old value](#remember-a-value-before-a-write) · [Optional value](#fill-an-empty-option-once) |
-| `E0502` · overlapping read and write | [Fields](#borrow-one-field-after-reading-another) · [Split slices](#split-a-mutable-slice-at-one-boundary) · [Map traversal](#remove-entries-while-traversing-a-map) · [Library signature](#follow-a-borrow-across-crates) · [Disjoint access](#update-a-disjoint-field) · [Argument order](#separate-a-side-effect-from-an-argument) · [Callback](#use-the-callback-argument) |
+| `E0502` · overlapping read and write | [Fields](#borrow-one-field-after-reading-another) · [Split slices](#split-a-mutable-slice-at-one-boundary) · [Map traversal](#remove-entries-while-traversing-a-map) · [Library signature](#follow-a-borrow-across-crates) · [Disjoint access](#update-a-disjoint-field) · [Other callers](#compare-a-field-edit-when-the-helper-still-has-callers) · [Argument order](#separate-a-side-effect-from-an-argument) · [Callback](#use-the-callback-argument) |
 | `E0499` · overlapping mutable accesses | [Indices](#check-two-runtime-indices) · [Map entry](#resolve-two-diagnostics-with-one-map-entry) · [Parser](#let-a-parser-advance-while-a-token-is-in-use) · [Take an option](#take-a-value-out-of-an-option) · [Two closures](#create-a-second-closure-after-the-first-call) |
 | `E0503` · using a mutably borrowed value | [Mutable lookup](#find-a-slot-and-return-a-mutable-reference) · [Macro call](#follow-an-error-into-a-macro-call) |
 | `E0521` · escaping reference | [Deferred job](#read-a-value-before-building-a-deferred-job) · [Visitor](#keep-references-passed-through-a-visitor) |
@@ -350,7 +350,9 @@ fn main() {
 }
 ```
 
-`E0506` protects the reference across the assignment. The desired output is `10 -> 20`. For this `Copy` integer, `let before = count;` keeps the old value without borrowing it. Moving the print above the write would give `10 -> 10`. For a large type, check the cost of a snapshot.
+`E0506` protects the reference across the assignment. The desired output is `10 -> 20`. For this `Copy` integer, `let before = count;` keeps the old value without borrowing it. For a large type, check the cost of a snapshot.
+
+Run `cargo borrowmap show 1 r1`. Moving the print above the write would give `10 -> 10`. Rust now warns that nothing reads the assignment of `20`. BorrowMap keeps the diff available as `r1` and withholds its apply number.
 
 ## Mutable borrows and collections
 
@@ -450,11 +452,46 @@ fn main() {
 }
 ```
 
-`visit` takes the whole document mutably while `title` is still borrowed. In this example, **inspect option 3** with `cargo borrowmap show 1 3`. The first choice copies the title. The third uses `doc.views += 1;` directly. The title and view count are separate fields.
+`visit` takes the whole document mutably while `title` is still borrowed. Compare `cargo borrowmap show 1 r1`. The first choice copies the title. The review-only diff uses `doc.views += 1;` directly. The title and view count are separate fields.
 
 Read the full method. This particular method only increments the count. If it also enforced permissions, updated a timestamp or notified listeners, bypassing it would lose that behavior. Even here, two copies of the increment could drift as the program changes. Consider a narrower helper if multiple callers need the same policy.
 
-After confirming the edit in this practice project, use `cargo borrowmap apply --dry-run 3`, then `cargo borrowmap apply 3` and `cargo run --quiet --offline`. Expect `News · 1`. A warning about the now unused private method is a reminder to review the design.
+In this example `visit` loses its last caller. Rust reports `dead_code` at the method. BorrowMap leaves that design decision to you and gives the field edit no apply number. To try the first alternative, preview it with `cargo borrowmap apply --dry-run 1`. Apply it with the report ID shown on your machine, then run `cargo run --quiet --offline`. Expect `News · 1`. This option keeps the method at the cost of copying the title.
+
+### Compare a field edit when the helper still has callers
+
+**`hits/src/main.rs`**
+
+```rust,compile_fail,E0502
+struct Page {
+    path: String,
+    hits: usize,
+}
+
+impl Page {
+    fn record(&mut self) {
+        self.hits += 1;
+    }
+}
+
+fn log_request(page: &mut Page) {
+    let path = &page.path;
+    page.record();
+    println!("{path} · {}", page.hits);
+}
+
+fn main() {
+    let mut page = Page { path: "/docs".into(), hits: 0 };
+    page.record();
+    log_request(&mut page);
+}
+```
+
+The first request updates the counter silently. The second also prints the path and the updated count. The required output is `/docs · 2`. Moving the print earlier would report only one hit.
+
+Run `cargo borrowmap show 1 3`. Choice `3` increments `page.hits` while the reference to `page.path` stays live. It avoids copying the path. Here `main` still calls `record`, so the compiler has no unused-method warning. BorrowMap marks the direct update **Read first** because it duplicates the helper’s logic.
+
+In this exercise, preview `cargo borrowmap apply --dry-run 3` before applying the command with the current report ID. Run `cargo run --quiet --offline` to check the output. A helper taking just `&mut page.hits` can keep the increment in one place. If recording also changes the path, decide whether to log the old or the new path first.
 
 ### Split a mutable slice at one boundary
 
@@ -1093,7 +1130,7 @@ cargo borrowmap --verify-tests --offline
 | Own the result with `.to_owned()` before closing | Accepted | Passes with `was open` | Numbered. Decide if the extra allocation is appropriate. |
 | Close before reading the status | Accepted | Fails with `was closed` | Review only. No apply number after verification. |
 
-The initial ticket program cannot compile, so its baseline tests are **skipped**. The first passing test is evidence for the changed program only. To inspect the rejected edit and its failing test, use `cargo borrowmap show r1`. A review ID never works with `apply`.
+The initial ticket program cannot compile, so its baseline tests are **skipped**. The first passing test is evidence for the changed program only. The terminal names the affected package and adds `tested only after the edit`. To inspect the rejected edit and its failing test, use `cargo borrowmap show r1`. A review ID never works with `apply`.
 
 ```sh
 cargo borrowmap show 1
@@ -1411,7 +1448,7 @@ cargo borrowmap --profile ci --verify-tests --html --offline
 cargo borrowmap show 2
 ```
 
-`--profile ci` uses the workspace selection in the root manifest above. Open the printed file. The baseline has one passing worker test and a skipped checkout. Both numbered options have two passing consumer tests after the change. The earlier `r1` signature edit is now choice `2`. The `stock` crate itself defines no tests. Read the package names and counts separately from the list of compiler checks. Select the signature edit only if you control that API. With the numbering above, finish with
+`--profile ci` uses the workspace selection in the root manifest above. Open the printed file. The baseline has one passing worker test and a skipped checkout. For choice `1`, `checkout tested only after the edit` explains that the repaired checkout could run its own tests. Both numbered options have two passing consumer tests after the change. The earlier `r1` signature edit is now choice `2`. The `stock` crate itself defines no tests. Read the package names and counts separately from the list of compiler checks. Select the signature edit only if you control that API. With the numbering above, finish with
 
 ```sh
 cargo borrowmap apply --dry-run 2

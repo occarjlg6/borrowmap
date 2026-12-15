@@ -95,7 +95,14 @@ fn command_help_needs_no_manifest_and_matches_cargo_dispatch() {
         assert_eq!(run(BIN, &["--help", cmd]), run(BIN, &["help", cmd]));
     }
     assert!(run(BIN, &["help", "tests"]).contains("doctests"));
-    assert!(run(BIN, &["help", "profiles"]).contains("[workspace.metadata."));
+    let profiles = run(BIN, &["help", "profiles"]);
+    for line in [
+        "[workspace.metadata.borrowmap.profiles.ci]",
+        r#"bm-check = "borrowmap --profile ci --open --verify-tests""#,
+    ] {
+        assert!(profiles.contains(line));
+        assert!(include_str!("../README.md").contains(line));
+    }
     fs::remove_dir_all(root).unwrap();
 }
 

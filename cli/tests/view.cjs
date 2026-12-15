@@ -250,6 +250,21 @@ async function main() {
     assert.match(await audit.locator('.changes').innerText(), /Public API decision/);
     assert.equal(await audit.locator('.patch,.apply').count(), 0);
     await audit.close();
+    const warning = {
+      ...fixes[0],
+      tier: 'blocked', number: null, review_id: 'r1', edits: [],
+      advisory: 'The method this change bypasses is now unused.',
+      new_warnings: [{ code: 'dead_code', file: 'src/lib.rs', line: 42, message: 'method is never used' }],
+    };
+    const caution = await open(390, { ...report, cases: [{ ...example, fixes: [warning] }], other: [] });
+    assert.match(await caution.locator('#preview').innerText(), /bypasses is now unused/);
+    assert.match(await caution.locator('.option .proof .warning').innerText(), /Compiler warning/);
+    await caution.getByText('Newly reported warnings (1)', { exact: true }).click();
+    assert.match(await caution.locator('#preview').innerText(), /src\/lib.rs:42/);
+    assert.equal(await caution.locator('.apply').count(), 0);
+    assert.match(await caution.locator('#preview').innerText(), /show r1/);
+    await fits(caution);
+    await caution.close();
     const candidate = {
       ...fixes[0],
       number: null,
@@ -291,7 +306,8 @@ async function main() {
           primary: false,
           label: 'defined here',
         };
-        const ok = { ...fixes[0], tests: { before: '0 tests', after: '1 passed', passed: 1, new_failures: 0 } };
+        const ok = { ...fixes[0], tests: { before: '0 tests', after: '1 passed', passed: 1, new_failures: 0,
+          edited: ['app'], before_skipped: ['app'], edited_tested_after_only: ['app'] } };
         const many = {
           ...example,
           pins: [...example.pins, library],
@@ -316,7 +332,7 @@ async function main() {
         assert.match(await mixed.locator('#revision').innerText(), /abc1234 \*/);
         assert(await mixed.locator('#snapshot.old').isVisible());
         assert.equal(await mixed.locator('.option[aria-pressed=true] .rank').innerText(), '#1');
-        assert.match(await mixed.locator('.option[aria-pressed=true] .proof').innerText(), /Tests passed/);
+        assert.match(await mixed.locator('.option[aria-pressed=true] .proof .warning').innerText(), /app tested only after the edit/);
         const rankLines = await mixed
           .locator('.rank')
           .filter({ hasText: /^#10$/ })

@@ -756,6 +756,11 @@ impl Lab<'_> {
                         v["check"] = json!("unverified");
                         v["proof"] = json!(format!("rustc warning · {}", name(&w["code"])));
                         v["error"] = w["message"].clone();
+                    } else if let Some(advice) = warnings
+                        .iter()
+                        .find_map(|w| proof::warning_advice(&jobs[id].c, &c, w))
+                    {
+                        v["advisory"] = json!(advice);
                     }
                     if !warnings.is_empty() {
                         v["new_warnings"] = json!(warnings);
@@ -885,6 +890,11 @@ impl Lab<'_> {
         );
         job.related = plan.targets.iter().copied().collect();
         self.execute(&[0], std::slice::from_mut(&mut job), &plan.report, &cache)?;
+        if let Some(reason) = job.fix["advisory"].as_str() {
+            return Err(format!(
+                "Review the combined changes. {reason} No sources changed."
+            ));
+        }
         if job.fix["check"] != "ok" {
             return Err(format!(
                 "The selected edits did not pass together. {}. {} No sources changed.",
@@ -1007,8 +1017,11 @@ impl Lab<'_> {
             fix["addresses"] = json!(ids);
             if self.opt.audit && report["cases"][job.idx]["category"] != "copy" {
                 // Signature audit is deliberately advisory.
-                fix["edits"] = json!([]);
                 fix["advisory"]=json!("Signature audits are suggestions for manual review. Other callers may rely on the current interface.");
+            }
+            if fix["advisory"].is_string() {
+                // Keep the readable diff and remove the write instructions.
+                fix["edits"] = json!([]);
                 blocked = true;
             }
             if blocked {

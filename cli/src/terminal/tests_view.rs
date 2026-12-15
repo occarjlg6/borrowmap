@@ -113,6 +113,7 @@ pub(super) fn coverage(t: &Value, full: bool) {
         line("  ", &format!("Test cases · {}", kinds.join(" · ")), "");
     }
     for (field, label) in [
+        ("edited_tested_after_only", "Tested only after the edit"),
         (
             "untested_dependents",
             "Affected packages without tests in this run",

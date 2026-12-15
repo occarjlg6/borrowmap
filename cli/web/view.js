@@ -407,6 +407,8 @@
     if (counts.length) box.append(div('kinds', counts.join(' · ')));
     if (t.exercised?.length && (t.exercised.length > 1 || t.untested_dependents?.length))
       box.append(div('kinds', 'Tested packages · ' + t.exercised.join(', ')));
+    if (t.edited_tested_after_only?.length)
+      box.append(div('warning', 'Tested only after the edit · ' + t.edited_tested_after_only.join(', ')));
     if (t.untested_dependents?.length)
       box.append(div('warning', 'Without test coverage here · ' + t.untested_dependents.join(', ')));
     if (t.custom?.length)
@@ -435,12 +437,24 @@
     if (t.incomplete) return 'Tests incomplete';
     if (t.after_failures?.length) return 'Existing failures';
     if (t.after_skipped?.length) return 'Some tests skipped';
-    if (t.empty_edited?.length && t.passed) return 'No test cases in an edited package';
+    if (t.empty_edited?.length && t.passed) return t.empty_edited.length === 1 ?
+      'No tests ran in ' + t.empty_edited[0] : 'No tests ran in ' + t.empty_edited.length + ' edited packages';
     if (t.custom?.length) return 'Custom harness · limited counts';
     if (!t.passed) return 'No tests ran';
+    if (t.edited_tested_after_only?.length) return (t.edited_tested_after_only.length === 1 ?
+      t.edited_tested_after_only[0] : t.edited_tested_after_only.length + ' edited packages') + ' tested only after the edit';
     if (t.scope === 'affected') return 'Affected tests passed';
     if (t.untested_dependents?.length || t.notes?.length) return 'Selected tests passed';
     return 'Tests passed';
+  }
+  function testTone(t) {
+    if (!t) return 'muted';
+    if (t.new_failures || t.incomplete || t.timed_out || t.lost_features?.length ||
+        t.outside_selection?.length) return 'reason';
+    if (!t.passed || t.custom?.length || t.after_failures?.length || t.after_skipped?.length ||
+        t.empty_edited?.length || t.edited_tested_after_only?.length || t.untested_dependents?.length)
+      return 'warning';
+    return '';
   }
   function compilerProof(f) {
     return f.compiler_proof || (f.tests
@@ -453,7 +467,7 @@
     const title = span('diff-title', (applicable(f) ? 'Diff ' : 'Review only · ') + rank(f));
     const strip = div('strip', title, code(files), copy(f.patch, 'Copy patch'));
     const panel = div('selection', strip, patch(f));
-    const details = div('scope', span('', 'Checked · ' + (f.scope || 'selected target')), span('', testStatus(f)));
+    const details = div('scope', span('', 'Checked · ' + (f.scope || 'selected target')), span(testTone(f.tests), testStatus(f)));
     panel.append(details);
     if (f.advisory) panel.append(div('risk', f.advisory));
     if (f.components?.length)
@@ -468,6 +482,9 @@
       panel.append(div('note', 'Checked in a batch of ' + f.batch +
         '. The count includes other baseline errors. Apply rechecks the selection.'));
     for (const risk of f.risks || []) panel.append(div('risk', risk));
+    if (f.new_warnings?.length)
+      panel.append(disclosure('Newly reported warnings (' + f.new_warnings.length + ')',
+        ...f.new_warnings.map((w) => div('hint', code(w.file + ':' + w.line), span('', '[' + w.code + '] ' + w.message)))));
     if (f.tests) panel.append(tests(f));
     if (items[active].kind === 'audit' && items[active].category === 'copy')
       panel.append(div('risk', 'A removed copy can change observable behavior. Review before applying.'));
@@ -603,7 +620,8 @@
         }
         const b = button('option', span('name', span('rank', rank(f)), span('', f.title)), () => choose(i));
         const proof = span('proof', compilerProof(f));
-        if (f.tests) proof.append(span(tier(f) === 2 ? 'reason' : '', ' · ' + testStatus(f)));
+        if (f.tests) proof.append(span(testTone(f.tests), ' · ' + testStatus(f)));
+        if (f.advisory && f.new_warnings?.length) proof.append(span('warning', ' · Compiler warning'));
         b.append(span('expense', f.cost), proof);
         list.append(b);
       });

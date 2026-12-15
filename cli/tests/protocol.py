@@ -67,7 +67,7 @@ def main():
         assert set(result["selection"]["selected"]) == {"app", "store"}
         assert result["tests"]["by_kind"]["unit"]["failed"] == 1
         assert result["tests"]["failure_details"][0]["package"] == "store"
-        for damage in ("status", "hash", "source", "tests", "blocked", "scope", "timeout", "lost", "review", "default", "counter"):
+        for damage in ("status", "hash", "source", "tests", "blocked", "scope", "timeout", "lost", "review", "default", "counter", "advice"):
             changed = copy.deepcopy(result)
             fix = changed["cases"][0]["fixes"][0]
             if damage == "status":
@@ -88,6 +88,8 @@ def main():
                 fix["tests"]["lost_features"] = ["lib/payments"]
             if damage == "review":
                 fix["review_id"] = "r1"
+            if damage == "advice":
+                fix["advisory"] = "Review only"
             if damage == "default":
                 fix["configuration_checks"] = [dict(result="regression", package="app", features="default", command="cargo check")]
             if damage == "counter":

@@ -266,9 +266,82 @@ fn tag(){assert_eq!(flow(&mut Logger("v0".to_string())),"started-as:v0");}
             assert_eq!(swap["tier"], "blocked");
             assert!(swap["number"].is_null());
             assert_eq!(swap["tests"]["new_failures"], 1);
-            assert!(f[0]["proof"].as_str().unwrap().contains("tests ok"));
+            assert!(f[0]["proof"]
+                .as_str()
+                .unwrap()
+                .contains("tested only after the edit"));
+            assert!(!f[0]["proof"].as_str().unwrap().contains("tests ok"));
         }
     }
+}
+
+#[test]
+fn newly_unused_writes_and_bypassed_helpers_are_inspectable_only() {
+    let dir = Fixture::new(
+        "unused",
+        r#"
+pub fn snapshot(){
+    let mut count=10;
+    let before=&count;
+    count=20;
+    println!("{before} -> {count}");
+}
+pub struct Doc { name: String, views: u32 }
+impl Doc { fn visit(&mut self){ self.views+=1; } }
+pub fn log(d:&mut Doc){
+    let name=&d.name;
+    d.visit();
+    println!("{name} {}",d.views);
+}
+"#,
+    );
+    let report = cli(&dir.0, &[]);
+    let cases = list(&report["cases"]);
+    assert_eq!(cases.len(), 2, "{report}");
+    for (kind, lint) in [
+        ("EffectOrder", "unused_assignments"),
+        ("Field", "dead_code"),
+    ] {
+        let fix = cases
+            .iter()
+            .flat_map(|case| list(&case["fixes"]))
+            .find(|f| {
+                f["kind"] == kind && list(&f["new_warnings"]).iter().any(|w| w["code"] == lint)
+            })
+            .unwrap_or_else(|| panic!("Missing {lint} in {report}"));
+        assert_eq!(fix["check"], "ok");
+        assert_eq!(fix["tier"], "blocked", "{fix}");
+        assert!(fix["number"].is_null());
+        assert!(fix["review_id"].is_string());
+        assert!(fix["advisory"].as_str().unwrap().contains(lint));
+        assert!(list(&fix["edits"]).is_empty());
+        assert!(fix["patch"].as_str().unwrap().contains("@@"));
+    }
+}
+
+#[test]
+fn unused_code_in_other_functions_does_not_veto_a_real_field_fix() {
+    let dir = Fixture::new(
+        "unrelated",
+        r#"
+fn spare(){ let mut n=1; println!("{n}"); n=2; }
+pub struct Doc { name: String, views: u32 }
+impl Doc { fn visit(&mut self){ self.views+=1; } }
+pub fn count(d:&mut Doc) { d.visit(); }
+pub fn log(d:&mut Doc){
+    let name=&d.name;
+    d.visit();
+    println!("{name} {}",d.views);
+}
+"#,
+    );
+    let report = cli(&dir.0, &[]);
+    let field = list(&report["cases"][0]["fixes"])
+        .iter()
+        .find(|f| f["kind"] == "Field")
+        .unwrap();
+    assert!(field["number"].is_number(), "{field}");
+    assert_eq!(field["tier"], "review");
 }
 
 #[test]

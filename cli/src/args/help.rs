@@ -198,24 +198,27 @@ const PROFILES: &str = r#"cargo borrowmap --profile NAME [OPTIONS]
 Define a shared check selection in the workspace Cargo.toml. A profile only
 takes effect when named. It cannot run tests or open a browser on its own.
 
-  [workspace.metadata.borrowmap.profiles.labels]
-  args = ["--workspace", "-F", "checkout/labels"]
+  [workspace.metadata.borrowmap.profiles.ci]
+  args = ["--workspace", "--all-features"]
 
-  cargo borrowmap --profile labels
-  cargo borrowmap --profile labels --verify-tests --open
-  cargo borrowmap audit --profile labels -p checkout
+  cargo borrowmap --profile ci
+  cargo borrowmap --profile ci --verify-tests --open
+
+If some features conflict, select compatible ones in your profile instead.
+  args = ["--workspace", "-F", "checkout/labels"]
 
 Allowed profile arguments select members, features, targets and Cargo network
 or lockfile policy. Explicit member, feature or target flags replace that
 group from the profile. Use -- --profile NAME for a Cargo build profile.
 
-For an even shorter command, add an alias to .cargo/config.toml instead.
+For a trusted workspace, save this shortcut in .cargo/config.toml.
 
   [alias]
-  bm-test = "borrowmap --workspace --all-features --verify-tests --open"
+  bm-check = "borrowmap --profile ci --open --verify-tests"
 
-Run cargo bm-test to execute tests. Keep using cargo borrowmap show or undo
-for saved reports. Alias arguments apply to every invocation of that alias.
+Every cargo bm-check runs project tests and opens the report. Use
+cargo borrowmap show or undo for saved reports. On a clean build you can
+also run cargo borrowmap audit --profile ci.
 "#;
 
 pub(super) fn print(topic: &str) -> Result<()> {

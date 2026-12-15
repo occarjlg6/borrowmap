@@ -26,7 +26,8 @@ PROGRAMS = {
     "snapshot": ("E0506", "let before = count;", "10 -> 20"),
     "reborrow": ("E0382", ".as_deref_mut()", "Rust!?"),
     "fields": ("E0502", "&mut inbox.messages", "unread: 2"),
-    "document": ("E0502", "doc.views += 1;", "News · 1"),
+    "document": ("E0502", "doc.title.clone()", "News · 1"),
+    "hits": ("E0502", "page.hits += 1;", "/docs · 2"),
     "parcel": ("E0499", "Some(bytes) = slot.take()", "3\n0"),
     "nested": ("E0502", "values.get(argument).copied()", "Some(0)\n[8, 0]"),
     "vacancy": ("E0499", "return &mut slots[pos]", "[Some(3), Some(2)]"),
@@ -117,7 +118,7 @@ def program(root):
     cases = report["cases"]
     case = cases[0]
     assert diagnostic in (case["code"], case["kind"]), name
-    number = 3 if name == "document" else 1
+    number = 3 if name == "hits" else 1
     selected = next((f for f in case["fixes"] if f.get("number") == number), None)
     assert selected and edit in selected["patch"], name
     assert not report["other"]
@@ -129,9 +130,20 @@ def program(root):
     elif name == "meter":
         assert selected["kind"] == "Measure" and selected["tests"]["passed"] == 1
         assert "drop(&first)" not in selected["patch"]
-    elif name == "document":
+    elif name in ("document", "snapshot"):
+        kind, lint, statement = {
+            "document": ("Field", "dead_code", "doc.views += 1;"),
+            "snapshot": ("EffectOrder", "unused_assignments", "count = 20;"),
+        }[name]
+        withheld = next(f for f in case["fixes"] if f["kind"] == kind and f.get("review_id") == "r1")
+        assert withheld["tier"] == "blocked" and not withheld.get("number") and not withheld["edits"]
+        shown = bm(root, "show", "1", "r1")
+        assert lint in shown and statement in shown and edit in shown
+        bm(root, "apply", "r1", status=2)
+    elif name == "hits":
         assert ".clone()" in bm(root, "show", "1", "3")
         assert selected["kind"] == "Field" and selected["tier"] == "review"
+        assert not selected.get("new_warnings")
     elif name in ("capacity", "fallback"):
         assert any(p.get("macro_call") and p["file"] == "src/main.rs" for p in case["pins"])
     elif name == "scores":
@@ -200,6 +212,8 @@ def stockroom(root):
     assert whole["tests"]["passed"] == 1 and whole["tests"]["skipped"] == ["checkout"]
     first, second, blocked = whole["cases"][0]["fixes"]
     assert first["number"] == 1 and second["number"] == 2 and not blocked.get("number")
+    assert "checkout tested only after the edit" in first["proof"]
+    assert "no tests ran in stock" in second["proof"]
     assert first["tests"]["passed"] == second["tests"]["passed"] == 2
     assert "catalog: &Catalog" in second["patch"]
     assert preview_apply(root, whole, "2") == {"stock/src/lib.rs"}
