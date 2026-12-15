@@ -59,6 +59,14 @@ jobs:
           python -B -m unittest discover -s bench/tests
           rustup toolchain install 1.89.0 --profile minimal --no-self-update
           cargo +1.89.0 check --offline --locked --all-targets --manifest-path cli/Cargo.toml
+      - name: Compare a multi-crate workspace against Cargo by test target
+        if: runner.os != 'Windows'
+        run: python -B bench/production/verify.py cli/target/release/cargo-borrowmap --repeats 3
+      - name: Verify retries and rollback against bundled SQLite
+        if: runner.os == 'Linux'
+        run: |
+          cargo fetch --locked --manifest-path bench/production/ledger-sync/Cargo.toml
+          python -B bench/production/ledger.py cli/target/release/cargo-borrowmap
       - if: runner.os == 'Linux'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
