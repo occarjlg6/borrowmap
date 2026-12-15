@@ -62,8 +62,10 @@ store = {{ path = "../store" }}
     (directory / 'Cargo.toml').write_text('[package]\nname = "paired"\nversion = "0.1.0"\n'
                                          'edition = "2021"\n')
     path = directory / 'src/main.rs'
+    # W2 times real grouped alternatives and previews. An explicit drop is
+    # now a protected release. Keep its refusal covered in verification.rs.
     path.write_text('fn main() { let _n: u32 = false; }\n' + ''.join(
-        f'fn test_{k}(s: String) {{ drop(s); println!("{{s}}"); }}\n' for k in range(6)))
+        f'fn test_{k}(s: String) {{ let _ = std::hint::black_box(s); println!("{{s}}"); }}\n' for k in range(6)))
     return path
 
 
@@ -135,9 +137,14 @@ def paired(binary, base, case, repeats):
         proc = sp.Popen(command, cwd=project_dir, env=env, stdout=sp.PIPE, stderr=sp.PIPE)
         first = None
         if label == 'first-broken':
-            line = proc.stdout.readline()
-            assert line, 'No incremental diagnostic'
-            first = time.perf_counter() - start
+            # Scope now precedes the diagnosis. Timing the first line would
+            # credit a status message before Cargo had a result.
+            while True:
+                line = proc.stdout.readline()
+                assert line, 'No incremental diagnostic'
+                if b'error[' in line:
+                    first = time.perf_counter() - start
+                    break
         out, err = proc.communicate()
         wall = time.perf_counter() - start
         if proc.returncode != expected:

@@ -15,7 +15,7 @@ The two fetch steps can use the network. The paired checks use `--offline`, work
 | Row | Workload | Target in the live evaluation |
 | --- | --- | --- |
 | W1 | [Two-crate inventory fixture](../../cli/fixtures/store-workspace) | Below 0.70 s warm, at most six compiler calls |
-| W2 | Six separate moves and a type mismatch | Exercise grouped verification and JSON output |
+| W2 | Six separate moves into `black_box` and a type mismatch | Exercise grouped verification and JSON output |
 | W3 | Twelve members, including ten generated consumers of the store library | Below 2.4 s warm, at most 17 compiler calls and evidence for all 12 packages on a library edit |
 | W4 | [JSON parsing and a Rust syntax tree](json-syn) with locked registry dependencies | Below 0.30 s clean with no scratch. On the first broken run, first output below 0.35 s, total below 1.8 s, retained scratch below 10 MB |
 | W5 | [Tokio producer and consumer](tokio-serde) with a separate Serde payload crate, registry dependencies, package-manager link and unrelated dangling link | Below 2 s warm and unrelated links absent in scratch |
@@ -23,9 +23,11 @@ The two fetch steps can use the network. The paired checks use `--offline`, work
 
 The wrapper counts invocations of rustc including Cargo queries that pass through `RUSTC_WRAPPER`. Cargo version, CPU availability, filesystem, cached artifacts and enabled targets all affect the result. W3 is a generated workload. W4 and W5 exercise real dependencies in small controlled programs. These samples do not predict performance on a specific large production repository.
 
+W2 changed in 0.4. Earlier versions consumed each string with `drop(s)`. Preserving an explicit release now leaves that input without an applicable edit, so the preview step would have no fix to measure. The new input still induces six moves. Do not compare it directly with historical W2 times. The [release regression tests](../../cli/tests/verification.rs) exercise a real lock guard, a second acquisition and a checked scalar read.
+
 ## Reading the numbers
 
-- `first-broken` starts with warm Cargo dependencies and no prior repair trials. For W4 and W5, the script first measures a clean run, then introduces the move error. The first diagnostic time is wall time to a nonempty terminal-output line. It is measured once per workload.
+- `first-broken` starts with warm Cargo dependencies and no prior repair trials. For W4 and W5, the script first measures a clean run, then introduces the move error. The first diagnostic time is wall time to the first `error[…]` line, excluding the scope announcement. It is measured once per workload.
 - Each warm pair touches the failing file before Cargo and again before machine-mode BorrowMap. This avoids comparing a cached build against a changed file. Timings include process startup. `show` reads the saved report immediately afterwards.
 - `medians` and `latency` summarize repetitions. `runs` preserves all observations. Do not mix the first run into the warm p95. The [evaluation reader](../evaluate.py) checks all 20 warm pairs in order, recalculates the medians and the nearest-rank 95th percentile and rejects even one compiler invocation during a preview. A 20-run p95 describes this run only. Repeat on the deployment hardware before setting a service objective.
 - `scratch_mb` measures logical file lengths **after** the process exits, in decimal MB. `extra_warm_disk_run` separately samples temporary and retained file lengths about every 10 ms plus walk time. Its peak is a lower bound and can exceed the retained-space target. It does not measure allocated filesystem blocks. Registry seeds are temporary independent copies to prevent writes through to the user’s build products.
