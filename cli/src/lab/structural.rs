@@ -235,6 +235,7 @@ pub(super) fn generate(ctx: &mut Lab, case: &Value, out: &mut Vec<Candidate>) {
     };
     let modern = ctx.supports(file, 86);
     let mut plans = Plans {
+        body_start: None,
         modern,
         src: &src,
         file,
@@ -247,6 +248,7 @@ pub(super) fn generate(ctx: &mut Lab, case: &Value, out: &mut Vec<Candidate>) {
 }
 
 struct Plans<'a> {
+    body_start: Option<usize>,
     modern: bool,
     src: &'a Source,
     file: &'a str,
@@ -315,7 +317,9 @@ impl Plans<'_> {
         if matches!(self.code, "" | "E0521") {
             self.capture_argument(sig, body);
         }
+        let previous = self.body_start.replace(body.span().byte_range().start);
         self.visit_block(body);
+        self.body_start = previous;
     }
 
     // Only change a direct reference or an optional reference. A struct
@@ -483,7 +487,10 @@ impl<'ast> Visit<'ast> for Plans<'_> {
                             self.split(pair);
                         }
                     }
-                    self.entry(&b.stmts);
+                    self.entry(
+                        &b.stmts,
+                        self.body_start == Some(b.span().byte_range().start),
+                    );
                 }
                 "E0373" | "E0521" => {
                     self.scope(b);
@@ -692,7 +699,7 @@ fn key_base(e: &Expr) -> &Expr {
 impl Plans<'_> {
     // Replace a complete lookup / insert / lookup sequence. A match with a
     // different miss key or extra branch effects must not lose those effects.
-    fn entry(&mut self, stmts: &[Stmt]) {
+    fn entry(&mut self, stmts: &[Stmt], function_tail: bool) {
         for (i, s) in stmts.iter().enumerate() {
             let Stmt::Expr(e, _) = s else { continue };
             match e {
@@ -720,7 +727,7 @@ impl Plans<'_> {
                             &cond.expr,
                             &stmts[i + 1..],
                             s.span().byte_range().start..stmts[i + 2].span().byte_range().end,
-                            true,
+                            !function_tail,
                         );
                     }
                 }
@@ -830,7 +837,21 @@ impl Plans<'_> {
         let variable = self.case["title"].as_str()?.split('`').nth(1)?;
         let text = self.text(e);
         if capture && syn::parse_str::<syn::Ident>(variable).is_ok() {
-            let clone = format!("{{ let {variable} = {variable}.clone(); {text} }}");
+            let at = e.span().byte_range().start;
+            let prefix = self.src[..at].rsplit('\n').next().unwrap_or("");
+            let outer = &prefix[..prefix.len() - prefix.trim_start().len()];
+            let clone = if !outer.is_empty() && !text.contains('\n') {
+                let step = if outer.contains('\t') { "\t" } else { "    " };
+                let nl = if self.src.contains("\r\n") {
+                    "\r\n"
+                } else {
+                    "\n"
+                };
+                let inner = format!("{nl}{outer}{step}");
+                format!("{{{inner}let {variable} = {variable}.clone();{inner}{text}{nl}{outer}}}")
+            } else {
+                format!("{{ let {variable} = {variable}.clone(); {text} }}")
+            };
             self.propose(
                 7,
                 Kind::Clone,
@@ -971,6 +992,7 @@ mod tests {
         let mut out = vec![];
         Plans {
             modern: true,
+            body_start: None,
             src: &Source::from(src),
             file: "unit.rs",
             case: &case,

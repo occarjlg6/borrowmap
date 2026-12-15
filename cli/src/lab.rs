@@ -1,5 +1,6 @@
 //! Compiler-backed repair search. A candidate is a hypothesis until checked.
 mod audit;
+mod config;
 mod guards;
 mod idioms;
 mod lens;
@@ -275,6 +276,7 @@ pub(crate) struct Lab<'a> {
     hashes: BTreeMap<String, String>,
     flags: Vec<String>,
     test_timeout_hit: bool,
+    defaults: BTreeMap<Vec<String>, Result<Value>>,
     selected: Vec<String>,
     narrow: bool,
     reverse: std::cell::OnceCell<BTreeMap<String, scope::Packages>>,
@@ -386,6 +388,7 @@ impl<'a> Lab<'a> {
             opt,
             flags,
             test_timeout_hit: false,
+            defaults: BTreeMap::new(),
             selected,
             narrow,
             reverse: std::cell::OnceCell::new(),
@@ -675,6 +678,9 @@ impl Lab<'_> {
                 {
                     return Err("Workspace changed during the audit. Run it again.".into());
                 }
+                if c.kind == Kind::Measure {
+                    self.confirm_alternate(&mut c)?;
+                }
                 // Guard ranges are applied right to left within each file.
                 c.edits.sort_by_key(|e| e.range.start);
                 if let Some(reason) = guards::rejected(&c, &mut guards) {
@@ -731,6 +737,7 @@ impl Lab<'_> {
         let checked = self.experiment(&c, &scope, &purpose);
         let mut verdicts = vec![];
         if let Ok((after, extra)) = &checked {
+            let mut configurations = None;
             for &id in ids {
                 let target = &report["cases"][jobs[id].idx];
                 let judge = |a: &Value| proof::judge(report, a, target, &c, cache, ids.len() > 1);
@@ -840,6 +847,12 @@ impl Lab<'_> {
                     } else {
                         v["remaining_basis"] = json!("observed");
                     }
+                }
+                if v["check"] == "ok" {
+                    if configurations.is_none() {
+                        configurations = Some(self.verify_defaults(&c, &scope)?);
+                    }
+                    config::record(&mut v, configurations.as_ref().unwrap(), ids.len() > 1);
                 }
                 verdicts.push(v);
             }

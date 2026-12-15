@@ -335,3 +335,132 @@ pub fn length(s:String)->usize {let _moved=s; s.len()}
         assert_eq!(f["tests"]["incomplete"], true);
     }
 }
+
+#[test]
+fn scalar_read_precedes_the_feature_switch_and_both_builds_are_checked() {
+    let d = Project::new();
+    d.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['relay','client']",
+    );
+    d.package(
+        "relay",
+        "relay",
+        "[features]\nbackground=[]",
+        r#"
+fn send(_:String) {}
+pub fn deliver(body:String) -> usize {
+    #[cfg(feature="background")]
+    let result = std::thread::spawn(move || send(body)).join().unwrap();
+    #[cfg(not(feature="background"))]
+    let result = send(body.clone());
+    result;
+    body.len()
+}
+#[test]
+fn size(){ assert_eq!(deliver("é".into()),2); }
+"#,
+    );
+    d.package(
+        "client",
+        "client",
+        "[dependencies]\nrelay={path='../relay'}",
+        r#"
+#[test] fn consumer(){ assert_eq!(relay::deliver("db".into()),2); }
+"#,
+    );
+    let r = d.run(&["--workspace", "--features", "relay/background"]);
+    let fixes = list(&r["cases"][0]["fixes"]);
+    let f = &fixes[0];
+    assert_eq!(f["kind"], "Measure", "{f}");
+    assert_eq!(f["number"], 1);
+    assert_eq!(f["tests"]["passed"], 2);
+    assert!(list(&f["edits"])
+        .iter()
+        .any(|e| e["before"] == "body.clone()" && e["replacement"] == "body"));
+    for f in fixes.iter().filter(|f| f["number"].is_number()) {
+        let cfg = list(&f["configuration_checks"]);
+        assert_eq!(cfg.len(), 2, "{f}");
+        assert!(cfg
+            .iter()
+            .all(|c| c["result"] == "passed"
+                && !c["command"].as_str().unwrap().contains("--features")));
+        assert!(!f["patch"]
+            .as_str()
+            .unwrap()
+            .contains("let value = body.clone()"));
+    }
+}
+
+#[test]
+fn default_feature_consumer_can_reject_a_feature_unified_signature() {
+    let d = Project::new();
+    d.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['base','app']",
+    );
+    d.package(
+        "base",
+        "base",
+        "[features]\nupdate=[]",
+        r#"
+pub struct Store { pub label:String, pub count:usize }
+impl Store { pub fn count(&mut self)->usize { self.count } }
+#[cfg(feature="update")]
+pub fn run(s:&mut Store) {
+    let label=&s.label;
+    let n=s.count();
+    println!("{label}:{n}");
+}
+#[cfg(not(feature="update"))]
+pub const F:fn(&mut Store)->usize = Store::count;
+"#,
+    );
+    d.package(
+        "app",
+        "app",
+        "[dependencies]\nbase={path='../base'}",
+        "pub use base::Store;",
+    );
+    let r = d.run(&["--workspace", "--features", "base/update", "--", "--tests"]);
+    let f = list(&r["cases"][0]["fixes"])
+        .iter()
+        .find(|f| f["title"] == "Try a shared receiver")
+        .unwrap();
+    assert!(f["number"].is_null(), "{f}");
+    assert_eq!(f["check"], "unverified");
+    assert!(list(&f["configuration_checks"])
+        .iter()
+        .any(|c| c["package"] == "app"
+            && c["result"] == "regression"
+            && c["command"].as_str().unwrap().contains("--tests")));
+}
+
+#[test]
+fn keeps_explicit_release_and_tests_the_scalar_snapshot_instead_of_borrowing_a_guard() {
+    let d = Project::new();
+    d.package(
+        ".",
+        "guard",
+        "",
+        r#"
+use std::sync::Mutex;
+pub fn update_twice(m:&Mutex<i32>)->i32 {
+    let mut g=m.lock().unwrap();
+    *g+=1;
+    drop(g);
+    let mut g2=m.lock().unwrap();
+    *g2+=10;
+    *g + *g2
+}
+#[test] fn preserves_release(){assert_eq!(update_twice(&Mutex::new(1)),14);}
+"#,
+    );
+    let r = d.run(&["--test-timeout", "15"]);
+    let f = &r["cases"][0]["fixes"][0];
+    assert_eq!(f["number"], 1, "{f}");
+    assert_eq!(f["tier"], "review");
+    assert_eq!(f["tests"]["passed"], 1);
+    assert!(f["patch"].as_str().unwrap().contains("let g_value = *g;"));
+    assert!(!f["patch"].as_str().unwrap().contains("drop(&"));
+}

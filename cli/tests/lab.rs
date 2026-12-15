@@ -768,6 +768,16 @@ pub fn aliased(s: String) { release(s); println!("{s}"); }
     let r = cli(&dir.0, &["--verify-tests"]);
     assert_eq!(list(&r["cases"]).len(), 3);
     for case in list(&r["cases"]) {
+        if case["function"] == "guard" {
+            let fixes = list(&case["fixes"]);
+            assert_eq!(fixes.len(), 1, "{case}");
+            assert_eq!(fixes[0]["kind"], "Measure");
+            assert!(fixes[0]["patch"]
+                .as_str()
+                .unwrap()
+                .contains("let g_value = *g;"));
+            continue;
+        }
         assert!(case["guidance"].as_str().unwrap().contains("explicit drop"));
         assert!(
             !list(&case["fixes"]).iter().any(|f| f["number"].is_number()),
@@ -776,7 +786,11 @@ pub fn aliased(s: String) { release(s); println!("{s}"); }
     }
     assert!(list(&r["trace"])
         .iter()
-        .all(|t| !t["command"].as_str().unwrap().starts_with("cargo test ")));
+        .filter(|t| t["command"].as_str().unwrap().starts_with("cargo test "))
+        .all(|t| t["purpose"]
+            .as_str()
+            .unwrap()
+            .contains("Read *g before the move")));
 }
 
 #[test]
@@ -825,4 +839,19 @@ fn both_pushes(){ let mut xs=vec![]; append(&mut xs); assert_eq!(xs,[1,2]); }
     assert_eq!(fix["number"], 1, "{fix}");
     assert!(fix["patch"].as_str().unwrap().contains("= &mut *r;"));
     assert_eq!(fix["tests"]["passed"], 1);
+}
+
+#[test]
+fn scalar_read_does_not_guess_at_application_methods_or_shadowed_bindings() {
+    for source in [
+        "struct Counter; impl Counter {fn len(&self)->usize {panic!()}} fn save(_: Counter){} fn run(c:Counter)->usize { save(c); c.len() }",
+        "fn save(_:String){} fn run(s:String)->usize { save(s); let n=s.len(); let s=String::new(); n+s.len() }",
+        "fn save(_:String){} fn run(s:String)->usize { save(s); let f=|| s.len(); f() }",
+        "fn save(_:String){} fn run(mut s:String)->usize { save({s.push('!'); s}); s.len() }"
+    ] {
+        let dir = Fixture::new("measure-boundary",source);
+        let r = cli(&dir.0,&[]);
+        assert_eq!(r["cases"][0]["code"],"E0382");
+        assert!(!list(&r["cases"][0]["fixes"]).iter().any(|f| f["kind"]=="Measure"),"{source}");
+    }
 }

@@ -193,7 +193,19 @@ fn main(){}
         assert!(f["number"].is_number());
         assert_eq!(f["batch"], 2);
     }
+    assert!(report["trace"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["purpose"].as_str().unwrap().contains("default features")));
     for t in report["trace"].as_array().unwrap() {
+        if t["purpose"].as_str().unwrap().contains("default features") {
+            assert!(t["command"]
+                .as_str()
+                .unwrap()
+                .ends_with("--offline -p sample"));
+            continue;
+        }
         assert!(t["command"]
             .as_str()
             .unwrap()

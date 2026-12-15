@@ -1,6 +1,8 @@
 //! Syntax-guided alternatives at rustc's reported locations. Never infer that
 //! an edit works from a method name, a type's spelling or an error label.
 //! The caller checks the resulting program and classifies the actual diff.
+mod measure;
+
 use super::{edit, list, syntax, Candidate, Kind, Lab, Source};
 use serde_json::Value;
 use std::ops::Range;
@@ -222,6 +224,11 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
             &m.site == site && (moved_here(m) || (code != "E0382" && m.role == "conflict"))
         })
     };
+    if code == "E0382" {
+        if let Some(candidate) = measure::propose(near, title, offers) {
+            offers.out.push(candidate);
+        }
+    }
     let mutable = title.contains("behind a mutable reference");
     let option = near.marks.iter().any(|m| m.label.contains("type `Option<"));
     let convertible = option || near.marks.iter().any(|m| m.label.contains("type `Result<"));

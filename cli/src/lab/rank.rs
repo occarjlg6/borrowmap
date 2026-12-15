@@ -89,6 +89,7 @@ pub(super) enum CandidateKind {
     Signature,
     Field,
     Snapshot,
+    Measure,
     Clone,
     Owned,
     RemoveCopy,
@@ -250,6 +251,21 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
             d.effects = "Bypasses a method";
             risks.push("Review the field operation if the method enforces an invariant.");
             (2, 4, "direct field access")
+        }
+        Measure => {
+            d.allocation = "Scalar result";
+            d.effects = "Reads before transfer";
+            if c.edits.iter().skip(1).any(|e| e.before().starts_with('*')) {
+                tier = SafetyTier::Review;
+                d.sync = "Keeps the explicit release";
+                risks.push(
+                    "Uses the value seen while the guard was held. Later updates are not included.",
+                );
+            }
+            if c.edits.iter().any(|e| e.before().ends_with(".clone()")) {
+                risks.push("The alternate feature branch now moves the original. Check both configurations.");
+            }
+            (0, 2, "save a scalar · no added clone")
         }
         Snapshot => {
             d.allocation = "Local value";

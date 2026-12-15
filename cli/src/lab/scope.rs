@@ -361,8 +361,7 @@ impl Lab<'_> {
                 "-p" | "--package" | "--exclude" | "--bin" | "--example" | "--bench" | "--test" => {
                     it.next();
                 }
-                "--workspace" | "--all" | "--lib" | "--bins" | "--examples" | "--benches"
-                | "--tests" => {}
+                "--workspace" | "--all" | "--lib" | "--bins" | "--examples" | "--benches" => {}
                 s if s.starts_with("-p")
                     || matches!(
                         s.split_once('=').map(|p| p.0),

@@ -187,7 +187,7 @@ pub(super) fn translated(file: &str, n: usize, c: &Candidate) -> usize {
     }
     (n as i64 + shift).max(0) as usize
 }
-fn issues(report: &Value) -> impl Iterator<Item = &Value> {
+pub(super) fn issues(report: &Value) -> impl Iterator<Item = &Value> {
     list(&report["cases"]).iter().chain(list(&report["other"]))
 }
 // A joint check cannot establish a solo error count. Report original
@@ -220,7 +220,7 @@ pub(super) fn outside_packages(report: &Value, scope: &scope::Packages) -> usize
         .filter(|v| !scope.contains(name(&v["package"])))
         .count()
 }
-fn same(a: &Value, b: &Value, c: &Candidate) -> bool {
+pub(super) fn same(a: &Value, b: &Value, c: &Candidate) -> bool {
     if a["package"] != b["package"] || a["code"] != b["code"] || a["title"] != b["title"] {
         return false;
     }
