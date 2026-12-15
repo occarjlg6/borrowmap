@@ -90,6 +90,7 @@ A numbered choice passed the requested checks within their recorded scope. A lab
 - [CLI reference and troubleshooting](cli/README.md) · [Local data and security](SECURITY.md)
 - [Maintaining the guide and checking the crate](docs/Documentation.md)
 - [Verification model and JSON schema 4](docs/Protocol.md)
+- [0.4 independent reviews, decisions and measured results](docs/Review-0.4.md)
 - [0.3 review decisions](docs/Gemini-review.md) · [Results and reproduction](docs/Results.md)
 - [Executable safety checks](bench/safety/README.md) · [Compiler and behavior cases](bench/real/README.md) · [Performance](bench/scale/README.md)
 - [Multi-crate regression suite and transactional Tokio example](bench/production/README.md)

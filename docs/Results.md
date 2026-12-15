@@ -1,5 +1,7 @@
 # BorrowMap 0.3.0 evaluation
 
+See [the 0.4 review and verification](Review-0.4.md) for the next private build. The results below are the original 0.3 evaluation.
+
 **Decision for the owner, 14–15 December 2026.** Try the private command on normal work. The strongest improvement was choosing a change that preserved the expected result. On 40 small compiler-derived examples with executable contracts, **37 first choices passed**, up from 18. On 20 separate examples derived from project changes, **18 passed**, up from 12. Neither set is a measure of success on a randomly chosen production workspace.
 
 **Keep public distribution on hold.** The full evaluation met 21 of 23 technical targets and exited with status `1`. The first choice was different from rustc’s structured edits, passed the contract and met the reference cost on only **7 of 20** project-change examples. The review’s 45% target would require 9. The hard holdout also fell short at **4 of 12** against a minimum of 5. We kept the scoring thresholds and report the misses. [Field evidence](Field-study.md), including voluntary return and understanding of what the checks cover, is outstanding.

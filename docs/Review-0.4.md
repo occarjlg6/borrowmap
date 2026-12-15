@@ -1,0 +1,169 @@
+# BorrowMap 0.4 · Independent review and verification
+
+**Decision for the private preview, 15 December 2026.** Use this build to compare plausible edits, particularly when a borrow crosses a function or crate boundary. Require a human decision on API changes, order of effects and resource lifetimes. Keep the tool private. Neither a compiler check nor a green example suite establishes that an edit preserves intent in a production application.
+
+[Try the CLI](../cli/README.md) · [Test selection](../cli/README.md#decide-which-tests-can-run) · [Undo](../cli/README.md#undo-an-apply) · [Reproduce the two workspace scenarios](../bench/production/README.md) · [Protocol](Protocol.md)
+
+## What changed for a developer
+
+In the [stockroom workspace](../cli/README.md#follow-a-borrow-across-crates), a plain check can pass with the broken feature disabled. BorrowMap now shows the selected packages, omitted members and inactive features. The included root manifest names the wider selection `ci`. Run these commands separately in that directory.
+
+```sh
+cargo help borrowmap
+cargo borrowmap --profile ci --verify-tests --open
+cargo borrowmap show 1 2
+cargo borrowmap show r1
+```
+
+Read the IDs from the current report. A number identifies a checked alternative. `r1` is a review-only diff. In this example the order change compiles, but it treats a first delivery as a repeat. The function returns `received PEN` instead of `received PEN-04`. Its failing test removes the apply number. Copy the full `apply` command containing `--report` from the report you reviewed. Afterward, `cargo borrowmap undo --dry-run` previews the reverse edit and `cargo borrowmap undo` can restore the files. A second apply replaces the one recovery slot.
+
+The wider test run is explicit. A [Cargo alias](../cli/README.md#save-a-workspace-selection) such as `cargo bm-check` can combine the profile, report and tests. A profile alone cannot execute tests or change source. A Cargo command can still run build scripts and procedural macros. Tests can contact real services on every trial. Read [the local trust policy](../SECURITY.md) before enabling them.
+
+## Method and points of disagreement
+
+Fable 5.2 and Gemini 4 Neon independently reviewed [the same 0.3.0 source](https://github.com/occarjlg6/borrowmap/tree/6fbb0eff42412b421c090b9f18ef29ef96b462c5). The identifiers below refer to their respective Markdown reports. Their findings were hypotheses. I checked the relevant code, replayed minimal cases with the old release binary, built independent fixtures and used ordinary Cargo, applied source bytes and behavioral tests as controls. I did not treat the reviews’ code sketches as patches. Neither reviewer supplied a complete runnable large-workspace corpus. The new fixtures have different package graphs and inventories. The timings are independent measurements.
+
+- **Where both reviews were right.** An apparently successful fix could retain a lock, omit the edited package’s tests or break the default configuration. These failures have higher priority than adding more repair families. Both reviewers also identified a real need for undo and for a readable explanation of why a diff lost its number.
+- **Where the evidence differed.** The broken Relay feature build fails with `E0382` before a repair. An independent `cargo test --workspace --features background` exited 101. Requiring three passing tests on that *baseline* would reward testing the wrong feature set. The repaired program must pass those three tests. The default configuration is an additional control.
+- **How widespread the problem is.** A failing upstream package can block its consumers. This depends on the selected targets and dependency graph. A dependency by itself does not make every workspace trial invalid. A change that reveals an error downstream is also insufficient evidence that the change caused it.
+- **Safety and cost.** Keep `selected` as the default test scope. Making `affected` the default can lose features or skip a contract in an unexpected consumer. `workspace` explicitly broadens execution. A test command gets 300 seconds by default, configurable down to one second. A fixed 60 seconds can reject a legitimate cold build. A timeout ends further test trials in that analysis.
+- **Profiles and repetition.** Repeated flags were a direct user complaint. Implement explicit named profiles now, with an echoed effective check and CLI overrides. Avoid automatic widening, unrequested tests, silent replay of the last selection and automatic formatting of user files.
+- **Compatibility.** Keep `--tests` before the separator for one deprecation cycle with an execution warning. Prefer `--verify-tests`. Use `-- --tests` for Cargo’s check selector. Keep `show` and `apply --dry-run` distinct. The former can compare competing or read-only patches. The latter validates that the selection can be applied together against the saved inputs. Neither runs Cargo. Real multi-choice and batch application reruns the necessary checks.
+- **Scope.** The 0.4 command keeps the real installed compiler, offline HTML and explicit file changes. The three-platform verification workflow remains manual. This pass introduces no background service, automatic workflow trigger, public release, binding to an editor or telemetry. The [field study](Field-study.md) is a protocol, with no claimed participant results.
+
+## Findings and dispositions
+
+Every Fable finding F-001 through F-021 and Gemini finding G-001 through G-013 appears below. Related findings share a row only when the evidence and remedy overlap. The test links point to executable controls.
+
+### Compiler evidence, tests and runtime
+
+| Finding | What failed in 0.3 | Change and control |
+| --- | --- | --- |
+| F-001 | In a narrow `checkout` run, a `stock` signature edit inherited a green label from a different package. | An edited member outside test scope withholds the number. Name selected, run, exercised and missing members separately. A zero-case or ignored-only harness cannot borrow a green label from its neighbor. [Coverage tests](../cli/tests/verification.rs) |
+| F-002, G-001 | Borrowing the argument to `drop` retained a live guard. The original verified run had to be stopped by an external timeout. | Protect explicit `drop` and `forget` including qualified paths and local renamed imports. Reject high-signal new lints such as `dropping_references`. Retain the release and save a scalar first where supported. Bound test runs with process groups or job objects. [Guards](../cli/src/lab/guards.rs) · [Runner](../cli/src/runner.rs) |
+| F-003, G-005 | A multipart compiler hint detached an attributed statement. Its selected build succeeded while the default consumer failed with `E0425`. | Reject split attributed statements. Independently check relevant package defaults, comparing a broken default to its own baseline. A failed or inconclusive additional check supplies no number. Verify the alternate site before removing a clone from a complementary feature branch. [Configuration checks](../cli/src/lab/config.rs) |
+| F-004, G-003 | Repeating workspace flags in individual package invocations changed feature unification or failed on siblings. | Use one Cargo selection per ordinary phase. Project feature names only when the package set shrinks. Compare observed compiler and test features. Fail closed on feature loss. Disambiguate generated selectors by version or full Cargo package ID. [Selection](../cli/src/lab/testing/selection.rs) · [Scope](../cli/src/lab/scope.rs) |
+| F-005, G-002 | The baseline skipped a broken library yet tried to compile its blocked consumers. All edits inherited an incomplete baseline. | Skip the transitive closure of blocked members before edits. Execute eligible restored consumers afterward. Preserve real before and after errors. The test with a library, two levels of consumers and an unrelated package goes from one passing case to four. [Verification tests](../cli/tests/verification.rs) |
+| F-006 | Two independent library errors prevented either individual trial from reaching the binary. | A bounded joint trial can combine body edits in different functions. The complete patch gets one shared number after both errors disappear and consumers compile. No claim that its pieces work independently. [Joint trial](../cli/src/lab/companion.rs) · [Journal exercise](../cli/README.md#repair-a-library-and-check-its-consumer) |
+| G-004 | Cargo’s `--tests` and `--all-targets` omit doctests. A doctest-only regression looked safe. | Include an explicit `--doc` pass with those broad selectors on eligible libraries. Keep explicitly narrow targets narrow and disclose omissions. Both broad cases reject a change that breaks a downstream `compile_fail` example. [Multi-crate controls](../bench/production/verify.py) |
+| F-013, G-006 | Ordinal labels confused equal test names. A moved doctest looked new. Old failures obscured new ones. A custom harness could appear empty. | Key cases by member, kind, target, file and test. Translate doctest lines through actual edits. Split new, existing and missing evidence. Distinguish an opaque custom process from a zero-test target. Refuse an incomplete process even when another test was already failing. [Target evidence](../cli/src/lab/testing/evidence.rs) · [Comparison](../cli/src/lab/testing.rs) |
+| G-007 | A previously hidden downstream compiler error could be blamed on the trial. A broken unrequested example could poison ordinary tests. | A narrow control with original signatures and diverging bodies can independently expose the same error. Mark it newly visible only on a match. Otherwise remain conservative. Where examples exist, separate ordinary tests and docs. Use `--all-targets` to include examples explicitly. [Control](../cli/src/lab/companion.rs) |
+| G-010, F-021 | Repeated per-member invocations and a cold private dependency build added time and disk usage. | Test leaf edits first. Offer a smaller affected selection and measure its coverage. Reuse eligible local registry outputs in an initial private build with a generator. Keep independent copies, a size cap and cold fallback. Report large scratch directories. Removing only `target/borrowmap/scratch` keeps undo. [Cache](../cli/src/cache/registry.rs) · [Native checks](../cli/tests/native.py) |
+
+### Repairs, interaction and recovery
+
+| Finding | What to keep or change | Evidence and limits |
+| --- | --- | --- |
+| F-007 | Follow the compiler’s parameter note to another file or a method. For an eligible helper, try borrowing at both the definition and its call sites. Supply a location and manual lead if an edit is unjustified. | Resolve the parameter using a deliberate type error in scratch. Check affected members. A public API is a review decision, as external callers cannot be checked here. [Parameter analysis](../cli/src/lab/parameter.rs) |
+| G-012 | Try a scalar observation before a move, including a supported `async move` or explicit release. Try `&mut *x` in eligible binding cases. Distinguish two kinds of reordering and a conversion behind `?`. | [Repair tests](../cli/tests/lab.rs) and [audit tests](../cli/tests/audit.rs) cover release, transfer, reborrow and conversion cases. A method named `len` can have effects. Earlier reads are visible review decisions. Arbitrary expressions, destructors and trait implementations are outside the guarantee. |
+| F-008, G-008 | Save a recovery record and patch in the same transaction. Keep the report readable and mark it applied. Reject repeated application, report mismatches and unauthenticated recovery. | [Apply and undo tests](../cli/tests/apply.rs) include multi-file changes, unrelated edits and conflicts. The preview checks all files. If an exact match is ambiguous or overlaps a later edit, decline the entire operation and show the saved reverse change. Pinned commands are the default suggestion. Bare `apply 1` still means the latest report and identifies the report and files. |
+| F-009 | Show the check scope even on success. Name omitted members and inactive features. Suggest an explicit command to change the selection. | The clean Relay and stockroom controls disclose `background` and `labels` respectively. Feature names from the manifest describe opportunities to check more. They cannot establish that all features work together. |
+| F-010, F-011, G-009 | Explain commands and the two uses of `--tests`, add `help` topics, spelling suggestions and direct Cargo selectors. Use the actual manifest for commands run from outside the workspace. | [CLI dispatch tests](../cli/tests/ergonomics.rs) exercise Cargo help, profiles, summaries, opt-in execution and copied commands including an apostrophe in a Unix path. [Help text](../cli/src/args/help.rs) documents the separate meanings of BorrowMap and Cargo profiles. |
+| F-012 | Keep the analysis exit status and local path when launching the viewer fails. | A missing or immediately failing launcher is reproducible. Receiving a successful response from an OS launcher cannot establish that a window eventually opened. |
+| F-014 | Emit progress on stderr for slow terminal and piped runs. Announce the test budget. Preserve the previous report on cancellation or staging failure. | [Progress tests](../cli/tests/progress.py) check non-interactive output, real pseudo-terminal widths and interruption on Unix. A caught interrupt exits 130. The report, HTML and receipt are staged as a set. No assertion of crash atomicity across files or Windows console interruption timing. |
+| F-015, F-020, G-013 | Read the terminal size. Wrap human text without splitting copied commands. Remove empty compiler-source rows. Distinguish alternatives from independent edits and unify risk, cost and batch wording. | Widths 60, 80 and 120 are exercised without `COLUMNS`. Long commands and unbreakable paths can still exceed the width. [Terminal handling](../cli/src/terminal.rs) |
+| F-016 | Improve generated multiline blocks, preserve string bytes and skip a needless final `return` where possible. Record new compiler warnings. | Ran `cargo fmt --check` and strict Clippy after applying the exercised Relay, scores and retry edits. Refuse high-risk new warnings. Ordinary lints vary by repository. No universal lint-clean guarantee and no automatic rewrite of unrelated source. |
+| F-017 | Keep exit status tied to the initial compiler check. Document the clean-build, failing-tests case in command help and the guide. | `0` can coexist with failing baseline tests. Check the test fields separately or use `cargo test` as the test gate. Changing the meaning of this exit status would silently break callers. |
+| F-018 | Explain audit counts, tracked-only coverage and skipped untracked Rust files. Expose a signature patch without granting write permission. | [Audit](../cli/src/lab/audit.rs) is experimental. A compile-successful copy removal can still change program behavior. Counts of visited sites, findings and inconclusive attempts serve different purposes. |
+| F-019, G-011 | Support review-only `rN` choices, keyboard access to large numbers, filtering, grouped summaries, resumable report links, focus restoration and an applied-state banner. | [Browser checks](../cli/tests/view.cjs) exercise real apply, undo, reload and a large synthetic report. Only reload can show a changed file in an already-open offline tab. Stale commands are checked again by the CLI. |
+
+### How the capability proposals fit together
+
+- **Fable A and Gemini P-4.** Discover the actual selection first. Save a deliberate selection once with `--profile`. An explicit package, feature or target selection replaces the corresponding profile group. A profile cannot request a test run.
+- **Fable B and E, Gemini P-1.** Keep tests opt-in. Prefer one Cargo invocation for the selected members per phase. Add a dedicated documentation pass when needed. A timeout is per Cargo command because a single process can own several packages. `--unit-only` and workspace exclusions reduce repeated work. By default excluding one named target excludes its entire member. This can reduce coverage and is reported.
+- **Fable C and Gemini P-2.** An authenticated one-step undo is more useful than telling the developer to discard a file in Git. If the recovery record cannot be saved, decline the source edit. Reanalysis does not discard the recovery slot. A newer apply or `cargo clean` can.
+- **Fable D and Gemini G-012.** Address the measured read-after-transfer problem without implementing a general effect analysis. The lock and two async exercises demand exactly this kind of repair. A review label and an independent behavioral control are essential.
+- **Gemini P-3 and P-5.** Give people access to the actual rejected patch and test evidence. Keep diagnosis and comparison in the existing command and offline viewer. Make bulk triage optional with `--summary`, package and code filters and quick navigation.
+
+The reviewers disagreed on adding profiles, changing defaults, enforcing report IDs and how far to extend the search. These decisions prioritize explicit execution, continuity for existing shell users and evidence a developer can inspect. Features without a reproduced use case, including remembered commands, shell completions, generic test-harness arguments and editor integration, stay outside this release.
+
+
+## What I verified
+
+### Apply a real edit, then try to disprove it
+
+**Resource lifetime.** A `MutexGuard` protects a value. The function increments it, explicitly releases the guard, takes the same lock again and uses the original value. In 0.3 the first choice changed `drop(g)` to `drop(&g)`. The original verified run had to be terminated. The 0.4 candidate saves `*g` before the explicit drop. Its test completes and checks the value. In a separate timeout exercise, the test deliberately stalls. The command withholds the patch and does not start the remaining test trials.
+
+**A move across feature branches.** Relay uses a Tokio task, a generated source file, a channel, SQLite and a consumer. An independent build of a numbered 0.3 alternative failed under default features. In the reviewed 0.4 build the first choice stores `body.len()` before the transfer, retains both statement attributes and removes the redundant clone from the other branch only after locating it with the compiler. All three tests pass in the selected workspace. The default compiler check passes independently. The same construction would be inappropriate when a second attempt requires the entire payload.
+
+**A feature switch in the caller alone.** A separate reproducer found another trap after the first configuration fix. Changing a public receiver from `&mut self` to `&self` passed both members’ tests with all features. A downstream default-only function pointer then failed with `E0308`. The edited library had no feature declarations. The [regression test](../cli/tests/verification.rs) now requires the consumer’s default check to catch the break and an unrelated local alternative to remain usable.
+
+**Two independent failures.** The library in the journal exercise moves a line and uses a guard after an explicit release. Its consumer cannot build. The checked repair combines both scalar observations and keeps the release. The same number appears for both diagnostics. The two tests pass after the combined change. This result does not imply general search over arbitrary combinations of edits.
+
+**A different async contract.** In [the ledger project](../bench/production/ledger-sync), a transfer may need a retry. Here the payload itself has to survive the first attempt. Two separate injections exercise an inline task and a helper. Each first choice retains an owned value for the next attempt. I checked the five tests, the CLI output, the protected apply, both configurations with ordinary Cargo and byte-exact undo. The fixture uses a real in-memory SQLite transaction and a simulated service failure. It exercises no external accounts or production databases.
+
+### Multi-crate accounting
+
+The [independent workspace](../bench/production/workspace.py) has 12 members, 62 Rust files, a local procedural macro, feature gates, re-exports, two binaries in one member and external integration fixtures. The 48 test targets include duplicated test names, expected panics, ignored cases, ordinary doctests, `no_run`, `compile_fail` and 2024 merged doctests. A separate inventory and plain Cargo summaries provide the expected counts by member, kind and file.
+
+| Check | Observed outcome |
+| --- | --- |
+| Correct control, named `ci` profile | 568 passed, 3 ignored. The admin binary needs an extra feature. |
+| Correct control, all workspace features | 569 passed, 3 ignored. Unit 268 passed, integration 265 and documentation 36. |
+| Remove the owned label | `E0502`. Broken `hub_orders` and blocked `hub_cli` cannot supply a baseline. The other ten packages give 462 passes and 2 ignored with all features. |
+| Preserve the original value | 569 passed, 3 ignored. The copy has a cost. Plain Cargo confirms the applied edit. Undo restores the original broken fixture. |
+| Relax the public signature | The downstream `hub_audit` compile-fail contract now compiles. One new doctest failure. Review only. |
+| Restock before reading | 18 unit, two integration and two documentation failures. 0.3 found only 21 because `hub_cli` tested its dependency without the requested feature. 0.4 finds all 22. Review only. |
+| Ask for `--tests` or `--all-targets` | Both still catch the negative documentation contract. |
+| Select only the caller | A signature patch in an unselected dependency is readable but withheld. |
+| Ask for affected tests with an indirect dependency feature | The reduced run lost `hub_routing/express`. The command detects the mismatch and withholds the result even with 107 passing cases in the local trial. Run the full selection for that configuration. |
+
+### Elapsed time and disk
+
+These measurements are local Linux observations with stable Rust 1.100.1. They include subprocesses, compilation and the full comparison. A warm median here excludes an initial run and uses three repetitions. The fixtures are synthetic and different from the reviewers’ workspaces. Do not compare elapsed seconds across these hosts as if they were a controlled speedup.
+
+| Workload | 0.3.0 | 0.4 development build | Interpretation |
+| --- | ---: | ---: | --- |
+| Same 12-member generator, `--verify-tests --workspace --all-features --offline --json` | 20.72 s | 16.46 s | 47 to 4 Cargo test invocations. Total traced Cargo invocations fell from 52 to 20, including additional compiler controls. |
+| Relay, warm ordinary Cargo artifacts but fresh private cache | 11.86 s | 2.17 s | Local registry artifacts reused with a build script. Rehashed the original target after every run. |
+| Relay, repeated private build | 0.78 s | 1.53 s | **Slower.** The newer build tries a no-clone repair and verifies alternate configurations. |
+
+The full all-features comparison used [efc5d00](https://github.com/occarjlg6/borrowmap/tree/efc5d00) after the extra consumer check. Warm runs took 16.459, 14.963 and 16.747 seconds. The matching 0.3.0 runs took 20.734, 18.599 and 20.722 seconds. The Relay cache comparison was measured at [1ce603d](https://github.com/occarjlg6/borrowmap/tree/1ce603d).
+
+In a separate run of [the workspace driver](../bench/production/verify.py), median diagnosis with the named profile took 1.59 s. Plain Cargo ran the full working control in 3.31 s. Full verification took 17.63 s for the baseline and three trials. The reduced affected exercise used a compatible feature selection and took 9.13 s. The local edit exercised two members and 106 cases. The full workspace had different coverage. Scratch used 310 MB against 468 MB of ordinary build output in that exercise. Sizes include different build histories.
+
+**The proposed six-second full-verification goal remains unmet here.** One baseline and three genuinely different programs require real executions. Reusing an unrelated package’s green result or skipping documentation tests would make the comparison less trustworthy. The measurements do not establish the proposed two-machine performance budget.
+
+
+### Regression controls and honest losses
+
+For the development comparison I compiled the original commit and used pre-release 0.4 builds on the same fixtures, without changing evaluation thresholds. These panels answer different questions. Do not add them together as a success rate. The benchmark splits and contracts were available during development.
+
+| Panel | Result and interpretation |
+| --- | --- |
+| [Everyday, development split](../bench/everyday/README.md) | Both builds read 480/480 diagnostics in 437 induced cases. 0.3 offered a first fix in 410 and the independent compiler replay cleared 409. 0.4 offered 408 and cleared 407. One multi-error case still needed another fix. 404 of the 407 cleared cases also met the reference cost. This is compilation evidence. |
+| [Behavioral reductions](../bench/real/README.md) | 37/40 first edits passed their contract. Three cases had no offer. |
+| [Project-change analogues](../bench/real/README.md) | 10/10 on the first group and 8/10 on the second. No offered first edit failed its authored contract. Small, related examples cannot estimate the rate on arbitrary applications. |
+| [Raw compiler UI examples](../bench/real/upstream.json) | 15/40 first edits compiled. These are the inputs underlying the reductions. They were compiled in isolation and never executed. |
+| [Hard cases](../bench/hard/README.md) | 34 diagnostics read, 27 offered, 16 met the reference cost and nine additionally differed from available compiler suggestions. This is a regression replay of an existing panel. |
+| [Guide](../cli/tests/guide.py) and [safety](../bench/safety/README.md) | Replayed 42 guide projects and 63 safety cases. A green run means the scripted assertions held. It supplies no measurements of human comprehension. |
+
+**Why the lower offer count is intentional.** Both lost offers were in the induced Tower cases in `tower/src/buffer/worker.rs`. The earlier first choices changed `drop(inner)` to `drop(&inner)` or moved `drop(_guard)` across an assignment. The new guard preserves both releases. Three other cases still incur a higher copy cost than the reference. A cheaper reorder can change observable effects. These cases should stay visible in the score.
+
+**A regression found by the comparison itself.** An early 0.4 build offered only 271/437. Internally generated package selectors had lost versions and become ambiguous for common names such as `syn` and `tokio`. The fix preserves version or full Cargo package identity when required. An offline fixture includes a real registry dependency and a same-named member. The corrected build recovered 137 offers. The [paired speed fixture](../bench/scale/README.md) separately documents its changed W2 input. Its old deliberate `drop` no longer qualifies for the preview benchmark.
+
+### Reproduce and inspect
+
+Build, then run the checks below from the repository root. See [the development guide](Documentation.md) for tool versions and the package checks. The production scripts check ordinary Cargo independently. The [manual workflow](../.github/workflows/verify.yml) runs platform-specific checks on Linux, macOS and Windows. The large workspace is exercised on Linux and macOS, the bundled SQLite application and Chromium on Linux. No workflow uploads source reports.
+
+```sh
+cargo build --locked --release --manifest-path cli/Cargo.toml
+cargo test --locked --manifest-path cli/Cargo.toml
+binary=cli/target/release/cargo-borrowmap
+python3 -B cli/tests/guide.py "$binary"
+python3 -B bench/safety/run.py "$binary"
+python3 -B bench/production/verify.py "$binary" --repeats 3
+cargo fetch --locked --manifest-path bench/production/ledger-sync/Cargo.toml
+python3 -B bench/production/ledger.py "$binary"
+```
+
+Running just the CLI does not collect usage data. Run the independent benchmarks only on a trusted host. The fixtures intentionally produce compiler errors. The test scripts interpret those statuses and check the resulting evidence.
+
+## What remains open
+
+1. **Production evidence.** The previous [0.3 evaluation](Results.md) missed two targets. This work does not erase those misses, certify all operating systems or complete the [owner trial and moderated study](Field-study.md). No performance gate, human trial or permission to publish was assumed.
+2. **Limited proof.** A new diagnostic may be hidden by an earlier compiler error. A feature outside the tested matrix, a build script, a custom macro, a public caller outside the workspace or a method with effects can change the answer. Preserve unsupported and inconclusive results. Source marked `@generated` calls for changing the generator. A file without such a marker can also be generated.
+3. **Runtime evidence.** Cargo’s human test stream is partly a text protocol. Opaque processes have no trusted case count. Platform runners, unusual output, nested processes and flaky tests can yield incomplete or unstable evidence. Tests can change a database even if the operation later times out. Test policy narrows execution and does not sandbox a project.
+4. **Recovery.** Save editor buffers. Keep a Git diff. One undo slot cannot serve as version history, recover after a clean or promise power-loss recovery. The backup, diffs, local HTML and JSON can contain sensitive source. Follow [the storage guidance](../SECURITY.md).
+5. **Compatibility.** Re-run analysis after upgrading. The report remains schema 4 with additive fields. Older apply receipts do not authorize a new write. This private source preview has publishing disabled and no selected license.
+
