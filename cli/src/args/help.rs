@@ -187,6 +187,7 @@ Inspect a signature diff with show r1. Signature findings are advisory.
   --summary / --json      Group by package or emit schema 4 JSON.
   --open / --html         Open the offline report or print its path.
   -p, --package NAME      Select a package. See help check for all selectors.
+  --manifest-path PATH    Start from the specified Cargo.toml.
   --profile NAME          Use named flags. See help profiles.
 
 See help tests for scope, --unit-only and --test-timeout.

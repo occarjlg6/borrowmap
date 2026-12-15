@@ -161,7 +161,7 @@ Undo can preserve an unrelated edit, such as a comment appended to the file. It 
 Run `cargo borrowmap --open` on the **failing** version to explore it visually. After a successful fix, the same analysis should report a clean check. `--html` prints the path without launching a browser. Every completed analysis saves `target/borrowmap/index.html` and `target/borrowmap/latest.json` at the workspace root, even in terminal mode.
 
 1. **Find the cause.** Follow **A**, **B**, **C** in **Source trace**. They mark compiler evidence such as a move, a borrow and a later use. Choose **+ Context** for nearby lines or **Original compiler diagnostic** for rustc’s wording. A signature can explain why a returned reference keeps an argument borrowed.
-2. **Choose a change.** Fixes in **Checked fixes** have numbers. Review-only alternatives have IDs such as `r1`. Read the actual changed files and the lines beginning with `-` and `+`. **Compare 2** puts two alternatives side by side, or stacks them on a narrow screen. Each menu selects one alternative. Press `Esc` to return.
+2. **Choose a change.** Fixes in **Checked fixes** have numbers. Review-only alternatives have IDs such as `r1`. Read the actual changed files and the lines beginning with `-` and `+`. **Compare alternatives** puts two fixes side by side, or stacks them on a narrow screen. Each menu selects one alternative. Press `Esc` to return.
 3. **Check the evidence.** Look at the packages checked, tests, possible allocation, effect order, public API, synchronization and panic risk. A checked change can leave unrelated errors. A borrowed value can be cheaper but impose a different API contract.
 4. **Return to your terminal.** Copy a patch to inspect it or copy the apply command. The HTML snapshot cannot edit your files. Check its age and Git revision. A star indicates tracked changes at analysis time. Save and analyze again after editing.
 
@@ -172,9 +172,10 @@ Run `cargo borrowmap --open` on the **failing** version to explore it visually. 
 | `↑` / `↓` | Previous / next fix in the list |
 | `1` through `9` | Jump to a numbered fix |
 | `g` | Enter any ID such as `12` or `r1` |
-| `/` | Search when there are at least four findings. Combine with package and status filters. |
+| `/` | Search when there are at least four findings. Combine with package, error and status filters. |
+| `Enter` / `Esc` while searching | Return to the selected finding and keep or clear the search text, respectively. |
 | `d` / `Esc` | Compare alternatives / return to the fix list |
-| `c` | Copy the selected apply command for a numbered fix |
+| `c` | Copy the apply command for a numbered fix or the preview command for a review ID |
 | `?` | Show or hide shortcuts |
 
 Use the light or dark mode button to switch themes. The page URL remembers the selected finding, location, fix and comparison for this report. Refresh after an apply or undo to see its current status. Leave a menu or scrollable code pane if it has captured the arrow keys.

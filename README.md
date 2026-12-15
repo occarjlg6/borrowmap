@@ -43,7 +43,7 @@ cargo borrowmap show 1 2
 | 2 · Loosen the signature | The output borrows only from the SKU. | Avoids copying. Review the public contract and downstream callers. |
 | 3 · Move the operation first | The label is read after restocking. | A previously unknown SKU may now print a different label. |
 
-For a visual comparison, run `cargo borrowmap --open` and select **Compare 2** or press `D`. The two menus change the fixes shown. In this example, the local edit checks `app`. The public signature edit also checks `store`. Neither command has run your tests.
+For a visual comparison, run `cargo borrowmap --open` and select **Compare alternatives** or press `d`. The two menus change the fixes shown. In this example, the local edit checks `app`. The public signature edit also checks `store`. Neither command has run your tests.
 
 ![Side-by-side report for the inventory workspace. One diff adds .to_owned() in the application. The other removes the catalog lifetime from the public function in the library.](docs/compare.png)
 

@@ -167,6 +167,7 @@ async function main() {
       await page.locator('.source .copy').first().click();
       assert.equal(await page.evaluate(() => window.copied), 'app/src/report.rs:6:5');
       assert.equal(await page.locator('#switcher').isHidden(), true);
+      assert.equal(await page.locator('.group').first().textContent(), 'Can apply');
       assert.equal(await page.locator('h2:visible').count(), 2);
       assert.equal(await page.locator('#workspace').getAttribute('title'), report.workspace);
       assert.equal(await page.locator('#preview .strip code').innerText(), fixes[0].edits[0].file);
@@ -259,6 +260,17 @@ async function main() {
         after_failures: ['store::test_price'],
       },
     };
+    // A broken compiler baseline is common. Keep the separate reason the
+    // tests could not run visible even if no candidate can be previewed.
+    const unavailable = await open(390, { ...report, ok: false,
+      tests: {scope: 'selected', summary: 'No results', incomplete: true,
+        unsuccessful: true, errors: ['could not compile integration test fees']},
+      cases: [failed], other: [] });
+    assert.match(await unavailable.locator('#coverage').innerText(), /Baseline tests incomplete/);
+    assert(await unavailable.locator('#coverage .reason').isVisible());
+    assert.match(await unavailable.locator('#coverage .reason').innerText(), /integration test fees/);
+    await fits(unavailable);
+    await unavailable.close();
     const changed = await open(390, { ...report, cases: [{ ...example, fixes: [candidate] }], other: [] });
     assert.match(await changed.locator('.proof').innerText(), /new test failure/);
     assert.match(await changed.locator('#preview').innerText(), /Review only/);

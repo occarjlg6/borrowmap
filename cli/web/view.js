@@ -175,8 +175,11 @@
     const coverage = $('#coverage');
     coverage.append(panel);
     if (report.ok && !items.length && (selection.omitted?.length || selection.inactive_features?.length)) panel.open = true;
-    if (report.ok && report.tests?.unsuccessful) {
-      coverage.append(div('warning', 'The compiler check passed. Some tests failed or could not run.'));
+    if (report.tests?.incomplete || (report.ok && report.tests?.unsuccessful)) {
+      const reason = report.tests.incomplete
+        ? 'Baseline tests incomplete. Check the errors above before comparing results.'
+        : 'The compiler check passed. Some tests failed or could not run.';
+      coverage.append(div('warning', reason));
       panel.open = true;
     }
   }
@@ -593,7 +596,8 @@
             el(
               'h3',
               'group tier' + last,
-              ['Local changes', 'Read first · behavior or API', 'Review only'][last],
+              [consumed ? 'Previously available' : recorded ? 'Example fixes' : 'Can apply',
+                'Read first · behavior or API', 'Review only'][last],
             ),
           );
         }
