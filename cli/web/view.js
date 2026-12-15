@@ -66,11 +66,34 @@
     !f.tests?.new_failures &&
     !f.tests?.incomplete;
   const tier = (f) => (!applicable(f) ? 2 : f.tier === 'review' ? 1 : 0);
-  const rank = (f) => (applicable(f) ? String(f.number) : '–');
+  const handle = (f) => applicable(f) ? String(f.number) : f.review_id || '';
+  const rank = (f) => applicable(f) ? '#' + f.number : handle(f) || '–';
   const options = (c) =>
     c.fixes.filter((f) => f.check === 'ok').sort((a, b) => tier(a) - tier(b) || (a.number || 0) - (b.number || 0));
-  const command = (f) => 'cargo borrowmap apply ' + f.number + ' --report ' + report.report_id;
+  const recorded = report.example === true;
+  const consumed = !!report.application;
+  const suffix = report.selection?.manifest_suffix || '';
+  const command = (f) => {
+    if (consumed || !handle(f)) return '';
+    const action = recorded || !applicable(f) ? 'show' : 'apply';
+    return 'cargo borrowmap ' + action + ' ' + handle(f) +
+      (recorded ? '' : ' --report ' + report.report_id + suffix);
+  };
   const projectDate = new Date(report.timestamp * 1000);
+  const initial = new URLSearchParams(location.hash.slice(1));
+  const sameReport = initial.get('id') === report.report_id;
+  // Never put source, filenames, workspace names or search queries in a URL.
+  // A new report may reuse the same fix numbers for different issues.
+  function remember() {
+    if (recorded || !report.report_id || active < 0 || !items.length) return;
+    const hash = new URLSearchParams({ id: report.report_id, issue: active + 1, mode: document.documentElement.dataset.mode });
+    if (fixes[pick]) hash.set('fix', handle(fixes[pick]));
+    if (steps.has(active)) hash.set('source', steps.get(active) + 1);
+    if (comparing && fixes[secondary]) hash.set('compare', handle(fixes[secondary]));
+    try {
+      history.replaceState(null, '', '#' + hash);
+    } catch { /* Some local-file or embedded viewers disable History. */ }
+  }
   document.title = project + ' · BorrowMap';
   $('#workspace').textContent = project;
   $('#workspace').title = visible(report.workspace);
@@ -83,8 +106,12 @@
     document.documentElement.dataset.mode = dark ? 'dark' : 'light';
     $('#theme').textContent = dark ? 'Light mode' : 'Dark mode';
   };
-  theme(matchMedia('(prefers-color-scheme: dark)').matches);
-  $('#theme').onclick = () => theme(document.documentElement.dataset.mode !== 'dark');
+  const mode = recorded ? report.tone : initial.get('mode');
+  theme(mode ? mode === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+  $('#theme').onclick = () => {
+    theme(document.documentElement.dataset.mode !== 'dark');
+    remember();
+  };
   $('#keys').onclick = () => $('#help').showModal();
   $('#close').onclick = () => $('#help').close();
   function age() {
@@ -104,9 +131,61 @@
     $('#age').title = projectDate.toLocaleString();
     $('#snapshot').classList.toggle('old', m >= 15 || m < -1);
   }
-  age();
-  setInterval(age, 30000);
-  $('#footer').append(code(report.by.command), span('', projectDate.toLocaleString() + ' · Read only'));
+  if (recorded) {
+    $('#age').textContent = 'Recorded example';
+    $('#footer').append(code(report.by.command), span('', 'Example · Read only'));
+  } else {
+    age();
+    setInterval(age, 30000);
+    $('#footer').append(code(report.by.command), span('', projectDate.toLocaleString() + ' · Read only'));
+  }
+  if (consumed) {
+    const status = $('#history');
+    const { state, numbers, timestamp } = report.application;
+    const changed = (numbers || []).map((n) => '#' + n).join(', ');
+    const when = timestamp ? ' · ' + new Date(timestamp * 1000).toLocaleString() : '';
+    const title = state === 'undone' ? 'Undid ' + changed : state === 'stale' ? 'Sources changed after undo' :
+      'Applied ' + changed + when;
+    status.hidden = false;
+    status.append(el('strong', '', title), span('', 'Read-only snapshot. Run BorrowMap again before applying.'));
+    if (state === 'applied') {
+      const undo = 'cargo borrowmap undo --report ' + report.report_id + suffix;
+      status.append(copy(undo, 'Copy undo command'));
+    } else if (state === 'forgotten') status.append(span('', 'Undo record discarded.'));
+  }
+  const selection = report.selection;
+  if (selection) {
+    const names = selection.selected || [];
+    const scope = [names.length <= 4 ? names.join(', ') : names.length + ' packages',
+      selection.features, selection.targets?.join(' ') || 'default targets'];
+    if (selection.profile) scope.unshift('Profile ' + selection.profile);
+    if (report.tests) scope.push('Tests · ' + report.tests.scope + (report.invocation?.unit_only ? ' · unit only' : ''));
+    else scope.push('No tests requested');
+    const panel = disclosure(scope.filter(Boolean).join(' · '), code(selection.effective));
+    panel.className = 'coverage';
+    if (names.length > 4) panel.append(div('', 'Selected packages · ' + names.join(', ')));
+    for (const [field, title] of [['omitted', 'Outside the selection'], ['inactive_features', 'Inactive features']]) {
+      if (selection[field]?.length) panel.append(div('omitted', title + ' · ' + selection[field].join(', ')));
+    }
+    for (const hint of selection.hints || []) panel.append(div('hint', code(hint), copy(hint, 'Copy check')));
+    if (report.tests) {
+      panel.append(div('', 'Baseline tests · ' + report.tests.summary));
+      testDetails(panel, report.tests, true);
+    }
+    const coverage = $('#coverage');
+    coverage.append(panel);
+    if (report.ok && !items.length && (selection.omitted?.length || selection.inactive_features?.length)) panel.open = true;
+    if (report.ok && report.tests?.unsuccessful) {
+      coverage.append(div('warning', 'The compiler check passed. Some tests failed or could not run.'));
+      panel.open = true;
+    }
+  }
+  if (report.audit_counts) {
+    const n = report.audit_counts;
+    const pieces = [n.sites + ' sites examined', n.findings + ' findings', n.unconfirmed + ' unconfirmed'];
+    if (report.audit_diff) pieces.push('Tracked changes only · ' + report.audit_diff.untracked_rust + ' untracked files excluded');
+    $('#coverage').append(div('muted', pieces.join(' · ')));
+  }
   if (report.trace?.length) {
     const rows = report.trace.map((t) =>
       div('run', span('', t.purpose), code(t.command), span('', t.ms + ' ms · ' + (t.ok ? 'passed' : 'errors'))),
@@ -121,22 +200,10 @@
     secondary = 1,
     fixes = [];
   if (report.audit) $('#case').setAttribute('aria-label', 'Selected audit finding');
-  if (items.length > 1) {
-    const select = el('select', '');
-    select.setAttribute('aria-label', report.audit ? 'Select audit finding' : 'Select diagnostic');
-    items.forEach((c, i) => {
-      const o = el('option', '', i + 1 + ' / ' + items.length + '    ' + label(c) + '   ' + where(primary(c)));
-      o.value = String(i);
-      select.append(o);
-    });
-    select.onchange = () => show(select.selectedIndex);
-    $('#switcher').hidden = false;
-    $('#switcher').setAttribute('aria-label', report.audit ? 'Audit findings' : 'Compiler diagnostics');
-    $('#switcher').append(
-      select,
-      button('', '← Previous', () => show(active - 1)),
-      button('', 'Next →', () => show(active + 1)),
-    );
+  const nav = createTriage(items, report.audit, consumed, show,
+    { $, el, span, button, code, label, where, primary, applicable });
+  function stepLabel(index) {
+    return (index >= 26 ? stepLabel(Math.floor(index / 26) - 1) : '') + String.fromCharCode(65 + index % 26);
   }
   const accent = (p) =>
     p.role === 'signature'
@@ -148,8 +215,10 @@
           : 'start';
   const stepName = (p) =>
     ({
-      origin: /borrow/.test(p.label) ? 'Borrow starts' : 'Origin',
-      move: 'Value moves',
+      origin: /borrow/.test(p.label) ? 'Borrow starts' : /deref/.test(p.label) ? 'Deref' : 'Origin',
+      move: /move occurs because/.test(p.label) ? 'Owned value' : 'Value moves',
+      context: /parameter takes ownership/.test(p.label) ? 'Parameter' :
+        /in this function/.test(p.label) ? 'Function' : 'Context',
       conflict: 'Conflict',
       signature: 'Signature',
       last_use: 'Later use',
@@ -163,6 +232,7 @@
     const step = $('#step-' + n);
     if (!step) return;
     steps.set(active, n);
+    remember();
     for (const b of document.querySelectorAll('.step')) b.setAttribute('aria-current', b === step ? 'step' : 'false');
     const target = $('#pin-' + n).closest('.row');
     for (const row of document.querySelectorAll('.row')) row.classList.toggle('focused', target === row);
@@ -183,7 +253,7 @@
       if (!files.has(p.file)) files.set(p.file, []);
       files.get(p.file).push({ ...p, number: i + 1 });
       if (c.pins.length < 2) return;
-      const b = button('step ' + accent(p), span('number', String(i + 1)), () => focusStep(i));
+      const b = button('step ' + accent(p), span('number', stepLabel(i)), () => focusStep(i));
       b.id = 'step-' + i;
       b.title = visible(where(p) + ' · ' + p.label);
       b.setAttribute('aria-controls', 'pin-' + i);
@@ -238,7 +308,7 @@
             p.role === 'signature' && c.lens?.argument
               ? 'The return lifetime is tied to ' + c.lens.argument + '.'
               : p.label;
-          const note = div('annotation ' + (audit ? 'tail' : accent(p)), span('number', String(p.number)), msg);
+          const note = div('annotation ' + (audit ? 'tail' : accent(p)), span('number', stepLabel(p.number - 1)), msg);
           note.id = 'pin-' + (p.number - 1);
           row.append(note);
         }
@@ -257,6 +327,11 @@
           ties.length ? div('', 'The return may borrow from ' + ties.join(' or ') + '.') : null,
         ),
       );
+    }
+    if (c.borrow_hint && fixes[0]?.kind !== 'Signature') {
+      const h = c.borrow_hint;
+      area.append(div('signature', 'Consider letting ', code(h.function), ' borrow ', code(h.parameter),
+        ' as ', code(h.type), ' at ', code(h.file + ':' + h.line), '.'));
     }
     if (c.rendered) area.append(disclosure('Original compiler diagnostic', el('pre', '', c.rendered)));
     return area;
@@ -304,52 +379,91 @@
     }
     return box;
   }
+  function testDetails(box, t, baseline = false) {
+    const kind = (k) => k === 'doc' ? 'doctest' : k;
+    const failure = (v) => [kind(v.kind), v.package, v.kind === 'doc' ? '' : v.file, v.name].filter(Boolean).join(' · ');
+    const fresh = t.new_failure_details || [];
+    const old = baseline ? t.failure_details : t.existing_failure_details;
+    const problem = [...new Set(t.errors || [])];
+    for (const result of fresh.slice(0, 3)) box.append(div('failed', el('b', '', 'New failure'), code(failure(result))));
+    if (fresh.length > 3)
+      box.append(disclosure((fresh.length - 3) + ' more new failures',
+        el('pre', 'reason', fresh.slice(3).map(failure).join('\n'))));
+    if (problem.length) box.append(el('pre', 'reason', problem.join('\n')));
+    if (old?.length) box.append(disclosure('Already failing (' + old.length + ')', el('pre', '', old.map(failure).join('\n'))));
+    if (!fresh.length && !old?.length && t.after_failures?.length)
+      box.append(disclosure('Failures after this edit', el('pre', 'reason', t.after_failures.join('\n'))));
+    const counts = Object.entries(t.by_kind || {}).flatMap(([key, counts]) => {
+      const n = counts.passed + counts.failed;
+      return n ? [kind(key) + ' ' + n] : [];
+    });
+    if (t.ignored) counts.push('ignored ' + t.ignored);
+    if (counts.length) box.append(div('kinds', counts.join(' · ')));
+    if (t.untested_dependents?.length)
+      box.append(div('warning', 'Without test coverage here · ' + t.untested_dependents.join(', ')));
+    if (t.custom?.length)
+      box.append(div('warning', 'Custom harnesses · counts unavailable · ' + t.custom.join(', ')));
+    for (const note of t.notes || []) box.append(div('warning', note));
+    if (t.targets?.length) {
+      const lines = t.targets.map((v) =>
+        [kind(v.kind), v.package, v.file, v.custom_unparsed ? 'counts unavailable' :
+          v.passed + ' passed · ' + v.failed + ' failed · ' + v.ignored + ' ignored'].join(' · '));
+      box.append(disclosure('Test targets (' + lines.length + ')', el('pre', '', lines.join('\n'))));
+    }
+  }
   function tests(f) {
-    if (!f.tests) return;
     const t = f.tests;
     const summary = div('test-result', span('', 'Tests'), t.before + ' → ' + t.after);
-    const errors = [...(t.after_failures || []), ...(t.errors || [])];
-    if (errors.length) summary.append(disclosure('Failures after this edit', el('pre', 'reason', errors.join('\n'))));
+    testDetails(summary, t);
     return summary;
   }
   function testStatus(f) {
     const t = f.tests;
     if (!t) return 'Tests not run';
+    if (t.timed_out) return 'Tests timed out';
+    if (t.outside_selection?.length) return 'Edited package outside test scope';
     if (t.new_failures) return t.new_failures + ' new test failure' + (t.new_failures === 1 ? '' : 's');
     if (t.incomplete) return 'Tests incomplete';
     if (t.after_failures?.length) return 'Existing failures';
     if (t.after_skipped?.length) return 'Some tests skipped';
-    return t.passed ? 'Tests passed' : 'No tests ran';
+    if (t.custom?.length) return 'Custom harness · limited counts';
+    if (!t.passed) return 'No tests ran';
+    if (t.untested_dependents?.length || t.notes?.length) return 'Selected tests passed';
+    return 'Tests passed';
   }
   function compilerProof(f) {
-    // The text stream also includes the test summary. Keep it separate here.
-    return f.tests
+    return f.compiler_proof || (f.tests
       ? f.proof.replace(/ · (?:tests ok|no tests ran|tests incomplete|existing failures|\d+ new test failures?)$/, '')
-      : f.proof;
+      : f.proof);
   }
   function preview(f) {
-    const files = [...new Set(f.edits.map((e) => e.file))].join(', ');
-    const title = span('diff-title', applicable(f) ? 'Diff ' + rank(f) : 'Review only');
+    const files = [...new Set(f.edits.map((e) => e.file))].join(', ') || (f.patch || '').split('\n')
+      .filter((line) => line.startsWith('--- a/')).map((line) => line.slice(6)).join(', ');
+    const title = span('diff-title', (applicable(f) ? 'Diff ' : 'Review only · ') + rank(f));
     const strip = div('strip', title, code(files), copy(f.patch, 'Copy patch'));
     const panel = div('selection', strip, patch(f));
     const details = div('scope', span('', 'Checked · ' + (f.scope || 'selected target')), span('', testStatus(f)));
     panel.append(details);
+    if (f.advisory) panel.append(div('risk', f.advisory));
+    if (f.components?.length)
+      panel.append(div('risk', 'Combined changes · ' + f.components.map((v) => v.title).join(' + ')));
+    if (f.configuration_checks?.length)
+      panel.append(disclosure('Default-feature checks (' + f.configuration_checks.length + ')',
+        ...f.configuration_checks.map((v) => div('hint', code(v.command), span('', v.result)))));
+    if (f.newly_visible?.length)
+      for (const issue of f.newly_visible)
+        panel.append(div('risk', 'Downstream · ', code(issue.code + ' · ' + where(issue.location)), ' · ', issue.title));
     if (f.batch > 1)
-      panel.append(
-        div(
-          'note',
-          'Checked in a batch of ' +
-            f.batch +
-            '. The count includes other baseline errors. Apply rechecks this fix individually.',
-        ),
-      );
+      panel.append(div('note', 'Checked in a batch of ' + f.batch +
+        '. The count includes other baseline errors. Apply rechecks the selection.'));
     for (const risk of f.risks || []) panel.append(div('risk', risk));
     if (f.tests) panel.append(tests(f));
-    if (items[active].kind === 'audit')
-      panel.append(div('risk', 'Removing a copy can change observable behavior. Review before applying.'));
-    if (applicable(f)) {
-      const cmd = command(f);
-      panel.append(div('apply', code(cmd), copy(cmd, 'Copy command')));
+    if (items[active].kind === 'audit' && items[active].category === 'copy')
+      panel.append(div('risk', 'A removed copy can change observable behavior. Review before applying.'));
+    const cmd = command(f);
+    if (cmd) {
+      const style = recorded || !applicable(f) ? 'inspect' : 'apply';
+      panel.append(div(style, code(cmd), copy(cmd, style === 'apply' ? 'Copy command' : 'Copy preview')));
     }
     return panel;
   }
@@ -358,11 +472,13 @@
     if (comparing && secondary === i) secondary = pick;
     position.set(active, i);
     pick = i;
+    remember();
     document.querySelectorAll('.option').forEach((el, j) => el.setAttribute('aria-pressed', String(i === j)));
     if (comparing) return compare();
     $('#preview').replaceChildren(preview(fixes[pick]));
   }
   function compare() {
+    remember();
     const panel = $('#comparison');
     const controls = div('selectors');
     const sides = [pick, secondary];
@@ -370,7 +486,7 @@
       const select = el('select', '');
       select.setAttribute('aria-label', j === 0 ? 'First fix' : 'Second fix');
       fixes.forEach((f, i) => {
-        const option = el('option', '', (applicable(f) ? '#' + rank(f) : 'Review only') + ' · ' + f.title);
+        const option = el('option', '', rank(f) + ' · ' + f.title);
         option.disabled = i === sides[1 - j];
         select.append(option);
       });
@@ -430,7 +546,7 @@
       $('#comparison').replaceChildren();
       choose(pick);
     }
-    $('#compare').textContent = comparing ? '← Back to fixes' : 'Compare 2';
+    $('#compare').textContent = comparing ? '← Back to fixes' : 'Compare alternatives (' + fixes.length + ')';
     $('#compare').setAttribute('aria-pressed', String(comparing));
     $('#compare').focus({ preventScroll: true });
     $('#compare').scrollIntoView({ block: 'nearest' });
@@ -443,7 +559,7 @@
       div(
         'bar',
         el('h2', '', audit ? 'Audit result' : fixes.length ? 'Checked fixes' : 'Next step'),
-        span('muted', fixes.length ? fixes.filter(applicable).length + ' applicable' : ''),
+        span('muted', consumed ? 'Read only' : fixes.length ? fixes.filter(applicable).length + ' applicable' : ''),
       ),
     );
     if (audit && c.category !== 'copy') {
@@ -452,7 +568,7 @@
       const info = div('empty', el('b', '', pub ? 'Public API decision' : 'Review the private signature'));
       if (f) {
         info.append(div('', f.cost), div('proof', f.proof + ' · ' + (f.scope || 'checked target')));
-        if (f.tests) info.append(tests(f));
+        if (!f.patch && f.tests) info.append(tests(f));
         if (pub) info.append(div('', 'Review downstream callers before changing a public signature.'));
         if (f.patch) info.append(preview(f));
       }
@@ -469,7 +585,7 @@
             el(
               'h3',
               'group tier' + last,
-              ['Local changes', 'Review behavior or API changes', 'Review only · unavailable to apply'][last],
+              ['Local changes', 'Read first · behavior or API', 'Review only'][last],
             ),
           );
         }
@@ -491,7 +607,7 @@
           : 'Inspect the compiler message and check the requested lifetime or ownership at the highlighted site.';
       area.append(div('empty', el('b', '', heading), div('', c.guidance || fallback)));
     }
-    if (c.omitted_candidates) area.append(div('muted', c.omitted_candidates + ' alternatives skipped at the six-candidate limit.'));
+    if (c.omitted_candidates) area.append(div('muted', c.omitted_candidates + ' alternatives skipped at the trial limit.'));
     if (other.length) {
       const rows = other.map((f) =>
         disclosure(f.check + ' · ' + f.title, el('pre', 'reason', f.error || f.proof), f.patch && patch(f)),
@@ -502,17 +618,16 @@
   }
   function show(i) {
     const c = items[i];
-    if (!c) return;
     active = i;
+    if (!c) {
+      fixes = [];
+      comparing = false;
+      $('#case').replaceChildren(el('p', 'empty', 'No findings match. Clear filters or change your search.'));
+      return;
+    }
     comparing = false;
     fixes = options(c);
     pick = position.get(i) || 0;
-    if (items.length > 1) {
-      $('#switcher select').selectedIndex = i;
-      const [prev, next] = document.querySelectorAll('#switcher button');
-      prev.disabled = i === 0;
-      next.disabled = i === items.length - 1;
-    }
     const heading = el(
       'h1',
       '',
@@ -525,7 +640,7 @@
     comparison.hidden = true;
     comparison.setAttribute('aria-label', 'Compare two candidate changes');
     if (fixes.length > 1 && fixes.every((f) => f.patch)) {
-      const b = button('compare', 'Compare 2', toggle);
+      const b = button('compare', 'Compare alternatives (' + fixes.length + ')', toggle);
       b.id = 'compare';
       b.setAttribute('aria-controls', 'comparison');
       b.setAttribute('aria-pressed', 'false');
@@ -535,8 +650,26 @@
     if ($('#preview')) choose(pick);
     focusStep(steps.get(i) ?? c.pins.indexOf(primary(c)), false);
   }
-  if (items.length) show(0);
-  else
+  if (items.length) {
+    const issue = sameReport ? Number(initial.get('issue')) - 1 : 0;
+    const index = Number.isSafeInteger(issue) && items[issue] ? issue : 0;
+    const available = options(items[index]);
+    if (sameReport) {
+      const i = available.findIndex((f) => handle(f) === initial.get('fix'));
+      if (i >= 0) position.set(index, i);
+      const n = Number(initial.get('source')) - 1;
+      if (Number.isSafeInteger(n) && items[index].pins[n]) steps.set(index, n);
+    } else if (recorded && available[report.initial]) position.set(index, report.initial);
+    nav.show(index);
+    if (sameReport && initial.get('compare')) {
+      const j = available.findIndex((f) => handle(f) === initial.get('compare'));
+      if (j >= 0 && j !== pick && $('#compare')) {
+        toggle();
+        secondary = j;
+        compare();
+      }
+    }
+  } else
     $('#case').replaceChildren(
       el(
         'h1',
@@ -552,35 +685,76 @@
             : 'No ownership errors were reported for the selected Cargo targets.'),
       ),
     );
+  function jumpTo(raw) {
+    const id = raw.trim().toLowerCase().replace(/^#/, '');
+    if (!/^r?[1-9]\d*$/.test(id)) return false;
+    const matches = (f) => handle(f) === id;
+    if (!fixes.some(matches)) {
+      const index = items.findIndex((c) => c.fixes.some(matches));
+      if (index < 0) return false;
+      nav.show(index);
+    }
+    if ($('#go').open) $('#go').close();
+    choose(fixes.findIndex(matches));
+    if (!comparing) ($('.option[aria-pressed=true]') || $('#switcher select'))?.focus();
+    return true;
+  }
+  const go = $('#go');
+  $('#jump').autofocus = true;
+  $('#cancel').onclick = () => go.close();
+  go.onclose = () => {
+    $('#jump').value = '';
+    $('#missing').textContent = '';
+  };
+  $('#find').onclick = () => {
+    if (!jumpTo($('#jump').value)) {
+      $('#missing').textContent = 'No such ID. Enter a printed fix number or a review ID such as r1.';
+      $('#jump').select();
+    }
+  };
+  $('#jump').onkeydown = (e) => { if (e.key === 'Enter') $('#find').click(); };
   document.addEventListener('keydown', (e) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest('textarea,input')) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || go.open || e.target.closest('textarea,input')) return;
     if (e.key === '?') {
       e.preventDefault();
       return $('#help').open ? $('#help').close() : $('#help').showModal();
     }
     if ($('#help').open || e.shiftKey) return;
-    if (comparing && e.key === 'Escape') return toggle();
-    if (e.target.closest('select') && !(comparing && e.key === 'd')) return;
+    if (comparing && e.key === 'Escape') {
+      e.preventDefault();
+      return toggle();
+    }
+    if (e.key === '/' && nav.large) {
+      e.preventDefault();
+      return nav.search.focus();
+    }
+    if (e.key === 'g' && items.length) {
+      e.preventDefault();
+      go.showModal();
+      return $('#jump').focus();
+    }
+    if (e.target.closest('select') && e.target !== nav.select && !(comparing && e.key === 'd')) return;
     if (e.key === 'j' || e.key === 'k') {
-      show(active + (e.key === 'j' ? 1 : -1));
+      if (active < 0) return;
+      e.preventDefault();
+      nav.move(e.key === 'j' ? 1 : -1);
+      nav.select.focus({ preventScroll: true });
       $('.status').scrollIntoView({ block: 'start' });
+      return;
     }
     if (/^[1-9]$/.test(e.key)) {
-      const match = (f) => applicable(f) && f.number === Number(e.key);
-      if (!fixes.some(match)) {
-        const index = items.findIndex((c) => c.fixes.some(match));
-        if (index < 0) return notice('No fix ' + e.key + ' in this report');
-        show(index);
-      }
-      choose(fixes.findIndex(match));
-      if (!comparing) $('.option[aria-pressed=true]').focus();
+      e.preventDefault();
+      if (!jumpTo(e.key)) notice('No #' + e.key + ' here. Press g to enter a fix or review ID.');
+      return;
     }
     if (e.key === 'd') return toggle();
     if (e.key === 'c') {
+      if (consumed) return notice('Read-only snapshot. Run BorrowMap again.');
       const f = fixes[pick];
-      if (!f || !applicable(f)) return notice('No apply command for this choice');
+      if (!f || !command(f)) return notice('No command for this choice');
       return copy(command(f), '').click();
     }
+    if (e.target.closest('select')) return;
     if (comparing || e.target.closest('pre, .patch, .row code')) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const n = (steps.get(active) ?? 0) + (e.key === 'ArrowRight' ? 1 : -1);

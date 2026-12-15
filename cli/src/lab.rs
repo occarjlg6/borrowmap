@@ -1018,6 +1018,7 @@ impl Lab<'_> {
                 blocked =
                     delta["new_failures"].as_u64().unwrap_or(0) > 0 || delta["incomplete"] == true;
                 let label = testing::label(&delta);
+                fix["compiler_proof"] = fix["proof"].clone();
                 fix["proof"] = json!(format!("{} · {label}", name(&fix["proof"])));
                 fix["tests"] = delta;
             }

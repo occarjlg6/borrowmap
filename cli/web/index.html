@@ -27,6 +27,9 @@
       <div id="snapshot"><time id="age"></time> <span>Run BorrowMap again after editing.</span></div>
       <nav hidden id="switcher" aria-label="Compiler diagnostics"></nav>
     </div>
+    <section hidden id="history" aria-label="Report state"></section>
+    <div id="coverage"></div>
+    <section hidden id="triage" aria-label="Filter findings"></section>
     <section id="case" aria-label="Selected diagnostic">
       <noscript>Enable JavaScript to inspect this local report.</noscript>
     </section>
@@ -37,14 +40,22 @@
     <dl>
       <dt>Next or previous finding</dt><dd><kbd>j</kbd> <kbd>k</kbd></dd>
       <dt>Jump to a numbered fix</dt><dd><kbd>1</kbd> – <kbd>9</kbd></dd>
+      <dt>Go to any fix or review ID</dt><dd><kbd>g</kbd></dd>
+      <dt>Search four or more findings</dt><dd><kbd>/</kbd></dd>
       <dt>Step through source</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd>
       <dt>Change selected fix</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd>
       <dt>Compare two fixes</dt><dd><kbd>d</kbd></dd>
-      <dt>Copy selected apply command</dt><dd><kbd>c</kbd></dd>
+      <dt>Copy selected command</dt><dd><kbd>c</kbd></dd>
       <dt>Show or hide shortcuts</dt><dd><kbd>?</kbd></dd>
       <dt>Return to the report</dt><dd><kbd>Esc</kbd></dd>
     </dl>
     <p>Commands run in your terminal. This offline snapshot cannot read your current files or apply changes.</p>
+  </dialog>
+  <dialog id="go" aria-labelledby="go-title">
+    <div class="bar"><h2 id="go-title">Go to a fix</h2><button id="cancel" type="button">Close</button></div>
+    <label for="jump">Fix number or review ID</label>
+    <div class="jump"><input id="jump" autocomplete="off" spellcheck="false" placeholder="12 or r1" maxlength="12"><button type="button" id="find">Go</button></div>
+    <p id="missing" role="status"></p>
   </dialog>
   <div id="notice" role="status"></div>
   <script type="application/json" id="report"><!--REPORT--></script>

@@ -41,14 +41,14 @@ function buildExample() {
     const full = check('--html');
     assert.match(full, /app\/src\/report\.rs:6:5/);
     assert.match(full, /store\/src\/pricing\.rs:10:\d+/);
-    assert.match(full, /Trade-off\s+Verification/);
+    assert.match(full, /Own the result · Can apply/);
     assert.match(full, /rustc ok/);
-    assert(full.indexOf('E0502') < full.indexOf('Trade-off'));
+    assert(full.indexOf('E0502') < full.indexOf('Can apply'));
     assert.match(full, /cargo borrowmap apply 1/);
     const html = fs.readFileSync(path.join(dir, 'target', 'borrowmap', 'index.html'), 'utf8');
     const short = check('--format', 'short').trim().split(/\r?\n/);
     assert.equal(short.length, 1);
-    assert.match(short[0], /^app\/src\/report\.rs:6:5: E0502 .+cargo borrowmap apply 1 --report [a-f0-9]{16}$/);
+    assert.match(short[0], /^app\/src\/report\.rs:6:5: E0502 .+cargo borrowmap apply 1 --report [a-f0-9]{16} --manifest-path .*Cargo.toml.*$/);
     return html;
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
@@ -64,7 +64,7 @@ function largeReport() {
     fs.writeFileSync(path.join(temp, 'Cargo.toml'),
       '[workspace]\n[package]\nname="large"\nversion="0.1.0"\nedition="2021"\n');
     const rust = Array.from({ length: 2500 }, (_, i) => 'pub fn id_' + i + '() -> u32 { ' + i + ' }');
-    rust[9] = 'pub fn log(s:String){drop(s); println!("{s}");}';
+    rust[9] = 'fn consume(_: String) {} pub fn log(s:String){consume(s); println!("{s}");}';
     rust[1249] = 'pub fn read(v:Vec<u32>){let _n=v.into_iter().count(); println!("{v:?}");}';
     rust[2499] = 'pub fn start(n:u32){std::thread::spawn(||println!("{n}"));}';
     fs.writeFileSync(path.join(temp, 'src/lib.rs'), rust.join('\n') + '\n');
@@ -95,7 +95,7 @@ async function main() {
   const example = report.cases[0];
   const fixes = example.fixes.filter((f) => f.check === 'ok');
   assert(fixes.length >= 2);
-  const apply = (f) => 'cargo borrowmap apply ' + f.number + ' --report ' + report.report_id;
+  const apply = (f) => 'cargo borrowmap apply ' + f.number + ' --report ' + report.report_id + (report.selection?.manifest_suffix || '');
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
   const errors = [];
   try {
@@ -149,7 +149,7 @@ async function main() {
       assert.equal(await page.locator('.annotation').count(), example.pins.length);
       assert.match(await page.locator('.evidence').innerText(), /pricing\.rs:10:\d+/);
       assert.equal(await page.locator('.option').count(), fixes.length);
-      assert.equal(await page.locator('.option[aria-pressed=true] .rank').textContent(), String(fixes[0].number));
+      assert.equal(await page.locator('.option[aria-pressed=true] .rank').textContent(), '#' + fixes[0].number);
       assert((await page.locator('#preview .insert').count()) > 0);
       await page.locator('.option').first().focus();
       await page.keyboard.press('ArrowDown');
@@ -226,6 +226,7 @@ async function main() {
     const page = await open(320, variations);
     await page.locator('.option').nth(1).click();
     await page.getByText('Next →', { exact: true }).click();
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), 'SELECT');
     assert.equal(await page.locator('.title').textContent(), text);
     assert.equal(await page.locator('img').count(), 0);
     assert.equal(await page.locator('mark').first().textContent(), 'test');
@@ -262,7 +263,7 @@ async function main() {
     assert.match(await changed.locator('.proof').innerText(), /new test failure/);
     assert.match(await changed.locator('#preview').innerText(), /Review only/);
     assert.equal(await changed.locator('.apply').count(), 0);
-    await changed.locator('.test-result summary').click();
+    await changed.locator('.test-result summary').first().click();
     assert.match(await changed.locator('.test-result').innerText(), /store::test_price/);
     await changed.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: null }));
     await changed.locator('.source .copy').first().click();
@@ -302,11 +303,11 @@ async function main() {
         );
         assert.match(await mixed.locator('#revision').innerText(), /abc1234 \*/);
         assert(await mixed.locator('#snapshot.old').isVisible());
-        assert.equal(await mixed.locator('.option[aria-pressed=true] .rank').innerText(), '1');
+        assert.equal(await mixed.locator('.option[aria-pressed=true] .rank').innerText(), '#1');
         assert.match(await mixed.locator('.option[aria-pressed=true] .proof').innerText(), /Tests passed/);
         const rankLines = await mixed
           .locator('.rank')
-          .filter({ hasText: /^10$/ })
+          .filter({ hasText: /^#10$/ })
           .evaluate((el) => {
             const r = document.createRange();
             r.selectNodeContents(el);
@@ -349,6 +350,127 @@ async function main() {
       console.log('2,500 lines, three errors, setContent through first layout (ms)', loadTimes);
       if (process.env.BORROWMAP_PERF) assert(Math.max(...loadTimes) < 250);
     }
+    for (const width of [320, 960, 1440]) {
+      const cases = Array.from({length: 20}, (_, i) => ({
+        ...example,
+        package: i < 10 ? 'store' : 'orders',
+        code: i % 2 ? 'E0382' : 'E0502',
+        title: 'Entry ' + (i + 1),
+        fixes: i === 17 ? [{ ...candidate, review_id: 'r1', tier: 'blocked',
+          tests: { ...candidate.tests, new_failure_details: [
+            {name: 'new_contract',kind: 'doc',package: 'orders',file: 'lib.rs'}],
+            existing_failure_details: [{name:'prior',kind:'unit',package:'orders',file:'lib.rs'}] } }]
+          : [{ ...fixes[0], number: i + 1 }],
+      }));
+      const grid = await open(width, { ...report, cases, other: [] });
+      await fits(grid);
+      assert.equal(await grid.locator('.result').count(), 20);
+      await grid.getByLabel('All packages').selectOption('orders');
+      await grid.getByLabel('All errors').selectOption('E0382');
+      assert.equal(await grid.locator('.result').count(), 5);
+      await grid.getByLabel('All statuses').selectOption('failed');
+      assert.equal(await grid.locator('.title').textContent(), 'Entry 18');
+      assert.match(await grid.locator('.failed').innerText(), /new_contract/);
+      assert.match(await grid.locator('.test-result summary').first().innerText(), /Already failing/);
+      assert.match(await grid.locator('.inspect code').innerText(), /show r1 --report/);
+      assert.equal(await grid.locator('.apply').count(), 0);
+      await grid.keyboard.press('/');
+      await grid.keyboard.type('missing');
+      assert.match(await grid.locator('#case').innerText(), /No findings/);
+      await grid.getByRole('button', {name:'Clear filters'}).click();
+      await grid.keyboard.press('g');
+      await grid.keyboard.type('12');
+      await grid.keyboard.press('Enter');
+      assert.equal(await grid.locator('.option .rank').textContent(), '#12');
+      await grid.locator('.results summary').click();
+      await fits(grid);
+      await grid.locator('.result').nth(14).click();
+      assert.equal(await grid.locator('.title').textContent(), 'Entry 15');
+      await grid.getByRole('button', {name:'Go to fix'}).click();
+      await grid.locator('#jump').fill('r1');
+      await grid.locator('#find').click();
+      assert.equal(await grid.locator('.rank').innerText(), 'r1');
+      await grid.keyboard.press('k');
+      assert.equal(await grid.locator('.rank').innerText(), '#17');
+      await grid.close();
+    }
+    if (!process.argv[2]) {
+      const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'borrowmap history-'));
+      try {
+        const dir = path.join(temp, 'project');
+        fs.cpSync(path.join(cwd, 'fixtures', 'store-workspace'), dir, {
+          recursive: true, filter: (f) => path.basename(f) !== 'target',
+        });
+        const run = (status, ...args) => {
+          const proc = spawnSync('cargo', ['run', '--quiet', '--offline', '--locked', '--',
+            '--manifest-path', path.join(dir,'Cargo.toml'), ...args], {
+            cwd, encoding:'utf8', env: { ...process.env, XDG_STATE_HOME:path.join(temp,'state') }, timeout:120_000,
+          });
+          assert.equal(proc.status, status, proc.stderr);
+        };
+        run(1, '--offline', '--verify-tests', '-p', 'app');
+        const page = await browser.newPage({offline:true,colorScheme:'light',viewport:{width:980,height:850}});
+        page.setDefaultTimeout(3000);
+        page.on('pageerror', (e) => errors.push(e.message));
+        const file = path.join(dir,'target/borrowmap/index.html');
+        let url = require('node:url').pathToFileURL(file).href;
+        if (process.env.BORROWMAP_MEMORY_REPORT) {
+          // Managed Chromium installations can prohibit file: navigation.
+          // Route only the report document. No network or local server.
+          url = 'http://borrowmap.test/index.html';
+          await page.route(url, route => route.fulfill({ path: file, contentType: 'text/html' }));
+        }
+        page.on('request', (req) => {
+          if (!req.isNavigationRequest() || req.url().split('#')[0] !== url) errors.push(req.url());
+        });
+        await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async (s) => { window.copied = s; } },
+        }));
+        await page.goto(url);
+        const snapshot = await page.locator('#report').evaluate((el) => JSON.parse(el.textContent));
+        assert.equal(snapshot.inputs, undefined);
+        assert.equal(snapshot.workspace, 'project');
+        await page.locator('.option').nth(1).click();
+        await page.locator('#step-1').click();
+        await page.locator('#theme').click();
+        await page.locator('#compare').click();
+        assert.match(page.url(), /fix=2/);
+        await page.reload();
+        assert.equal(await page.locator('html').getAttribute('data-mode'),'dark');
+        assert.equal(await page.locator('#comparison .side:visible').count(),2);
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.option[aria-pressed=true] .rank').textContent(),'#2');
+        assert.equal(await page.locator('#step-1').getAttribute('aria-current'),'step');
+        await page.locator('.option').last().click();
+        assert.match(await page.locator('.inspect').textContent(),/show r1 --report/);
+        await page.reload();
+        assert.equal(await page.locator('.option[aria-pressed=true] .rank').textContent(),'r1');
+        run(0, 'apply', '1', '--report', snapshot.report_id);
+        await page.reload();
+        assert.match(await page.locator('#history').textContent(), /Applied #1/);
+        assert.equal(await page.locator('.apply,.inspect').count(),0);
+        await page.keyboard.press('1');
+        await page.keyboard.press('c');
+        assert.equal(await page.evaluate(() => window.copied), undefined);
+        await page.locator('#history .copy').click();
+        assert.equal(await page.evaluate(() => window.copied),
+          'cargo borrowmap undo --report ' + snapshot.report_id + snapshot.selection.manifest_suffix);
+        run(0, 'undo', '--report', snapshot.report_id);
+        await page.reload();
+        assert.match(await page.locator('#history').textContent(), /Undid #1/);
+        assert.equal(await page.locator('.apply,.inspect,#history .copy').count(), 0);
+        run(1, '--offline');
+        await page.reload();
+        assert.equal(await page.locator('#history').isVisible(),false);
+        assert.equal(await page.locator('.option[aria-pressed=true] .rank').textContent(),'#1');
+        assert(!page.url().includes(snapshot.report_id));
+        await fits(page);
+        await page.close();
+      } finally {
+        fs.rmSync(temp,{recursive:true,force:true});
+      }
+    }
+
     const multiAudit = await open(900, { ...report, cases: [auditCase, auditCase], other: [], audit: true });
     assert.equal(await multiAudit.locator('#switcher select').getAttribute('aria-label'), 'Select audit finding');
     await multiAudit.close();

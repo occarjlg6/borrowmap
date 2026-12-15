@@ -57,7 +57,7 @@ async function test(browser, directory) {
     await frame.locator('#workspace').getByText(name, { exact: true }).waitFor();
   };
   await waitForWorkspace('greeting');
-  assert.equal(await frame.locator('.option[aria-pressed=true] .rank').textContent(), '3');
+  assert.equal(await frame.locator('.option[aria-pressed=true] .rank').textContent(), '#3');
   await frame.locator('#compare').click();
   assert.equal(await frame.locator('#comparison .side').count(), 2);
   await page.keyboard.press('Escape');

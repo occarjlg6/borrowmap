@@ -48,7 +48,7 @@ def compact(data):
     # The snapshot is for the viewer only. Never include a workspace path,
     # receipt, file fingerprints, captured build environment or byte edits.
     report = {key: data[key] for key in
-              ("audit", "by", "cases", "examined", "ok", "other", "tests", "trace")
+              ("audit", "by", "cases", "examined", "ok", "other", "tests", "trace", "selection", "audit_counts", "audit_diff")
               if key in data}
     for case in report["cases"] + report.get("other", []):
         case.pop("suggestions", None)
@@ -77,6 +77,7 @@ def capture(binary, root, env):
         raise ValueError(f"Review the recorded cases for {root.name}")
     report = compact(data)
     report["workspace"] = root.name
+    report["example"] = True
     # Some rustc spans contain the path of a library source on the build host.
     text = json.dumps(report, ensure_ascii=False)
     text = re.sub(r'(?:[A-Za-z]:)?/(?:[^"\s\\]+/)*lib/rustlib/src/rust/', '<rust-source>/', text)
@@ -108,26 +109,8 @@ def exercises(binary):
 def viewer():
     """Reuse the actual viewer with recorded times, preview actions and modal controls."""
     template = read(WEB / "index.html")
-    app = read(WEB / "view.js")
-    start = app.index("  const command = (f)")
-    end = app.index("  document.title =", start)
-    app = app[:start] + "  const command = f => 'cargo borrowmap show ' + f.number;\n" + app[end:]
-    start = app.index("  function age()")
-    end = app.index("  if (report.trace", start)
-    app = app[:start] + """  $('#age').textContent = 'Recorded example';
-  $('#footer').append(code(report.by.command), span('', 'Read only'));
-""" + app[end:]
-    app = app.replace("theme(matchMedia('(prefers-color-scheme: dark)').matches);",
-                      "theme(report.tone === 'dark');")
-    app = app.replace("if (comparing && e.key === 'Escape') return toggle();",
-                      "if (comparing && e.key === 'Escape') { e.preventDefault(); return toggle(); }")
-    app += """
-const initial = JSON.parse(document.getElementById('report').textContent).initial;
-if (initial) document.querySelectorAll('.option')[initial]?.click();
-"""
-    app = app.replace("copy(cmd, 'Copy command')", "copy(cmd, 'Copy preview')")
-    app = app.replace("No apply command for this choice", "No preview number for this choice")
-    template = template.replace("Copy selected apply command", "Copy selected preview command")
+    app = read(WEB / "triage.js") + "\n" + read(WEB / "view.js")
+    template = template.replace("Copy selected command", "Copy selected preview command")
     template = template.replace("Run BorrowMap again after editing.", "Preview commands only. Run BorrowMap locally to apply a fix.")
     return template.replace("<!--STYLE-->", read(WEB / "style.css")).replace("<!--APP-->", app)
 
