@@ -57,7 +57,23 @@ function createTriage(items, audit, consumed, render, ui) {
   search.oninput = refresh;
   const count = span('count');
   count.setAttribute('role', 'status');
-  const clear = button('', 'Clear filters', () => reset());
+  const clear = button('', 'Clear filters', () => {
+    reset();
+    // Disabling a focused button drops focus onto the document body.
+    // Send keyboard users straight back to their selected finding.
+    select.focus({ preventScroll: true });
+  });
+  search.onkeydown = (event) => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      search.value = '';
+      refresh();
+    } else if (event.key === 'Enter' && visible.length) {
+      event.preventDefault();
+    } else return;
+    (visible.length ? select : clear).focus({ preventScroll: true });
+  };
   const rows = el('div', 'index');
   const summary = el('details', 'results', el('summary', '', 'All matching findings'), rows);
   if (large) {
@@ -129,4 +145,3 @@ function createTriage(items, audit, consumed, render, ui) {
   clear.disabled = true;
   return { show, move, large, search, select };
 }
-

@@ -166,4 +166,3 @@ Running just the CLI does not collect usage data. Run the independent benchmarks
 3. **Runtime evidence.** Cargo’s human test stream is partly a text protocol. Opaque processes have no trusted case count. Platform runners, unusual output, nested processes and flaky tests can yield incomplete or unstable evidence. Tests can change a database even if the operation later times out. Test policy narrows execution and does not sandbox a project.
 4. **Recovery.** Save editor buffers. Keep a Git diff. One undo slot cannot serve as version history, recover after a clean or promise power-loss recovery. The backup, diffs, local HTML and JSON can contain sensitive source. Follow [the storage guidance](../SECURITY.md).
 5. **Compatibility.** Re-run analysis after upgrading. The report remains schema 4 with additive fields. Older apply receipts do not authorize a new write. This private source preview has publishing disabled and no selected license.
-
