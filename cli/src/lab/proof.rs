@@ -310,3 +310,44 @@ pub(super) fn judge(
         .or_else(|| fresh.first().copied());
     json!({"check":status,"proof":proof,"error":error.map(|a|&a["rendered"]),"new_errors":fresh.iter().map(|f|json!({"code":f["code"],"title":f["title"],"location":primary(f)})).collect::<Vec<_>>(),"remaining":count})
 }
+
+/// A clean compile can still leave an explicit release ineffective. Compare
+/// individual warning sites, since another instance of the same lint may
+/// already exist elsewhere. Keep unrelated newly visible warnings for review.
+pub(super) fn warnings(before: &Value, after: &Value, c: &Candidate) -> Vec<Value> {
+    list(&after["warnings"])
+        .iter()
+        .filter(|w| {
+            !list(&before["warnings"]).iter().any(|b| {
+                b["package"] == w["package"]
+                    && b["code"] == w["code"]
+                    && b["file"] == w["file"]
+                    && w["byte_start"]
+                        == translated(
+                            name(&b["file"]),
+                            b["byte_start"].as_u64().unwrap_or_default() as usize,
+                            c,
+                        )
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+pub(super) fn harmful(w: &Value) -> bool {
+    matches!(
+        name(&w["code"]),
+        "dropping_references"
+            | "dropping_copy_types"
+            | "forgetting_references"
+            | "forgetting_copy_types"
+            | "unused_must_use"
+            | "noop_method_call"
+            | "dangling_pointers_from_temporaries"
+            | "invalid_value"
+            | "unconditional_recursion"
+            | "let_underscore_lock"
+            | "unused_results"
+            | "map_unit_fn"
+    )
+}

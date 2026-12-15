@@ -1,5 +1,6 @@
 //! Compiler-backed repair search. A candidate is a hypothesis until checked.
 mod audit;
+mod guards;
 mod idioms;
 mod lens;
 mod local;
@@ -594,6 +595,7 @@ impl Lab<'_> {
         cache: &mut BTreeMap<String, Vec<rank::Function>>,
     ) -> Result<Vec<Job>> {
         let mut jobs = vec![];
+        let mut guards = BTreeMap::new();
         if !self.opt.audit && self.opt.max >= 2 {
             lens::preload(self, list(&report["cases"]))?;
         }
@@ -670,6 +672,12 @@ impl Lab<'_> {
                         .any(|e| self.original(&e.file).as_deref() != Some(e.original.as_ref()))
                 {
                     return Err("Workspace changed during the audit. Run it again.".into());
+                }
+                // Guard ranges are applied right to left within each file.
+                c.edits.sort_by_key(|e| e.range.start);
+                if let Some(reason) = guards::rejected(&c, &mut guards) {
+                    case["guard"] = json!(reason);
+                    continue;
                 }
                 let patch = c.patch();
                 if patch.is_empty() || !seen.insert(patch.clone()) {
@@ -752,6 +760,28 @@ impl Lab<'_> {
                             || broader["remaining"].as_u64() > v["remaining"].as_u64())
                     {
                         v = broader;
+                    }
+                }
+                if v["check"] == "ok" {
+                    let mut warnings = proof::warnings(report, after, &c);
+                    if let Some(Ok(expanded)) = extra {
+                        for warning in proof::warnings(report, expanded, &c) {
+                            if !warnings.contains(&warning) {
+                                warnings.push(warning);
+                            }
+                        }
+                    }
+                    if ids.len() > 1 && warnings.iter().any(proof::harmful) {
+                        // An edit in a different function may have caused the
+                        // warning. Check each apparent success individually.
+                        v["check"] = json!("retry");
+                    } else if let Some(w) = warnings.iter().find(|w| proof::harmful(w)) {
+                        v["check"] = json!("unverified");
+                        v["proof"] = json!(format!("rustc warning · {}", name(&w["code"])));
+                        v["error"] = w["message"].clone();
+                    }
+                    if !warnings.is_empty() {
+                        v["new_warnings"] = json!(warnings);
                     }
                 }
                 let verified: Vec<_> = scope
@@ -945,6 +975,22 @@ impl Lab<'_> {
         for job in work {
             let mut fix = job.fix;
             let accepted = fix["check"] == "ok";
+            for warning in list(&fix["new_warnings"]).to_vec() {
+                // Type checking can hide lints in unrelated, unchanged
+                // code. Preserve their evidence without claiming causality.
+                if name(&warning["code"]) == "dead_code" {
+                    continue;
+                }
+                if accepted {
+                    fix["tier"] = json!("review");
+                }
+                let risk = format!(
+                    "Newly reported [{}] {}",
+                    name(&warning["code"]),
+                    name(&warning["message"])
+                );
+                fix["risks"].as_array_mut().unwrap().push(json!(risk));
+            }
             let mut blocked = !accepted;
             let ids = job
                 .related
@@ -1007,7 +1053,10 @@ impl Lab<'_> {
             let accepted = fixes.iter().take_while(|(_, f)| f["check"] == "ok").count();
             case["fixes"] = Value::Array(fixes.into_iter().map(|(_, f)| f).collect());
             if accepted == 0 {
-                case["guidance"] = json!(structural::guidance(self, case));
+                case["guidance"] = case["guard"]
+                    .as_str()
+                    .map(|s| json!(s))
+                    .unwrap_or_else(|| json!(structural::guidance(self, case)));
             }
             if !self.opt.json && (!self.opt.audit || accepted > 0) {
                 if self.opt.audit || i != 0 {

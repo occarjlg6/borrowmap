@@ -746,3 +746,83 @@ fn explicit_outlives_bounds_are_checked_separately_and_can_be_necessary() {
         }
     }
 }
+
+#[test]
+fn explicit_release_never_becomes_a_borrow_or_clone() {
+    let dir = Fixture::new(
+        "release",
+        r#"
+#![allow(dropping_references, forgetting_references)]
+use std::mem::drop as release;
+use std::sync::Mutex;
+pub fn guard(m: &Mutex<i32>) -> i32 {
+    let g = m.lock().unwrap();
+    drop(g);
+    let g2 = m.lock().unwrap();
+    *g + *g2
+}
+pub fn forget(s: String) { std::mem::forget(s); println!("{s}"); }
+pub fn aliased(s: String) { release(s); println!("{s}"); }
+"#,
+    );
+    let r = cli(&dir.0, &["--verify-tests"]);
+    assert_eq!(list(&r["cases"]).len(), 3);
+    for case in list(&r["cases"]) {
+        assert!(case["guidance"].as_str().unwrap().contains("explicit drop"));
+        assert!(
+            !list(&case["fixes"]).iter().any(|f| f["number"].is_number()),
+            "{case}"
+        );
+    }
+    assert!(list(&r["trace"])
+        .iter()
+        .all(|t| !t["command"].as_str().unwrap().starts_with("cargo test ")));
+}
+
+#[test]
+fn hidden_release_lint_blocks_the_edit_before_tests() {
+    // A re-export in a second file is invisible to the local syntax guard.
+    let dir = Fixture::new(
+        "release-warning",
+        r#"
+mod api;
+pub fn foo(s: String) { api::relinquish(s); println!("{s}"); }
+"#,
+    );
+    fs::write(
+        dir.0.join("src/api.rs"),
+        "pub use std::mem::drop as relinquish;",
+    )
+    .unwrap();
+    let r = cli(&dir.0, &["--verify-tests"]);
+    let borrow = list(&r["cases"][0]["fixes"])
+        .iter()
+        .find(|f| f["kind"] == "Borrow")
+        .unwrap();
+    assert_eq!(
+        borrow["new_warnings"][0]["code"], "dropping_references",
+        "{borrow}"
+    );
+    assert!(borrow["number"].is_null() && borrow["tests"].is_null());
+}
+
+#[test]
+fn reborrow_mutable_reference_in_an_ordinary_binding() {
+    let dir = Fixture::new(
+        "mutable-binding",
+        r#"
+pub fn append(r: &mut Vec<i32>) {
+    let moved = r;
+    moved.push(1);
+    r.push(2);
+}
+#[test]
+fn both_pushes(){ let mut xs=vec![]; append(&mut xs); assert_eq!(xs,[1,2]); }
+"#,
+    );
+    let r = cli(&dir.0, &["--verify-tests"]);
+    let fix = &r["cases"][0]["fixes"][0];
+    assert_eq!(fix["number"], 1, "{fix}");
+    assert!(fix["patch"].as_str().unwrap().contains("= &mut *r;"));
+    assert_eq!(fix["tests"]["passed"], 1);
+}

@@ -213,7 +213,8 @@ def manual(root):
         assert run(root, "cargo", "run", "--quiet", "--offline").strip() == "[2, 0, 3, 0, 0]"
     else:
         assert report["other"][0]["code"] == "E0308"
-        assert "drop(&note)" in report["cases"][0]["fixes"][0]["patch"]
+        assert "explicit drop" in report["cases"][0]["guidance"]
+        assert not any(f.get("number") for f in report["cases"][0]["fixes"])
         text = text.replace("    drop(note);\n", "")
         src.write_text(text, encoding="utf-8")
         analyze(root, status=3)

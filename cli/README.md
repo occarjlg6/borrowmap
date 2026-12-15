@@ -1452,7 +1452,7 @@ fn total() -> u32 {
 }
 ```
 
-Here `cargo borrowmap` exits `1` and reports both `E0382` and `E0308`. In this run the first choice changes `drop(note)` to `drop(&note)`. **Decline it.** Dropping a reference does not destroy the string. The compiler can warn about this even though the move error disappears.
+Here `cargo borrowmap` exits `1` and reports both `E0382` and `E0308`. BorrowMap leaves `drop(note)` intact. Changing it to `drop(&note)` would leave the string alive. For a lock guard the same mistake can deadlock the next attempt to acquire that lock. Save any needed value before releasing the guard.
 
 If the intention is to print and let the string be destroyed at the end of the function, delete the explicit `drop(note);` yourself. Rerun BorrowMap. It should now exit `3` because `total` still returns a boolean. Decide what number `total` should return, fix that separately and check again. A repair can remove its target and still leave a broken program.
 

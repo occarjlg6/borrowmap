@@ -365,6 +365,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     let mut finished = None;
     let mut failed = BTreeSet::new();
     let mut compiled = BTreeSet::new();
+    let mut warnings = BTreeMap::new();
     for line in out.stdout.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
         let Ok(mut record) = serde_json::from_slice::<Value>(line) else {
             continue;
@@ -392,6 +393,20 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
             .copied()
             .unwrap_or("dependency");
         let message = &mut record["message"];
+        if message["level"] == "warning" && package != "dependency" {
+            cargo_borrowmap::normalize_paths(root, message);
+            if let Some(code) = message["code"]["code"].as_str() {
+                let span = list(&message["spans"])
+                    .iter()
+                    .find(|p| p["is_primary"] == true)
+                    .unwrap_or(&Value::Null);
+                let file = span["file_name"].as_str().unwrap_or_default();
+                let start = span["byte_start"].as_u64().unwrap_or_default();
+                warnings.insert((package, code.to_owned(), file.to_owned(), start),
+                    json!({"package":package,"code":code,"file":file,"byte_start":start,"line":span["line_start"],"message":message["message"]}));
+            }
+            continue;
+        }
         if message["level"] != "error" {
             continue;
         }
@@ -443,7 +458,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     });
     Ok(
         json!({"version":4,"schema":4,"cases":cases,"other":other,"ok":out.status.success(),
-        "compiled_packages":compiled,"failed_packages":failed,"outside":[]}),
+        "warnings":warnings.into_values().collect::<Vec<_>>(), "compiled_packages":compiled,"failed_packages":failed,"outside":[]}),
     )
 }
 

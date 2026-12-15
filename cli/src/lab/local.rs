@@ -226,6 +226,15 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
     let option = near.marks.iter().any(|m| m.label.contains("type `Option<"));
     let convertible = option || near.marks.iter().any(|m| m.label.contains("type `Result<"));
 
+    if code == "E0382"
+        && near
+            .marks
+            .iter()
+            .any(|m| m.label.contains("has type `&mut "))
+    {
+        reborrow_binding(near, offers);
+    }
+
     for id in &near.bindings {
         let range = id.span().byte_range();
         if id.by_ref.is_none()
@@ -298,16 +307,17 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
                 .marks
                 .iter()
                 .any(|m| m.label.contains("has type `&mut "))
-            && near
-                .exprs
-                .iter()
-                .any(|e| matches!(e,Expr::ForLoop(f) if f.expr.span().byte_range()==range))
         {
             "&mut *"
         } else {
             "&"
         };
-        offers.propose(1, Kind::Borrow, "Borrow the value", at..at, prefix);
+        let title = if prefix == "&mut *" {
+            "Reborrow the mutable reference"
+        } else {
+            "Borrow the value"
+        };
+        offers.propose(1, Kind::Borrow, title, at..at, prefix);
         if code == "E0382" && near.marks.iter().any(|m| m.label.contains("closure")) {
             for s in near.blocks.iter().flat_map(|b| &b.stmts) {
                 let Stmt::Local(l) = s else { continue };
@@ -370,6 +380,62 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
                     &format!("::core::mem::take({target})"),
                 );
             }
+        }
+    }
+}
+
+// rustc can mark the first method call on the new binding rather
+// than the initializer that moved the original mutable reference.
+// Follow only a direct, unshadowed binding in the same block.
+fn reborrow_binding(near: &Nearby<'_, '_>, offers: &mut Offers<'_>) {
+    let Some(use_site) = near.marks.iter().find(|m| m.role == "conflict") else {
+        return;
+    };
+    let original = &offers.src[use_site.site.clone()];
+    for expr in &near.exprs {
+        let Expr::MethodCall(call) = expr else {
+            continue;
+        };
+        let Expr::Path(receiver) = &*call.receiver else {
+            continue;
+        };
+        let method = call.method.span().byte_range();
+        if !near
+            .marks
+            .iter()
+            .any(|m| m.label.contains("moved due to") && method.contains(&m.site.start))
+        {
+            continue;
+        }
+        let Some((stmts, i, _)) = near.block(method.start, use_site.site.start) else {
+            continue;
+        };
+        let Some(alias) = receiver.path.get_ident() else {
+            continue;
+        };
+        for s in stmts[..i].iter().rev() {
+            if !syntax::uses(&offers.src[s.span().byte_range()], &alias.to_string()) {
+                continue;
+            }
+            let Stmt::Local(l) = s else { break };
+            let (Pat::Ident(p), Some(init)) = (&l.pat, &l.init) else {
+                break;
+            };
+            if p.ident == *alias
+                && p.subpat.is_none()
+                && p.by_ref.is_none()
+                && matches!(&*init.expr, Expr::Path(path) if path.path.is_ident(original))
+            {
+                let at = init.expr.span().byte_range().start;
+                offers.propose(
+                    1,
+                    Kind::Borrow,
+                    "Reborrow the mutable reference",
+                    at..at,
+                    "&mut *",
+                );
+            }
+            break;
         }
     }
 }
@@ -880,7 +946,13 @@ fn reorder(stmts: &[Stmt], title: &str, allow_earlier: bool, offers: &mut Offers
     offers.propose(4, kind, title, range.clone(), &render(&reordered));
     if allow_earlier && stmts.len() > 2 && !matches!(stmts.last(), Some(Stmt::Local(_))) {
         reordered.rotate_right(2);
-        offers.propose(4, kind, title, range, &render(&reordered));
+        offers.propose(
+            4,
+            kind,
+            "Bring the later use forward",
+            range,
+            &render(&reordered),
+        );
     }
 }
 

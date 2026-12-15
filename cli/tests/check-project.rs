@@ -212,7 +212,7 @@ fn unrelated_failure_stays_visible_when_a_maybe_incorrect_hint_works() {
     fs::write(
         tmp.0.join("src/main.rs"),
         r#"
-fn main(){ let word=String::from("mango"); drop(word); println!("{word}"); }
+fn consume(_:String){} fn main(){ let word=String::from("mango"); consume(word); println!("{word}"); }
 fn broken()->&'static str {let s = String::new(); &s}
 "#,
     )
@@ -497,7 +497,7 @@ fn exact_version_selectors_keep_their_cargo_spelling_without_an_extra_trial() {
     workspace(&dir.0);
     fs::write(
         dir.0.join("src/main.rs"),
-        "fn main(){let s=String::new();drop(s);println!(\"{s}\");}",
+        "fn consume(_:String){} fn main(){let s=String::new();consume(s);println!(\"{s}\");}",
     )
     .unwrap();
     let r = run(&dir.0, &["--offline", "--json", "-p", "sample@0.1.0"]);
