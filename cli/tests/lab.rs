@@ -361,6 +361,87 @@ pub fn snapshot(){
 }
 
 #[test]
+fn an_indexed_read_can_keep_the_mutable_accessor_and_avoid_a_collection_copy() {
+    let code = r#"
+pub struct Rack {
+    usage: Vec<u32>,
+    quotas: Vec<u32>,
+}
+impl Rack {
+    fn slot(&mut self, n: usize) -> &mut u32 {
+        &mut self.usage[n]
+    }
+
+    pub fn reconcile(&mut self, rack: usize) {
+        let slot = self.slot(rack);
+        *slot = self.quotas[rack].min(*slot);
+    }
+}
+#[test]
+fn respect_cached_quota() {
+    let mut r = Rack { usage: vec![3,4], quotas: vec![8,2] };
+    r.reconcile(0);
+    r.reconcile(1);
+    assert_eq!(r.usage,[3,2]);
+    assert_eq!(r.quotas,[8,2]);
+}
+"#;
+    let dir = Fixture::new("one-element", code);
+    let r = cli(&dir.0, &["--verify-tests"]);
+    let fix = &r["cases"][0]["fixes"][0];
+    assert_eq!(fix["kind"], "EarlyRead", "{fix}");
+    assert_eq!(fix["tier"], "review");
+    assert_eq!(fix["number"], 1);
+    assert_eq!(fix["tests"]["passed"], 1);
+    let patch = fix["patch"].as_str().unwrap();
+    assert!(patch.contains("let item_quotas = self.quotas[rack];"));
+    assert!(patch.contains("*slot = item_quotas.min(*slot);"));
+    assert!(patch.contains("let slot = self.slot(rack);"));
+    assert!(!patch.contains(".clone()"));
+    let array = |code: &str| {
+        code.replace("quotas: Vec<u32>", "quotas: [u32;2]")
+            .replace("quotas: vec![8,2]", "quotas: [8,2]")
+    };
+    let arrays = Fixture::new("one-array-element", &array(code));
+    let r = cli(&arrays.0, &["--verify-tests"]);
+    let fix = &r["cases"][0]["fixes"][0];
+    assert_eq!(fix["kind"], "EarlyRead", "{fix}");
+    assert_eq!(fix["tests"]["passed"], 1);
+    assert_eq!(fix["number"], 1);
+    for variant in [
+        code.replace(
+            "&mut self.usage[n]",
+            "self.quotas[n] = 9; &mut self.usage[n]",
+        ),
+        code.replace(
+            "self.quotas[rack]",
+            "self.quotas[{ println!(\"index\"); rack }]",
+        ),
+        code.replace("*slot = self.", "println!(\"before\"); *slot = self."),
+        code.replace(
+            "*slot = self.quotas[rack].min(*slot);",
+            "if *slot > 0 { *slot = self.quotas[rack]; }",
+        ),
+    ] {
+        // An array is Copy. Falling back to copying the whole field
+        // would compile but observe that field at the wrong time.
+        let other = Fixture::new("conditional-effect", &array(&variant));
+        let r = cli(&other.0, &[]);
+        let case = &r["cases"][0];
+        assert!(
+            matches!(case["code"].as_str(), Some("E0503" | "E0502")),
+            "{case}"
+        );
+        assert!(
+            list(&case["fixes"]).iter().all(
+                |f| f["kind"] != "EarlyRead" && f["title"] != "Read the field before borrowing"
+            ),
+            "{case}"
+        );
+    }
+}
+
+#[test]
 fn unused_code_in_other_functions_does_not_veto_a_real_field_fix() {
     let dir = Fixture::new(
         "unrelated",

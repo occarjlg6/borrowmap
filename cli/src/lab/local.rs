@@ -105,7 +105,7 @@ impl Offers<'_> {
     }
     fn local_before(
         &mut self,
-        family: u8,
+        kind: Kind,
         title: &str,
         at: usize,
         range: Range<usize>,
@@ -121,7 +121,7 @@ impl Offers<'_> {
             edit(self.file, self.src, at..at, &line),
             edit(self.file, self.src, range, name),
         ) {
-            let mut c = Candidate::one(Kind::Snapshot, title, a).family(family);
+            let mut c = Candidate::one(kind, title, a).family(5);
             c.edits.push(b);
             self.out.push(c);
         }
@@ -559,7 +559,7 @@ fn field_op(expr: &Expr, names: &[String], field: &mut Option<String>, src: &str
     }
 }
 
-fn operation(imp: &ItemImpl, call: &syn::ExprMethodCall, src: &str) -> Option<String> {
+fn local_method<'a>(imp: &'a ItemImpl, call: &syn::ExprMethodCall) -> Option<&'a syn::ImplItemFn> {
     if imp.trait_.is_some() || call.turbofish.is_some() || !is_self(&call.receiver) {
         return None;
     }
@@ -582,6 +582,12 @@ fn operation(imp: &ItemImpl, call: &syn::ExprMethodCall, src: &str) -> Option<St
     {
         return None;
     }
+    Some(def)
+}
+
+fn operation(imp: &ItemImpl, call: &syn::ExprMethodCall, src: &str) -> Option<String> {
+    let def = local_method(imp, call)?;
+    let sig = &def.sig;
     let [Stmt::Expr(expr, semi)] = def.block.stmts.as_slice() else {
         return None;
     };
@@ -815,6 +821,83 @@ fn snapshot(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>) 
     }
 }
 
+// Keep a simple mutable accessor in use. For adjacent statements like
+// `let slot = self.slot(i); *slot = self.quotas[i].min(*slot);` the field
+// rustc points at is the whole collection. Only the element is needed.
+// An earlier index can change bounds-check timing, so this needs review.
+fn indexed_input(
+    near: &Nearby<'_, '_>,
+    local: &syn::Local,
+    next: &Stmt,
+    field: &syn::ExprField,
+    src: &str,
+) -> Option<Range<usize>> {
+    let (Pat::Ident(binding), Stmt::Expr(Expr::Assign(a), _)) = (&local.pat, next) else {
+        return None;
+    };
+    let Expr::Unary(lhs) = &*a.left else {
+        return None;
+    };
+    if !matches!(lhs.op, syn::UnOp::Deref(_))
+        || !matches!(&*lhs.expr, Expr::Path(p) if p.path.is_ident(&binding.ident))
+        || !a.attrs.is_empty()
+        || !local.attrs.is_empty()
+        || binding.subpat.is_some()
+        || !is_self(&field.base)
+    {
+        return None;
+    }
+    let input = match &*a.right {
+        Expr::MethodCall(m) if m.attrs.is_empty() => &*m.receiver,
+        other => other,
+    };
+    let Expr::Index(read) = input else {
+        return None;
+    };
+    let plain = |e: &Expr| {
+        matches!(e, Expr::Lit(_))
+            || matches!(e, Expr::Path(p) if p.path.get_ident().is_some() && !p.path.is_ident(&binding.ident))
+    };
+    if read.expr.span().byte_range() != field.span().byte_range()
+        || !read.attrs.is_empty()
+        || !plain(&read.index)
+    {
+        return None;
+    }
+    let init = local.init.as_ref()?;
+    let Expr::MethodCall(call) = &*init.expr else {
+        return None;
+    };
+    let imp = near.owner?;
+    if init.diverge.is_some() || !call.args.iter().all(plain) || !call.attrs.is_empty() {
+        return None;
+    }
+    // Require one local inherent accessor with a single direct projection.
+    // In particular, do not move a read ahead of a call that can write the
+    // other field, or ahead of an arbitrary computation of the index.
+    let method = local_method(imp, call)?;
+    method.sig.receiver()?.mutability?;
+    let [Stmt::Expr(Expr::Reference(r), None)] = &method.block.stmts[..] else {
+        return None;
+    };
+    r.mutability?;
+    let target = match &*r.expr {
+        Expr::Index(index) if plain(&index.index) => &*index.expr,
+        other => other,
+    };
+    let Expr::Field(other) = target else {
+        return None;
+    };
+    if !is_self(&other.base)
+        || src[other.member.span().byte_range()] == src[field.member.span().byte_range()]
+    {
+        return None;
+    }
+    let span = input.span().byte_range();
+    let text = &src[span.clone()];
+    (!text.contains("//") && !text.contains("/*")).then_some(span)
+}
+
 fn copy_field(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>) {
     let Some(expr) = near
         .exprs
@@ -823,14 +906,26 @@ fn copy_field(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>
     else {
         return;
     };
-    let Expr::Field(f) = expr else { return };
+    // A built-in array read (E0503) can cover the entire subscript.
+    // Index::index on a Vec (E0502) often pins only its receiver.
+    let f = match expr {
+        Expr::Field(f) => f,
+        Expr::Index(read) => {
+            let Expr::Field(f) = &*read.expr else { return };
+            if !is_self(&f.base) {
+                return;
+            }
+            f
+        }
+        _ => return,
+    };
     let Expr::Path(base) = f.base.as_ref() else {
         return;
     };
     let Some(name) = base.path.get_ident() else {
         return;
     };
-    let Some((statements, i, _)) = near.marks.iter().find_map(|m| {
+    let Some((statements, i, j)) = near.marks.iter().find_map(|m| {
         if m.role != "origin" && !m.label.contains("closure") {
             return None;
         }
@@ -838,19 +933,40 @@ fn copy_field(near: &Nearby<'_, '_>, primary: &Mark<'_>, offers: &mut Offers<'_>
     }) else {
         return;
     };
-    if !matches!(&statements[i], Stmt::Local(_)) {
+    let Stmt::Local(local) = &statements[i] else {
+        return;
+    };
+    let at = statements[i].span().byte_range().start;
+    let suffix = offers.src[f.member.span().byte_range()].trim_start_matches("r#");
+    if is_self(&f.base)
+        && near.exprs.iter().any(
+            |e| matches!(e, Expr::Index(read) if read.expr.span().byte_range() == f.span().byte_range()),
+        )
+    {
+        if i + 1 == j {
+            if let Some(range) = indexed_input(near, local, &statements[j], f, offers.src) {
+                offers.local_before(
+                    Kind::EarlyRead,
+                    "Read the element before borrowing the other field",
+                    at,
+                    range.clone(),
+                    &offers.src[range],
+                    &format!("item_{suffix}"),
+                );
+            }
+        }
+        // Do not fall back to copying an entire array before an
+        // intervening write or hoisting a conditional read.
         return;
     }
-    let at = statements[i].span().byte_range().start;
     let field = &offers.src[primary.site.clone()];
-    let suffix = offers.src[f.member.span().byte_range()].trim_start_matches("r#");
     let binding = format!(
         "{}_{}_before",
         name.to_string().trim_start_matches("r#"),
         suffix
     );
     offers.local_before(
-        5,
+        Kind::Snapshot,
         "Read the field before borrowing",
         at,
         primary.site.clone(),
