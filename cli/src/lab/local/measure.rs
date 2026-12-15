@@ -13,6 +13,15 @@ enum Read {
 
 fn allowed(ty: &str, read: Read) -> bool {
     let inner = [
+        "std::cell::Ref<",
+        "std::cell::RefMut<",
+        "core::cell::Ref<",
+        "core::cell::RefMut<",
+        "Ref<",
+        "RefMut<",
+        "tokio::sync::MutexGuard<",
+        "tokio::sync::RwLockReadGuard<",
+        "tokio::sync::RwLockWriteGuard<",
         "std::sync::MutexGuard<",
         "std::sync::RwLockReadGuard<",
         "std::sync::RwLockWriteGuard<",

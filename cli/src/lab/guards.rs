@@ -2,7 +2,7 @@
 //! outer statement attribute. Apply this to compiler hints as well as local
 //! suggestions, before executing any candidate's tests.
 use super::*;
-use syn::{spanned::Spanned, visit::Visit, Expr};
+use syn::{ext::IdentExt, spanned::Spanned, visit::Visit, Expr, Pat};
 
 #[derive(Default)]
 pub(super) struct Guards {
@@ -12,27 +12,66 @@ pub(super) struct Guards {
 
 #[derive(Default)]
 struct Calls {
-    aliases: BTreeSet<String>,
+    aliases: BTreeMap<String, Vec<String>>,
     calls: Vec<(String, Range<usize>)>,
     stmts: Vec<Range<usize>>,
 }
 
+// These are deliberately conservative spelling checks. Follow simple
+// aliases in either declaration order, even with raw identifiers. Rustc
+// may have no warning to offer if dropping_references is allowed.
+fn path_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Paren(p) => path_name(&p.expr),
+        Expr::Group(g) => path_name(&g.expr),
+        Expr::Path(p) => Some(p.path.segments.last()?.ident.unraw().to_string()),
+        _ => None,
+    }
+}
+
+impl Calls {
+    fn release_names(&self) -> BTreeSet<String> {
+        let mut pending = vec!["drop".to_owned(), "forget".to_owned()];
+        let mut names = BTreeSet::new();
+        while let Some(name) = pending.pop() {
+            if names.insert(name.clone()) {
+                if let Some(aliases) = self.aliases.get(&name) {
+                    pending.extend(aliases.iter().cloned());
+                }
+            }
+        }
+        names
+    }
+}
+
 impl<'a> Visit<'a> for Calls {
     fn visit_use_rename(&mut self, r: &'a syn::UseRename) {
-        if r.ident == "drop" || r.ident == "forget" {
-            self.aliases.insert(r.rename.to_string());
+        self.aliases
+            .entry(r.ident.unraw().to_string())
+            .or_default()
+            .push(r.rename.unraw().to_string());
+    }
+
+    fn visit_local(&mut self, local: &'a syn::Local) {
+        let pat = match &local.pat {
+            Pat::Type(t) => &*t.pat,
+            pat => pat,
+        };
+        if let (Pat::Ident(binding), Some(init)) = (pat, &local.init) {
+            if let Some(name) = path_name(&init.expr) {
+                self.aliases
+                    .entry(name)
+                    .or_default()
+                    .push(binding.ident.unraw().to_string());
+            }
         }
+        syn::visit::visit_local(self, local);
     }
 
     fn visit_expr_call(&mut self, call: &'a syn::ExprCall) {
-        let mut callee = &*call.func;
-        while let Expr::Paren(p) = callee {
-            callee = &p.expr;
-        }
-        if let Expr::Path(p) = callee {
-            if let Some(s) = p.path.segments.last().filter(|_| call.args.len() == 1) {
-                self.calls
-                    .push((s.ident.to_string(), call.span().byte_range()));
+        if call.args.len() == 1 {
+            if let Some(name) = path_name(&call.func) {
+                self.calls.push((name, call.span().byte_range()));
             }
         }
         syn::visit::visit_expr_call(self, call);
@@ -53,14 +92,12 @@ impl Guards {
         };
         let mut scan = Calls::default();
         scan.visit_file(&file);
+        let names = scan.release_names();
         Self {
             releases: scan
                 .calls
                 .into_iter()
-                .filter_map(|(name, r)| {
-                    (matches!(name.as_str(), "drop" | "forget") || scan.aliases.contains(&name))
-                        .then_some(r)
-                })
+                .filter_map(|(name, r)| names.contains(&name).then_some(r))
                 .collect(),
             attributed: scan
                 .stmts
@@ -110,6 +147,51 @@ pub(super) fn has_release(src: &str, body: Range<usize>) -> bool {
         .any(|call| body.contains(&call.start))
 }
 
+// Changing finish(g) into finish(&g) may keep an RAII resource live
+// across a second acquisition. This includes generic consumers, re-exports
+// and nested expressions where the callee's name tells us nothing. Keep an
+// early observation that preserves the move. Never infer that borrowing a
+// guard is harmless from an absence of lints. This is a conservative veto,
+// not type resolution or a model of arbitrary user-defined destructors.
+pub(super) fn moved_guard(case: &Value) -> Option<&'static str> {
+    if case["code"] != "E0382" {
+        return None;
+    }
+    let guard = list(&case["pins"]).iter().any(|pin| {
+        let Some((_, rest)) = name(&pin["label"]).split_once(" has type `") else {
+            return false;
+        };
+        let ty = rest.split('`').next().unwrap_or("");
+        if ty.starts_with('&') {
+            // Moving a mutable reference to a guard can allow a reborrow.
+            return false;
+        }
+        ty.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|part| {
+                matches!(
+                    part,
+                    "MutexGuard"
+                        | "OwnedMutexGuard"
+                        | "MappedMutexGuard"
+                        | "OwnedMappedMutexGuard"
+                        | "RwLockReadGuard"
+                        | "RwLockWriteGuard"
+                        | "OwnedRwLockReadGuard"
+                        | "OwnedRwLockWriteGuard"
+                        | "MappedRwLockReadGuard"
+                        | "MappedRwLockWriteGuard"
+                        | "RwLockMappedWriteGuard"
+                        | "OwnedRwLockMappedWriteGuard"
+                        | "SemaphorePermit"
+                        | "OwnedSemaphorePermit"
+                        | "Ref"
+                        | "RefMut"
+                )
+            })
+    });
+    guard.then_some("Preserve the move of the guard or permit. Borrowing it instead can keep the resource in use. Save the value you need before the transfer.")
+}
+
 pub(super) fn rejected(
     c: &Candidate,
     cache: &mut BTreeMap<String, Guards>,
@@ -144,9 +226,13 @@ mod tests {
             "std::mem::forget",
             "core::mem::drop",
             "release",
+            "r#drop",
+            "::core::mem::r#forget",
+            "r#release",
+            "forward",
         ] {
             let code = format!(
-                "#![allow(warnings)] use std::mem::{{drop as release}}; fn f(){{{f}(guard);}}"
+                "#![allow(warnings)] use std::mem::{{r#drop as release}}; fn f(){{let close: fn(i32) = (release); let forward = r#close; {f}(guard);}}"
             );
             assert!(unsafe_edit(&code, "guard", "&"));
             assert!(unsafe_edit(&code, ");}", " .clone()"));

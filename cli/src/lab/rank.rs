@@ -301,7 +301,7 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
             d.effects = "Reads before transfer";
             if c.edits.iter().skip(1).any(|e| e.before().starts_with('*')) {
                 tier = SafetyTier::Review;
-                d.sync = "Keeps the explicit release";
+                d.sync = "Preserves the original guard transfer";
                 risks.push(
                     "Uses the value seen while the guard was held. Later updates are not included.",
                 );

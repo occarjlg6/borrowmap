@@ -618,6 +618,10 @@ impl Lab<'_> {
                     structural::generate(self, case, &mut options);
                 }
             }
+            let preserve = guards::moved_guard(case);
+            if let Some(reason) = preserve {
+                case["guard"] = json!(reason);
+            }
             let mut seen = BTreeSet::new();
             for mut c in options {
                 if c.family > self.opt.max || c.edits.is_empty() || c.changes().is_err() {
@@ -637,6 +641,9 @@ impl Lab<'_> {
                 c.edits.sort_by_key(|e| e.range.start);
                 if let Some(reason) = guards::rejected(&c, &mut guards) {
                     case["guard"] = json!(reason);
+                    continue;
+                }
+                if preserve.is_some() && c.kind != Kind::Measure {
                     continue;
                 }
                 let patch = c.patch();

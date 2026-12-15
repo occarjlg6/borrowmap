@@ -867,6 +867,129 @@ pub fn aliased(s: String) { release(s); println!("{s}"); }
 }
 
 #[test]
+fn indirect_consumers_must_still_release_locks_even_without_lints_or_tests() {
+    // The test is an independent behavioral control. First check the
+    // ordinary (no tests) recommendations, then actually exercise each one.
+    for (setup, consume) in [
+        ("", "::core::mem::r#drop(g)"),
+        ("let finish = std::mem::drop;", "finish(g)"),
+        ("", "api::close(g)"),
+        ("", "release(Some(g))"),
+    ] {
+        let code = format!(
+            r#"#![allow(warnings)]
+use std::sync::Mutex;
+mod api;
+fn release<T>(_: T) {{}}
+pub fn prior(m: &Mutex<usize>) -> usize {{
+    let g = m.lock().unwrap();
+    {setup}
+    {consume};
+    *m.try_lock().expect("lock still held") += 1;
+    *g
+}}
+#[test] fn releases() {{
+    let m = Mutex::new(8);
+    assert_eq!(prior(&m), 8);
+    assert_eq!(*m.lock().unwrap(), 9);
+}}
+"#
+        );
+        let dir = Fixture::new("consume-guard", &code);
+        fs::write(dir.0.join("src/api.rs"), "pub use std::mem::drop as close;").unwrap();
+        let report = cli(&dir.0, &[]);
+        let case = &report["cases"][0];
+        let choices = list(&case["fixes"])
+            .iter()
+            .filter(|f| f["number"].is_number())
+            .collect::<Vec<_>>();
+        assert_eq!(choices.len(), 1, "{consume} {case}");
+        assert_eq!(choices[0]["kind"], "Measure");
+        let run = |cmd: &str, args: &[&str]| {
+            let result = Command::new(cmd)
+                .current_dir(&dir.0)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{consume} {result:?}");
+        };
+        run(
+            env!("CARGO_BIN_EXE_cargo-borrowmap"),
+            &[
+                "apply",
+                "1",
+                "--report",
+                report["report_id"].as_str().unwrap(),
+            ],
+        );
+        let applied = fs::read_to_string(dir.0.join("src/lib.rs")).unwrap();
+        assert!(
+            applied.contains(&format!("let g_value = *g;\n    {consume};")),
+            "{applied}"
+        );
+        run("cargo", &["test", "--offline"]);
+    }
+}
+
+#[test]
+fn consuming_a_dynamic_borrow_must_still_let_the_next_borrow_succeed() {
+    for method in ["borrow", "borrow_mut"] {
+        let dir = Fixture::new(
+            "consume-ref",
+            &format!(
+                r#"
+use std::cell::RefCell;
+fn release<T>(_: T) {{}}
+pub fn prior(m: &RefCell<i32>) -> i32 {{
+    let g = m.{method}();
+    release(g);
+    *m.try_borrow_mut().expect("borrow still active") += 1;
+    *g
+}}
+#[test] fn releases() {{
+    let m = RefCell::new(8);
+    assert_eq!(prior(&m), 8);
+    assert_eq!(*m.borrow(), 9);
+}}
+"#
+            ),
+        );
+        let report = cli(&dir.0, &["--verify-tests"]);
+        let fixes = list(&report["cases"][0]["fixes"]);
+        assert_eq!(fixes.len(), 1, "{report}");
+        assert_eq!(fixes[0]["kind"], "Measure");
+        assert_eq!(fixes[0]["number"], 1);
+        assert_eq!(fixes[0]["tests"]["passed"], 1);
+    }
+}
+
+#[test]
+fn an_unknown_observation_on_a_guard_needs_manual_review() {
+    let dir = Fixture::new(
+        "unhandled-guard",
+        r#"
+use std::sync::RwLock;
+fn consume<T>(_: T) {}
+pub fn first(m: &RwLock<Vec<String>>) -> Option<String> {
+    let g = m.read().unwrap();
+    consume(g);
+    g.first().cloned()
+}
+"#,
+    );
+    let r = cli(&dir.0, &[]);
+    let case = &r["cases"][0];
+    assert!(
+        list(&case["fixes"]).iter().all(|f| f["number"].is_null()),
+        "{case}"
+    );
+    assert!(
+        case["guidance"].as_str().unwrap().contains("guard"),
+        "{case}"
+    );
+}
+
+#[test]
 fn hidden_release_lint_blocks_the_edit_before_tests() {
     // A re-export in a second file is invisible to the local syntax guard.
     let dir = Fixture::new(
