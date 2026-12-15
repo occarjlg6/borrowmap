@@ -920,7 +920,7 @@ fn main() {
 
 A location in the macro definition may be the compiler’s primary evidence. Find the call inside `prepare` as well. The mutable reborrow already exists as `buf`. Look for `buf.grow(capacity!(buf))` at that call site. The limit becomes `2`.
 
-Review the expansion before accepting this kind of change. This macro reads one field once. BorrowMap can sometimes follow a compiler-provided call site. Arbitrary macro expansions and generated files can still produce guidance without a patch.
+Review the expansion before accepting this kind of change. This macro reads one field once. BorrowMap can sometimes follow a compiler-provided call site. Arbitrary macro expansions and generated files can still produce guidance without a patch. An error in `OUT_DIR` points back to the generator. A checked-in source file can be edited. A leading `// @generated` marker triggers a review warning because regeneration may overwrite the edit. Unmarked generated files can look like handwritten code.
 
 ## Threads and async
 
