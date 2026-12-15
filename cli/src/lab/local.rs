@@ -215,6 +215,35 @@ fn place(e: &Expr) -> bool {
         || matches!(e,Expr::Unary(u) if matches!(u.op,syn::UnOp::Deref(_)))
 }
 
+// A returned Self literal needs exactly the original type in each
+// corresponding field. When rustc reports a move out of borrowed self,
+// trying to put &self.field in its place cannot supply that owned field.
+// Keep the broader search for inferred outputs, other structs and nested
+// expressions. In particular a generic view may legitimately borrow.
+fn same_output_field(near: &Nearby<'_, '_>, expr: &Expr, src: &str) -> bool {
+    let (Some(imp), Expr::Field(field)) = (near.owner, expr) else {
+        return false;
+    };
+    if !is_self(&field.base) {
+        return false;
+    }
+    let at = field.span().byte_range();
+    let member = &src[field.member.span().byte_range()];
+    imp.items.iter().any(|item| {
+        let ImplItem::Fn(method) = item else { return false };
+        if !method.sig.receiver().is_some_and(|r| r.reference.is_some() && r.colon_token.is_none()) {
+            return false;
+        }
+        let Some(Stmt::Expr(Expr::Struct(init), None)) = method.block.stmts.last() else { return false };
+        let same = init.path.is_ident("Self") || matches!(
+            &method.sig.output,
+            syn::ReturnType::Type(_, ty) if matches!(ty.as_ref(),syn::Type::Path(p) if p.path.is_ident("Self"))
+        );
+        same && init.fields.iter().any(|f| f.expr.span().byte_range() == at
+            && &src[f.member.span().byte_range()] == member)
+    })
+}
+
 fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>) {
     // For E0382 the primary span is normally the *next* use. The move
     // itself can be a method token, a place, or a destructuring binding.
@@ -324,7 +353,9 @@ fn moved(near: &Nearby<'_, '_>, code: &str, title: &str, offers: &mut Offers<'_>
         } else {
             "Borrow the value"
         };
-        offers.propose(1, Kind::Borrow, title, at..at, prefix);
+        if code != "E0507" || !same_output_field(near, expr, offers.src) {
+            offers.propose(1, Kind::Borrow, title, at..at, prefix);
+        }
         if code == "E0382" && near.marks.iter().any(|m| m.label.contains("closure")) {
             for s in near.blocks.iter().flat_map(|b| &b.stmts) {
                 let Stmt::Local(l) = s else { continue };
@@ -1125,6 +1156,26 @@ mod tests {
                 .unwrap_or_else(|| panic!("Missing {part} among {proposals:?}"));
             assert!(check(code).is_empty(), "Edited source failed: {code}");
         }
+    }
+
+    #[test]
+    fn owned_field_reconstruction_skips_a_mismatched_borrow_but_keeps_borrowed_views() {
+        for constructor in ["Self", "Entry"] {
+            let code = format!(
+                "struct Entry {{ label:String }}
+                impl Entry {{
+                    fn duplicate(&self) -> Self {{ {constructor} {{ label: self.label }} }}
+                }}"
+            );
+            assert!(candidates(&code).iter().all(|c| c.kind != Kind::Borrow));
+        }
+        verify(
+            "#[derive(Debug)] struct Entry<T> { label:T }
+             impl Entry<String> {
+                 fn view(&self) -> impl std::fmt::Debug + '_ { Entry { label: self.label } }
+             }",
+            &["label: &self.label"],
+        );
     }
 
     #[test]
