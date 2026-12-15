@@ -59,6 +59,8 @@ jobs:
           python -B -m unittest discover -s bench/tests
           rustup toolchain install 1.89.0 --profile minimal --no-self-update
           cargo +1.89.0 check --offline --locked --all-targets --manifest-path cli/Cargo.toml
+      - name: Cross-check 20 separate diagnostics, two fixes and undo
+        run: python -B bench/production/triage.py --check cli/target/release/cargo-borrowmap${{ matrix.ext }}
       - name: Compare a multi-crate workspace against Cargo by test target
         if: runner.os != 'Windows'
         run: python -B bench/production/verify.py cli/target/release/cargo-borrowmap --repeats 3

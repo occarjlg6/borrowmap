@@ -35,6 +35,32 @@ def variants(clean):
     yield "helper", helper.replace("pub async fn settle(", SEND_ONCE + "pub async fn settle(")
 
 
+def lock_variants():
+    # A generic consumer can release a guard just as effectively as drop.
+    # A non-blocking second acquisition makes the regression deterministic.
+    for kind, acquire, again in [
+        ("Mutex", "lock", "try_lock"),
+        ("RwLock", "read", "try_write"),
+        ("RwLock", "write", "try_write"),
+    ]:
+        yield acquire, f"""
+pub mod release {{
+    fn finish<T>(_: T) {{}}
+    pub async fn prior() -> u32 {{
+        let m = tokio::sync::{kind}::new(8u32);
+        let guard = m.{acquire}().await;
+        finish(guard);
+        *m.{again}().expect("lock still held") += 1;
+        *guard
+    }}
+    #[tokio::test]
+    async fn release_before_reacquiring() {{
+        assert_eq!(prior().await, 8);
+    }}
+}}
+"""
+
+
 def run(root, binary):
     def invoke(tool, *args, status=0):
         start = time.monotonic()
@@ -75,6 +101,28 @@ def run(root, binary):
         invoke(binary, "undo", *args)
         assert original == source.read_bytes(), name
         print(f"{name} · both configurations, receipt and recovery passed")
+
+    for name, failing in lock_variants():
+        source.write_text(clean + failing, encoding="utf-8", newline="\n")
+        original = source.read_bytes()
+        for flags in ([], ["--verify-tests"]):
+            out = invoke(binary, "--profile", "ci", *flags, status=1)
+            report = json.loads((root / "target/borrowmap/latest.json").read_bytes())
+            assert source.read_bytes() == original
+            case, = report["cases"]
+            assert case["code"] == "E0382", out
+            fix, = [f for f in case["fixes"] if f.get("number")]
+            assert fix["kind"] == "Measure" and fix["tier"] == "review", out
+            if flags:
+                assert fix["tests"]["passed"] == 6 and fix["tests"]["new_failures"] == 0
+            token = ("--report", report["report_id"])
+            invoke(binary, "apply", str(fix["number"]), *token)
+            after = source.read_text(encoding="utf-8")
+            assert "let guard_value = *guard;\n        finish(guard);" in after
+            invoke("cargo", "test", "--workspace", "--locked", "--offline")
+            invoke(binary, "undo", *token)
+            assert source.read_bytes() == original
+        print(f"Tokio {name} · transfer, reacquisition and undo passed")
 
 
 if __name__ == "__main__":

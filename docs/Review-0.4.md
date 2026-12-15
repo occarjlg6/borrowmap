@@ -2,7 +2,7 @@
 
 **Decision for the private preview, 15 December 2026.** Use this build to compare plausible edits, particularly when a borrow crosses a function or crate boundary. Require a human decision on API changes, order of effects and resource lifetimes. Keep the tool private. Neither a compiler check nor a green example suite establishes that an edit preserves intent in a production application.
 
-[Try the CLI](../cli/README.md) · [Test selection](../cli/README.md#decide-which-tests-can-run) · [Undo](../cli/README.md#undo-an-apply) · [Reproduce the two workspace scenarios](../bench/production/README.md) · [Protocol](Protocol.md)
+[Try the CLI](../cli/README.md) · [Test selection](../cli/README.md#decide-which-tests-can-run) · [Undo](../cli/README.md#undo-an-apply) · [Reproduce the three workspace scenarios](../bench/production/README.md) · [Protocol](Protocol.md)
 
 ## What changed for a developer
 
@@ -42,7 +42,7 @@ Every Fable finding F-001 through F-021 and Gemini finding G-001 through G-013 a
 | Finding | What failed in 0.3 | Change and control |
 | --- | --- | --- |
 | F-001 | In a narrow `checkout` run, a `stock` signature edit inherited a green label from a different package. | An edited member outside test scope withholds the number. Name selected, run, exercised and missing members separately. A zero-case or ignored-only harness cannot borrow a green label from its neighbor. [Coverage tests](../cli/tests/verification.rs) |
-| F-002, G-001 | Borrowing the argument to `drop` retained a live guard. The original verified run had to be stopped by an external timeout. | Protect explicit `drop` and `forget` including qualified paths and local renamed imports. Reject high-signal new lints such as `dropping_references`. Retain the release and save a scalar first where supported. Bound test runs with process groups or job objects. [Guards](../cli/src/lab/guards.rs) · [Runner](../cli/src/runner.rs) |
+| F-002, G-001 | Borrowing the argument to `drop` retained a live guard. The original verified run had to be stopped by an external timeout. | Protect explicit `drop` and `forget` including qualified paths and local aliases. Also use the type in the compiler’s move diagnostic to protect known guards and permits passed to other functions. Reject high-signal new lints such as `dropping_references`. Retain the release and save a scalar first where supported. Bound test runs with process groups or job objects. [Guards](../cli/src/lab/guards.rs) · [Runner](../cli/src/runner.rs) |
 | F-003, G-005 | A multipart compiler hint detached an attributed statement. Its selected build succeeded while the default consumer failed with `E0425`. | Reject split attributed statements. Independently check relevant package defaults, comparing a broken default to its own baseline. A failed or inconclusive additional check supplies no number. Verify the alternate site before removing a clone from a complementary feature branch. [Configuration checks](../cli/src/lab/config.rs) |
 | F-004, G-003 | Repeating workspace flags in individual package invocations changed feature unification or failed on siblings. | Use one Cargo selection per ordinary phase. Project feature names only when the package set shrinks. Compare observed compiler and test features. Fail closed on feature loss. Disambiguate generated selectors by version or full Cargo package ID. [Selection](../cli/src/lab/testing/selection.rs) · [Scope](../cli/src/lab/scope.rs) |
 | F-005, G-002 | The baseline skipped a broken library yet tried to compile its blocked consumers. All edits inherited an incomplete baseline. | Skip the transitive closure of blocked members before edits. Execute eligible restored consumers afterward. Preserve real before and after errors. The test with a library, two levels of consumers and an unrelated package goes from one passing case to four. [Verification tests](../cli/tests/verification.rs) |
@@ -86,6 +86,8 @@ The reviewers disagreed on adding profiles, changing defaults, enforcing report 
 
 **Resource lifetime.** A `MutexGuard` protects a value. The function increments it, explicitly releases the guard, takes the same lock again and uses the original value. In 0.3 the first choice changed `drop(g)` to `drop(&g)`. The original verified run had to be terminated. The 0.4 candidate saves `*g` before the explicit drop. Its test completes and checks the value. In a separate timeout exercise, the test deliberately stalls. The command withholds the patch and does not start the remaining test trials.
 
+**A release hidden behind another name.** The first defense caught a direct `drop` but still let a borrow replace an ownership transfer in six of nine variations when tests were off. I checked the first choices at [76deb9d](https://github.com/occarjlg6/borrowmap/tree/76deb9d) using `try_lock`, so a held lock produced a failed assertion instead of a hang. I expanded the exercise to 17 cases, including a raw identifier, an alias in another file, a local function binding, a generic consumer and dynamic `RefCell` borrows. After the fix I applied and ran every numbered edit in those examples. All 15 preserved access and the old scalar value. A guard inside a tuple or `Option` had no numbered edit. The [Tokio tests](../bench/production/ledger.py) repeat the contract with an async mutex, a read lock and a write lock, both with and without test verification. The type check depends on the diagnostic and a known class of guard names. Custom resources still deserve individual review.
+
 **Two compiler warnings in the guide.** A sweep across every numbered choice found a reorder in `snapshot` that turned `10 -> 20` into `10 -> 10`. I applied it and ran the program. The assignment moved past the last read. Rust reported `unused_assignments` inside the changed code. In `document` a separate edit preserved the output but bypassed the sole call to `visit`. Rust reported `dead_code` on that method. Both patches are now review-only. `show 1 r1` compares them with the first choice in their respective projects. In the [hits exercise](../cli/README.md#compare-a-field-edit-when-the-helper-still-has-callers), another caller still uses the method. The direct field alternative stays available for review. A separate control verifies that a warning in unrelated code does not veto it. A compiler warning can first appear after a borrow error disappears. The test checks the actual warning site before attributing one to the edit.
 
 **Warning coverage.** On Rust 1.100.1 I inspected all 60 numbered alternatives in the 43 recorded guide reports and 132 numbered instances in 67 reports from the safety suite. No numbered entry in those reports had a newly reported warning. The safety observations cover 58 cases that emit reports through the test callback. The full suite includes five additional cases. The count includes repeats across analyses. The two guide examples above and safety controls C04 and C08 retain their warning and their read-only diff.
@@ -96,11 +98,13 @@ The reviewers disagreed on adding profiles, changing defaults, enforcing report 
 
 **Two independent failures.** The library in the journal exercise moves a line and uses a guard after an explicit release. Its consumer cannot build. The checked repair combines both scalar observations and keeps the release. The same number appears for both diagnostics. The two tests pass after the combined change. This result does not imply general search over arbitrary combinations of edits.
 
+**An indexed read and a helper.** In an adjacent pair such as `let slot = self.slot(rack);` followed by `*slot = self.quotas[rack].min(*slot);`, reading one indexed value before the mutable borrow can keep the helper in place. The vector and array [tests](../cli/tests/lab.rs) check this alternative and cases where the tool should decline, including a conditional read, an index with side effects and an intervening statement. Bounds checks and the read can run earlier, so the developer must check the intended order. No collection copy is necessary.
+
 **A different async contract.** In [the ledger project](../bench/production/ledger-sync), a transfer may need a retry. Here the payload itself has to survive the first attempt. Two separate injections exercise an inline task and a helper. Each first choice retains an owned value for the next attempt. I checked the five tests, the CLI output, the protected apply, both configurations with ordinary Cargo and byte-exact undo. The fixture uses a real in-memory SQLite transaction and a simulated service failure. It exercises no external accounts or production databases.
 
 ### Multi-crate accounting
 
-The [independent workspace](../bench/production/workspace.py) has 12 members, 62 Rust files, a local procedural macro, feature gates, re-exports, two binaries in one member and external integration fixtures. The 48 test targets include duplicated test names, expected panics, ignored cases, ordinary doctests, `no_run`, `compile_fail` and 2024 merged doctests. A separate inventory and plain Cargo summaries provide the expected counts by member, kind and file.
+The [independent workspace](../bench/production/workspace.py) has 12 members, 62 Rust files, a local procedural macro, feature gates, re-exports, two binaries in one member and external integration fixtures. The 48 test targets in the named `ci` profile become 49 with all features. They include duplicated test names, expected panics, ignored cases, ordinary doctests, `no_run`, `compile_fail` and 2024 merged doctests. A separate inventory and plain Cargo summaries provide the expected counts by member, kind and file.
 
 | Check | Observed outcome |
 | --- | --- |
@@ -112,7 +116,9 @@ The [independent workspace](../bench/production/workspace.py) has 12 members, 62
 | Restock before reading | 18 unit, two integration and two documentation failures. 0.3 found only 21 because `hub_cli` tested its dependency without the requested feature. 0.4 finds all 22. Review only. |
 | Ask for `--tests` or `--all-targets` | Both still catch the negative documentation contract. |
 | Select only the caller | A signature patch in an unselected dependency is readable but withheld. |
-| Ask for affected tests with an indirect dependency feature | The reduced run lost `hub_routing/express`. The command detects the mismatch and withholds the result even with 107 passing cases in the local trial. Run the full selection for that configuration. |
+| Ask for affected tests with an indirect dependency feature | The reduced run lost `hub_routing/express`. The command withholds the result even when the edited pair passes all its tests. The named profile runs 106 cases in that pair and all features run 107. When an edit has no number, the report now identifies the reason, the relevant diff and a next step, here `--test-scope selected`. |
+
+**Twenty simultaneous errors.** The [triage workspace](../bench/production/triage.py) combines twenty guide binaries. BorrowMap matched Cargo’s package, file, line, column and error code for all twenty primary locations across eleven different codes. The test `remembers_old_status` disqualified a compiling reorder. I inspected the diff, confirmed that `apply` rejected its review ID, applied separate fixes to `greeting` and `order` in one command, ran both binaries and their tests, then undid both edits. All twenty source files matched their original bytes. Eighteen packages still had deliberate errors during the two-package check.
 
 ### Elapsed time and disk
 
@@ -128,12 +134,14 @@ The full all-features comparison used [efc5d00](https://github.com/occarjlg6/bor
 
 In a separate run of [the workspace driver](../bench/production/verify.py), median diagnosis with the named profile took 1.59 s. Plain Cargo ran the full working control in 3.31 s. Full verification took 17.63 s for the baseline and three trials. The reduced affected exercise used a compatible feature selection and took 9.13 s. The local edit exercised two members and 106 cases. The full workspace had different coverage. Scratch used 310 MB against 468 MB of ordinary build output in that exercise. Sizes include different build histories.
 
+**Removing a redundant trial.** In a method constructing `Self` from a shared receiver, borrowing the receiver’s owned field for that same field cannot produce the required owned value. I compared [76deb9d](https://github.com/occarjlg6/borrowmap/tree/76deb9d) with [b713fbe](https://github.com/occarjlg6/borrowmap/tree/b713fbe) on 15 paired development cases, alternating run order. Cargo invocations fell from 56 to 49 with identical numbered patch IDs. Median wall time for the six `syn` cases fell from 3.39 to 2.19 seconds. The other nine from Tower, Tokio and regex-automata took 2.17 seconds before and 2.31 after. These small samples support the narrower optimization only.
+
 **The proposed six-second full-verification goal remains unmet here.** One baseline and three genuinely different programs require real executions. Reusing an unrelated package’s green result or skipping documentation tests would make the comparison less trustworthy. The measurements do not establish the proposed two-machine performance budget.
 
 
 ### Regression controls and honest losses
 
-For the development comparison I compiled the original commit and used pre-release 0.4 builds on the same fixtures, without changing evaluation thresholds. These panels answer different questions. Do not add them together as a success rate. The benchmark splits and contracts were available during development.
+The following development comparison used the original commit and [43aa411](https://github.com/occarjlg6/borrowmap/tree/43aa411) on the same fixtures, without changing evaluation thresholds. It predates the additional warning and resource controls. These panels answer different questions. Do not add them together as a success rate. The benchmark splits and contracts were available during development.
 
 | Panel | Result and interpretation |
 | --- | --- |
@@ -145,6 +153,8 @@ For the development comparison I compiled the original commit and used pre-relea
 | [Guide](../cli/tests/guide.py) and [safety](../bench/safety/README.md) | Replayed 43 guide projects and 63 safety cases. A green run means the scripted assertions held. It supplies no measurements of human comprehension. |
 
 **Why the lower offer count is intentional.** Both lost offers were in the induced Tower cases in `tower/src/buffer/worker.rs`. The earlier first choices changed `drop(inner)` to `drop(&inner)` or moved `drop(_guard)` across an assignment. The new guard preserves both releases. Three other cases still incur a higher copy cost than the reference. A cheaper reorder can change observable effects. These cases should stay visible in the score.
+
+**Why four offers disappeared on the raw inputs.** I also replayed each of the four differences from 19/40 in 0.3 to 15/40 on the compiler’s own examples. Two of the old edits altered an explicit release or its order. In the other two, a compiler check of the edited file exposed `unused_must_use` on an ignored send result or slice lookup. The warnings may have been hidden by the original compiler error. The tool keeps the compiler evidence available for review and withholds the number. No upstream source was executed.
 
 **A regression found by the comparison itself.** An early 0.4 build offered only 271/437. Internally generated package selectors had lost versions and become ambiguous for common names such as `syn` and `tokio`. The fix preserves version or full Cargo package identity when required. An offline fixture includes a real registry dependency and a same-named member. The corrected build recovered 137 offers. The [paired speed fixture](../bench/scale/README.md) separately documents its changed W2 input. Its old deliberate `drop` no longer qualifies for the preview benchmark.
 
@@ -159,6 +169,7 @@ binary=cli/target/release/cargo-borrowmap
 python3 -B cli/tests/guide.py "$binary"
 python3 -B bench/safety/run.py "$binary"
 python3 -B bench/production/verify.py "$binary" --repeats 3
+python3 -B bench/production/triage.py --check "$binary"
 cargo fetch --locked --manifest-path bench/production/ledger-sync/Cargo.toml
 python3 -B bench/production/ledger.py "$binary"
 ```

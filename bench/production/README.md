@@ -2,7 +2,7 @@
 
 These are independent test programs authored from the two review descriptions. They exercise real Cargo builds, tests, patch application and undo. They use no customer repositories, production credentials or network services. They cannot establish how the command will behave in an arbitrary production workspace.
 
-Build once from the repository root with `cargo build --release --locked --manifest-path cli/Cargo.toml`. Use Python 3.10+ and a recent stable Rust compiler. Add `.exe` to the executable name on Windows. The exercises create temporary workspaces and delete them on exit. A system Cargo configuration and compiler wrapper can still influence a build.
+Build once from the repository root with `cargo build --release --locked --manifest-path cli/Cargo.toml`. Use Python 3.10+ and a recent stable Rust compiler. Add `.exe` to the executable name on Windows. The verification scripts use temporary copies. The optional generator keeps the new directory you name. A system Cargo configuration and compiler wrapper can still influence a build.
 
 ## Dependency-free cross-crate check
 
@@ -27,6 +27,20 @@ python3 -B bench/production/verify.py cli/target/release/cargo-borrowmap --repea
 
 Each invocation prints elapsed milliseconds and sizes. The warm median excludes the first run. Full verification executes the baseline and three trials. The reduced comparison uses the union of affected members. These are different jobs from a single plain `cargo test`. Compare on an idle host, keep toolchain and flags fixed and repeat before drawing conclusions. Absolute timings are observations and do not determine test correctness.
 
+## Triage 20 independent failures
+
+The [triage generator](triage.py) combines twenty small [guide examples](../../cli/README.md) into one Cargo workspace. Each member is a binary with one intentional ownership error. From the repository root, with the subcommand installed, try the interactive route.
+
+```sh
+python3 -B bench/production/triage.py ../borrowmap-triage
+cd ../borrowmap-triage
+cargo borrowmap --workspace --offline --summary --verify-tests --test-scope affected --open
+```
+
+An exit status of 1 is expected. In the viewer, choose **New test failures**. Search for `remembers_old_status`. Use `show` with the current review ID to read the failed change to `order`. Clear the filters. Compare the first choices for `order` and `greeting`. Use both current numbers with the same `apply` command and report ID. The other eighteen members remain intentionally broken. Run each selected binary with `cargo run --offline -p greeting` or `cargo run --offline -p order`. Inspect `cargo borrowmap undo --dry-run` and restore both edits with `cargo borrowmap undo`.
+
+For an automated check from the repository root, run `python3 -B bench/production/triage.py --check cli/target/release/cargo-borrowmap`. It compares all primary locations and error codes against `cargo check --keep-going`. It checks refusal of the rejected reorder, applies two independent fixes, verifies both outputs and restores all twenty source files. This is a separate navigation and recovery exercise. It does not measure comprehension or replace the test inventory of the twelve-member project.
+
 ## Tokio and SQLite
 
 Fetch the fixture’s pinned dependencies once if necessary. Only that step may need registry access. SQLite is bundled and needs a C toolchain.
@@ -39,5 +53,7 @@ python3 -B bench/production/ledger.py cli/target/release/cargo-borrowmap
 [Ledger sync](ledger-sync/src/lib.rs) uses a generated SQL schema, an in-memory transaction, Tokio channels, a spawned task, serialization, an executable and a dependent reporter. [The integration tests](ledger-sync/tests/retry_rollback.rs) require commit after one failed attempt, rollback after exhausting retries and no charge when the retry budget is zero. They verify the exact attempt payloads, database row and receipt bytes. A successful command prints `{"id":7,"attempts":2,"committed":true}`.
 
 [The driver](ledger.py) starts with a working control. It then introduces two independent moves in the retry loop, one inline in `tokio::spawn` and one in a helper call. For each, the compiler must issue `E0382`. The suggested per-attempt clone is intentional here. A new task needs its own payload and another attempt can still need the original. The driver requires five passing tests, applies the first change, runs ordinary Cargo with defaults and all features, checks binary output and undoes the patch byte for byte.
+
+A second set of controls moves Tokio mutex, read and write guards into a generic helper. A subsequent non-blocking acquisition must succeed. With and without `--verify-tests`, the only numbered change saves the scalar before the transfer. The verified run must execute the five existing tests and the added release contract. Each variant checks apply, plain Cargo and undo.
 
 Tests never contact a live service. The fixture cannot test HTTP delivery, crash recovery, idempotency, multi-connection database contention or migrations. A private source copy provides no execution sandbox for your project. Read the [trust and recovery policy](../../SECURITY.md) before running tests against external systems.
