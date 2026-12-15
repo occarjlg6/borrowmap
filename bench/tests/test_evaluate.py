@@ -1,4 +1,5 @@
 """Guard the evidence pipeline with synthetic records, never protected examples."""
+from copy import deepcopy
 import json
 from pathlib import Path
 import sys
@@ -20,7 +21,8 @@ class EvidenceTests(unittest.TestCase):
 
     def test_duplicates_toolchains_and_missing_tests_fail_closed(self):
         rows = [dict(id=str(n), read=True, offered=True, compiles=True,
-                     behavior="passed", qualified=True) for n in range(2)]
+                     behavior="passed", qualified=True, estimated_cost=0, reference_cost=1,
+                     same_as_hint=False) for n in range(2)]
         panel = dict(binary="build", panel="reductions", rubric=evaluate.RUBRIC, rustc="compiler",
                      rows=rows, counts=dict(errors=2, offered=2, read=2, behavior_passed=2,
                                             regressions=0, novel_within_cost_and_tested=2))
@@ -36,9 +38,24 @@ class EvidenceTests(unittest.TestCase):
                            dict(panel, rubric="reported-by-generator"), dict(panel, rows=rows * 2),
                            dict(panel, rows=[rows[0], rows[0]]),
                            dict(panel, rows=[rows[0], dict(rows[1], behavior="no_offer")]),
-                           dict(panel, rows=[rows[0], dict(rows[1], compiles=False)])]:
+                           dict(panel, rows=[rows[0], dict(rows[1], compiles=False)]),
+                           dict(panel, rows=[rows[0], dict(rows[1], same_as_hint=True)]),
+                           dict(panel, rows=[rows[0], dict(rows[1], estimated_cost=2)]),
+                           dict(panel, rows=[rows[0], dict(rows[1], estimated_cost=evaluate.UNRATED)])]:
                 with self.assertRaises(ValueError):
                     check(record)
+
+    def test_each_successful_program_has_one_reason_for_its_cost_result(self):
+        good = dict(offered=True, compiles=True, behavior="passed", same_as_hint=False,
+                    estimated_cost=3, reference_cost=3)
+        self.assertEqual(evaluate.qualification(good), "qualified")
+        for cost, category in [(4, "above_reference"), (evaluate.UNRATED, "unrated")]:
+            self.assertEqual(evaluate.qualification(dict(good, estimated_cost=cost)), category)
+            self.assertEqual(evaluate.qualification(dict(good, estimated_cost=cost, same_as_hint=True)),
+                             "same_as_hint")
+        for invalid in (None, True, -1, evaluate.UNRATED + 1):
+            with self.assertRaises(ValueError):
+                evaluate.qualification(dict(good, estimated_cost=invalid))
 
     def test_quickfix_unknowns_are_excluded(self):
         rows = [dict(id=i, qualified=True, after_sha256="hash") for i in range(5)]
@@ -129,10 +146,35 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             measure(old, {"rows": [dict(rows[0], rustc_has_edit=True), *rows[1:]]}, {"rows": editor})
 
+    @staticmethod
+    def timing_sample():
+        runs = [("clean", dict(time_s=1, rustc=0)), ("first-broken", dict(time_s=30, rustc=2))]
+        medians = dict(runs)
+        for t in range(20, 0, -1):
+            for action in ("check", "borrowmap", "show"):
+                calls = 0 if action == "show" else 2
+                runs.append((action, dict(time_s=t, rustc=calls)))
+                medians[action] = dict(time_s=10.5, rustc=calls)
+        return dict(runs=runs, medians=medians, latency=tails(runs))
+
+    def test_timing_summary_requires_each_warm_pair_and_no_hidden_compiler_calls(self):
+        good = self.timing_sample()
+        evaluate.validate_timings("W4", good)
+        for change in [lambda s: s["runs"].pop(),
+                       lambda s: s["runs"].reverse(),
+                       lambda s: s["medians"]["check"].update(time_s=1),
+                       lambda s: s["latency"]["borrowmap"].update(p95_s=20),
+                       lambda s: s["runs"][-1][1].update(rustc=1),
+                       lambda s: s["runs"][-1][1].update(time_s=-1)]:
+            bad = deepcopy(good)
+            change(bad)
+            with self.assertRaises(ValueError):
+                evaluate.validate_timings("W4", bad)
+
     def test_published_archive_and_round_trip_must_match(self):
-        timing = {k: {"n": 20} for k in ("check", "borrowmap", "show")}
         row = dict(package=evaluate.published.NAME, sha256=evaluate.published.SHA256,
-                   restored=True, package_files=2, latency=timing, runs=[])
+                   restored=True, package_files=2, **self.timing_sample())
+        timing = row["latency"]
         def check(sample):
             data = dict(binary="candidate", rustc="compiler", samples={"W6": sample})
             return evaluate.published_package(data, "candidate", "compiler")

@@ -1,12 +1,17 @@
 # Engineering response to the independent BorrowMap review
 
-**Reviewed baseline** [0.2.0 at c2c4a15](https://github.com/occarjlg6/borrowmap/tree/c2c4a157097d5ea85ee21ec32c0eecd5328294e7) · **Candidate** [private 0.3.0 CLI at 2cdeaa2](https://github.com/occarjlg6/borrowmap/tree/2cdeaa26ed7f6bedd3b335d66feec77262a2efa6/cli) · [Measured results](Results.md) · [Field protocol](Field-study.md)
+**Reviewed baseline** [0.2.0 at c2c4a15](https://github.com/occarjlg6/borrowmap/tree/c2c4a157097d5ea85ee21ec32c0eecd5328294e7) · **Candidate** [private 0.3.0 CLI at 6cac64d](https://github.com/occarjlg6/borrowmap/tree/6cac64d925bc2f5031331be953c4c0e459075dc6/cli) · [Measured results](Results.md) · [Field protocol](Field-study.md)
 
 ## Decision
 
 Use the current build internally. The review correctly identified failures that make a developer distrust a repair tool even when it finds many compiling edits. Verifying the wrong packages, implying a grouped result applies to one edit and treating statement reordering as harmless were the most consequential. They were reproducible. The review also correctly separates a small, fast Cargo command from a future editor product. A developer should be able to compare changes and make a decision in their current workspace.
 
 The review’s exact incidence claims depend on its examples, scoring and interpretation of risk. The supplied review document included examples but no runnable fixture archive. A risky reorder invites review. It is an observed regression only when a specified behavior actually changes. The [63-case safety matrix](../bench/safety/README.md) reconstructs all 61 scenario labels, including replacement cases and clean controls, and adds two checks. A pass there can mean a correct refusal. It does **not** mean 63 problems solved or reproduce the original 55-case success rate.
+
+### Two extra problems found in verification
+
+- **Switching CLI versions could reintroduce a bad edit.** In [C01](../bench/safety/cases/C01.rs), 0.2’s first choice printed `done` before `logging`. The original receipt remained valid after an upgrade. A [versioned receipt](../cli/src/apply.rs) now invalidates both directions. With the two actual executables, each refused the other’s selection and left the source unchanged. A new 0.3 analysis preserved both lines in order. Re-run `cargo borrowmap` after upgrading.
+- **A failed trial could leave a large partial compiler file.** [Cache cleanup](../cli/src/cache.rs) removes only the unfinished graph in a recognized private trial cache with all three locks held. Native tests also exposed a macOS lock that remained busy after closing. The implementation releases it explicitly. [Repeated measurements](Results.md#paired-performance) distinguish retained space from temporary demand.
 
 ### One decision a programmer can inspect
 
@@ -50,7 +55,7 @@ The unsafe conclusion would be that an accepted compiler trial gives all three c
 
 | ID | Decision and implementation | Evidence and limits |
 | --- | --- | --- |
-| BM-005 | Use a locked [baseline](../cli/src/main.rs) in eligible workspaces. Stream progress to an interactive terminal. [Seed a private target](../cli/src/workspace.rs) with eligible dependency artifacts, remove temporary copies and let Cargo check freshness. Fall back to an isolated build for unsupported inputs. | [W1–W6](../bench/scale/README.md), [native checks](../cli/tests/native.py) and [progress tests](../cli/tests/progress.py). Cargo can update the normal build cache. We measure the transient space separately from retained bytes. |
+| BM-005 | Use a locked [baseline](../cli/src/main.rs) in eligible workspaces. Stream progress to an interactive terminal. [Seed a private target](../cli/src/cache.rs) with eligible dependency artifacts, remove temporary copies and let Cargo check freshness. Fall back to an isolated build for unsupported inputs. | [W1–W6](../bench/scale/README.md), [native checks](../cli/tests/native.py) and [progress tests](../cli/tests/progress.py). Cargo can update the normal build cache. We measure the transient space separately from retained bytes. |
 | BM-006 | [Schedule](../cli/src/lab.rs) leaf trials before dependency edits. Keep the selected package and feature configuration when narrowing is uncertain. Check a diagnostic's activation before accepting its disappearance. | W3, C46 and [negative feature-selection tests](../cli/tests/check-project.rs). Workspace membership alone does not establish that a feature was active. |
 | BM-009 | Add [reuse and snapshot choices](../cli/src/lab/references.rs), [mutable reborrows](../cli/src/lab/local.rs), [private parameter changes](../cli/src/lab/parameter.rs) and [collection and guard patterns](../cli/src/lab/idioms.rs). | Includes `as_mut`, `as_deref_mut`, `&str`, slices, `split_at_mut`, `retain`, `get_or_insert_with` and scoping a guard before suspension. C01, C03, C11, C13, C21, C23 and C40. Drop timing, ordering and public contracts need review. The search tries at most six candidate patches per error. |
 | BM-017 | [Traverse syntax](../cli/src/lab/syntax.rs) for control flow, respect nested closures, return the existing owned local where possible, handle single-line reorder candidates and distinguish repeated use from an ordinary move. Disclose possible allocation on cache hits. | C24, C30b, C55 and [generator tests](../cli/tests/lab.rs). A string containing `?` or `return` has no control-flow effect. Expansion inside an arbitrary macro is outside this syntax analysis. |
@@ -65,6 +70,21 @@ The unsafe conclusion would be that an accepted compiler trial gives all three c
 - **Workspace integrity.** Private copies avoid sharing writable compiler files with the developer’s cache. Copying can use more temporary space. A warm clean run with no eligible trials needs no scratch copy. The cache and mirror have bounded budgets. See [storage and trust](../SECURITY.md).
 - **Compatibility.** Build this CLI with Rust 1.89 or newer. Check the target project’s declared Rust version before suggesting `get_disjoint_mut`, which requires Rust 1.86. Use the supported slice split where possible. Retain the old `--tests` spelling for existing scripts. The [version 4 protocol](Protocol.md) and exit status 3 make changed behavior explicit.
 - **Evidence.** A typed label helps a developer choose. It cannot certify equivalence. Behavioral assertions, compiler scopes and an independent changed-token estimate answer different questions. Unclassified changes receive no credit for being cheap.
+
+## Release decisions
+
+| Review stage | Judgment |
+| --- | --- |
+| A · Internal use | Ready for the owner’s trusted checkouts. The [safety cases](../bench/safety/README.md) include refusals and incorrect default choices from the previous build. A passing case does not cover all possible inputs. |
+| B · Private external beta | Wait for the two-week owner trial. The [local log](../bench/field/README.md) is optional. It has no network calls. |
+| C · Public preview | Keep on hold. The project-change and hard cost targets are still below threshold. The study, licensing and packaging decisions remain open. |
+| D · Production | Longitudinal evidence would require real public use. Automated benchmarks do not supply it. |
+
+### Where another engineering pass would help
+
+1. **Check what a person would have changed.** Ask the developer to record their intended fix before showing alternatives. In the inventory example a maintainer who owns every consumer may prefer the lifetime change. A dependency user may only be able to change the caller. A global ordering cannot infer these constraints.
+2. **Investigate cost separately from correctness.** On the project examples four working first choices have no independent cost classification. Review them against a new set of examples with costs assigned in advance. Keep the current score. Rewarding a transformation because BorrowMap itself labels it cheap would invalidate the comparison.
+3. **Collect failures outside the test set.** Look for a real caller the workspace check missed, an edit that changed an observable result, or a mistaken interpretation of the report. Turn each confirmed issue into a minimal, shareable regression with permission. Keep future evaluation inputs separate from the development set.
 
 ## What remains gated
 

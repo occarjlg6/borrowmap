@@ -76,3 +76,16 @@ python3 bench/real/review_actions.py cli/target/release/cargo-borrowmap --output
 The LSP client requests quick fixes at the primary and related ranges in each of the 40 saved reductions. It resolves lazy actions and hashes the result of supported inline, single-document edits without writing them or executing server commands. The [archive reader](../evaluate.py) joins the results by corpus digest and case ID. Missing diagnostics and unsupported actions exclude a case from the comparison. A zero-edit result means the server returned no comparable quick fix at the requested ranges. Other assists, multi-file commands, editor integrations and human reasoning remain outside this measurement.
 
 The [second command](review_actions.py) repeats the comparison for 55 reconstructed challenges with errors in editable source. It runs each project independently and stops before applying any proposal. It uses the diagnostic associated with choice 1 or the first diagnostic when there is no choice. A quick fix for one error can leave several others. This panel excludes the generated-source challenge, clean cases, target-selection controls and the two extra regressions. Its denominator differs in composition from the review’s original failing set. [The safety suite](../safety/README.md) separately checks behavior or the expected refusal.
+
+### Repeated editor observations
+
+Indexing can affect which code actions the server returns. The client waits for the rust-analyzer server status to report that indexing is complete, waits for any ongoing compiler checks and requests the actions for each recorded range. If indexing invalidates a query with LSP `ContentModified`, it restarts that query, including deferred resolution, up to three attempts. Other failures, unresolved attempts and a failed server exit stop the run. Use the matching server with `rust-src` installed.
+
+To give the editor credit for every inline quick fix seen across repeated measurements, save each individual run and pass the earlier files with `--include`. For example, run
+
+```sh
+python3 bench/real/review_actions.py cli/target/release/cargo-borrowmap --output bench/.cache/first.json
+python3 bench/real/review_actions.py cli/target/release/cargo-borrowmap --include bench/.cache/first.json --output bench/.cache/review-actions.json
+```
+
+[Aggregation](overlap.py) requires identical case IDs, diagnostic codes, source hashes and server version. The file keeps the raw current observation in `rows` and earlier editor data in `editor_repeats`. Only the current executable provides the proposed edit. Repeated actions count once per unique resulting document. A missing diagnostic or unsupported action excludes that comparison. The archive reader recomputes the union and checks the [behavior replay](../safety/README.md#when-the-usual-tools-offered-no-edit) independently.

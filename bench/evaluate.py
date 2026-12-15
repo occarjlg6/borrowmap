@@ -8,10 +8,13 @@ Use --repeat on a trusted evaluation machine, with an independent operator for
 """
 
 import argparse
+from collections import Counter
 import hashlib
-import os
 import json
+import math
+import os
 from pathlib import Path
+import statistics
 import subprocess
 import sys
 
@@ -21,7 +24,7 @@ DAILY = BENCH / "everyday" / "results"
 HARD = BENCH / "hard"
 RELEASE = ROOT / "cli/target/release/cargo-borrowmap"
 sys.path.insert(0, str(BENCH))
-from cost import RUBRIC
+from cost import RUBRIC, UNRATED
 from safety.run import ALL_CASES
 from safety import history
 from real import overlap
@@ -42,7 +45,8 @@ def scorecard(daily, verified, hard, singles=None):
     """Distinguish diagnostic removal from a successful isolated check."""
     require(daily["binary"] == hard["binary"] == verified["binary"], "build mismatch")
     require(daily["split"] == hard["split"] == verified["split"], "split mismatch")
-    require(daily["versions"]["rustc"] == hard["rustc"], "toolchain")
+    require(daily["versions"] == verified["versions"] and daily["versions"]["rustc"] == hard["rustc"],
+            "replay toolchain")
     components = [daily, verified, hard] + ([singles] if singles else [])
     rubric = daily.get("rubric", "legacy")
     require(all(c.get("rubric", "legacy") == rubric for c in components), "mixed cost rubrics")
@@ -58,6 +62,8 @@ def scorecard(daily, verified, hard, singles=None):
     if singles is not None:
         require(daily["binary"] == singles["binary"], "singleton build")
         require(daily["split"] == singles["split"], "singleton split")
+        require(singles["versions"] == daily["versions"] and singles["through"] == daily["through"],
+                "singleton toolchain or families")
         require(singles["batch"] == 1, "singleton batch")
         require(singles["overall"]["wait_n"] == d["cases"], "one timing per mutation")
         require(singles["overall"]["errors"] == d["errors"], "singleton error totals")
@@ -123,6 +129,30 @@ def repeat(holdout, singles, resume):
     return result
 
 
+def validate_timings(case, sample):
+    """Check each paired observation before accepting a performance summary."""
+    warm = ["check", "borrowmap", "show"]
+    cold = ["clean"] if case in ("W4", "W5", "W6") else []
+    expected = cold + ["first-broken"] + warm * 20
+    runs = sample["runs"]
+    require([tag for tag, _ in runs] == expected, f"{case} incomplete timing pairs")
+    medians, latency = {}, {}
+    for name in dict.fromkeys(expected):
+        rows = [data for tag, data in runs if tag == name]
+        require(all(row.keys() == rows[0].keys() and {"time_s", "rustc"} <= row.keys()
+                    and all(type(v) in (float, int) and math.isfinite(v) and v >= 0 for v in row.values())
+                    for row in rows), f"{case} inconsistent {name} readings")
+        medians[name] = {k: statistics.median(row[k] for row in rows) for k in rows[0]}
+        if name in warm:
+            times = sorted(row["time_s"] for row in rows)
+            # For 20 ordered observations, the nearest-rank 95th percentile is the 19th.
+            latency[name] = {"n": len(rows), "p95_s": times[18]}
+        if name == "show":
+            require(all(row["rustc"] == 0 for row in rows), f"{case} preview called rustc")
+    require(medians == sample["medians"] and latency == sample["latency"],
+            f"{case} timing summary disagrees with observations")
+
+
 def scale_targets(rows):
     require(set(rows) == {"W1", "W2", "W3", "W4", "W5"}, "incomplete scale panel")
     timings = {case: result["medians"] for case, result in rows.items()}
@@ -140,6 +170,24 @@ def scale_targets(rows):
     }
 
 
+def qualification(row):
+    """Independently rederive the decision from the observation, without using its label."""
+    if not row["offered"]:
+        require(not row["compiles"] and row["behavior"] == "no_offer", "invalid missing offer")
+        return "no_offer"
+    if not row["compiles"] or row["behavior"] != "passed":
+        return "failed"
+    estimated, reference = row.get("estimated_cost"), row.get("reference_cost")
+    require(type(estimated) is int and 0 <= estimated <= UNRATED and
+            type(reference) is int and 0 <= reference < UNRATED and
+            type(row.get("same_as_hint")) is bool, "missing cost or hint comparison")
+    if row["same_as_hint"]:
+        return "same_as_hint"
+    if estimated == UNRATED:
+        return "unrated"
+    return "above_reference" if estimated > reference else "qualified"
+
+
 def contracts(path, name, size, digest, rustc, *, prior=False):
     panel = load(path)
     require(panel["panel"] == name and panel["binary"] == digest and panel["rubric"] == RUBRIC
@@ -151,6 +199,8 @@ def contracts(path, name, size, digest, rustc, *, prior=False):
     require(counts["read"] == sum(row["read"] for row in rows) == size, f"{name} coverage")
     require(counts["offered"] == sum(row["offered"] for row in rows), f"{name} offers")
     if name != "upstream":
+        require(all(row["qualified"] is (qualification(row) == "qualified") for row in rows),
+                f"{name} qualification contradicts underlying data")
         passed = sum(row["behavior"] == "passed" and row["compiles"] for row in rows)
         require(passed == counts["behavior_passed"] and counts["regressions"] == counts["offered"] - passed,
                 f"{name} behavioral counts")
@@ -237,9 +287,13 @@ def review_overlap(panel, digest, version):
     require(panel["binary"] == digest and panel["version"] == version, "review comparison build")
     rows = panel["rows"]
     require(sorted(r["id"] for r in rows) == overlap.ELIGIBLE, "review comparison case IDs")
-    counts = overlap.summarize(rows)
+    counts = overlap.summarize(overlap.pooled(panel))
     require(counts == panel["counts"], "review comparison counts")
-    return {"analyzer": version, **counts}
+    result = {"analyzer": version, **counts}
+    if panel.get("editor_repeats"):
+        result["with_edits_by_run"] = [sum(bool(r["edits"]) for r in data["rows"])
+                                       for data in [panel, *panel["editor_repeats"]]]
+    return result
 
 
 def published_package(data, digest, rustc):
@@ -247,8 +301,7 @@ def published_package(data, digest, rustc):
     result = data["samples"]["W6"]
     require(result["package"] == published.NAME and result["sha256"] == published.SHA256
             and result["restored"] and result["package_files"] > 0, "W6 archive round trip")
-    require(all(result["latency"][action]["n"] == 20 for action in ("borrowmap", "check", "show")),
-            "W6 sample count")
+    validate_timings("W6", result)
     return {k: v for k, v in result.items() if k != "runs"}
 
 
@@ -264,6 +317,8 @@ def production_sample(*panels):
 
 def evidence(out, protected, archived=False):
     paired = load(out / "scale.json")
+    for case, sample in paired["samples"].items():
+        validate_timings(case, sample)
     digest = paired["binary"]
     rustc = paired["rustc"]
     oracle = load(out / "safety.json")
@@ -278,6 +333,7 @@ def evidence(out, protected, archived=False):
         "safety_passed": len(oracle["passed"]), "behavioral_contracts": panel["counts"],
         "change_analogues": changes["counts"], "replication": repeat_panel["counts"],
         "combined_project_examples": production_sample(changes, repeat_panel),
+        "project_outcomes": dict(Counter(qualification(r) for p in (changes, repeat_panel) for r in p["rows"])),
         "scale": {k: v["medians"] for k, v in paired["samples"].items()},
         "latency": {k: v["latency"] for k, v in paired["samples"].items()},
         "extra_warm_disk_run": {k: paired["samples"][k]["extra_warm_disk_run"] for k in ("W4", "W5")},
@@ -307,12 +363,15 @@ def evidence(out, protected, archived=False):
         result["upstream_compile_only"] = upstream["counts"]
         analyzer = load(out / "analyzer.json")
         result["quickfix_comparison"] = quickfix_comparison(panel, analyzer)
-        result["review_overlap"] = review_overlap(load(out / "review-actions.json"), digest, analyzer["version"])
+        actions = load(out / "review-actions.json")
+        result["review_overlap"] = review_overlap(actions, digest, analyzer["version"])
         earlier = previous_run(out, [panel, changes, repeat_panel, upstream], rustc)
         earlier.update(previous_technical(out, earlier["binary"], rustc))
-        earlier["safety_comparison"] = historical_safety(
-            load(out / "original-history.json"), earlier["binary"], rustc, prior=True)
-        result["safety_comparison"] = historical_safety(load(out / "history.json"), digest, rustc)
+        prior_history, current_history = load(out / "original-history.json"), load(out / "history.json")
+        earlier["safety_comparison"] = historical_safety(prior_history, earlier["binary"], rustc, prior=True)
+        result["safety_comparison"] = historical_safety(current_history, digest, rustc)
+        result["without_structured_edits"] = overlap.behavior_without_edits(
+            prior_history, current_history, {"rows": overlap.pooled(actions)})
         result["previous_build"] = earlier
         result["published_package"] = published_package(load(out / "published.json"), digest, rustc)
     return result

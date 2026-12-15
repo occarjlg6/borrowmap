@@ -1,6 +1,6 @@
 {
-  "command": "python3 bench/everyday/run.py --split holdout --batch 1 --out bench/.cache/holdout/single.json --resume",
-  "binary": "8b22c82f1c1e997622e2caed4fce2613746dce9d41e2b1f2cc38227d6cc410e4",
+  "command": "python3 bench/everyday/run.py --split holdout --batch 1 --out bench/.cache/holdout/single.json",
+  "binary": "cdba6676c407cabe1780c868ddc0f25e1afb12b48650d08775fa658436ee38b3",
   "rubric": "changed-tokens-v2",
   "versions": {
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
@@ -25,7 +25,7 @@
     "worse_pct": 0.0,
     "new_pct": 11.6,
     "exact_pct": 87.9,
-    "wait_median_s": 1.815,
+    "wait_median_s": 1.936,
     "wait_n": 224
   },
   "targets": {
@@ -45,7 +45,7 @@
       "worse_pct": 0.0,
       "new_pct": 23.3,
       "exact_pct": 83.3,
-      "wait_median_s": 2.009,
+      "wait_median_s": 2.056,
       "wait_n": 30
     },
     "hyperfine": {
@@ -64,7 +64,7 @@
       "worse_pct": 0.0,
       "new_pct": 33.3,
       "exact_pct": 88.9,
-      "wait_median_s": 0.743,
+      "wait_median_s": 0.767,
       "wait_n": 9
     },
     "syn": {
@@ -83,7 +83,7 @@
       "worse_pct": 0.0,
       "new_pct": 3.6,
       "exact_pct": 100.0,
-      "wait_median_s": 2.084,
+      "wait_median_s": 2.291,
       "wait_n": 55
     },
     "regex-syntax": {
@@ -102,7 +102,7 @@
       "worse_pct": 0.0,
       "new_pct": 0.0,
       "exact_pct": 75.0,
-      "wait_median_s": 1.502,
+      "wait_median_s": 1.462,
       "wait_n": 4
     },
     "regex-automata": {
@@ -121,7 +121,7 @@
       "worse_pct": 0.0,
       "new_pct": 3.7,
       "exact_pct": 66.7,
-      "wait_median_s": 1.369,
+      "wait_median_s": 1.486,
       "wait_n": 27
     },
     "tokio": {
@@ -140,7 +140,7 @@
       "worse_pct": 0.0,
       "new_pct": 3.7,
       "exact_pct": 100.0,
-      "wait_median_s": 2.785,
+      "wait_median_s": 2.82,
       "wait_n": 27
     },
     "tower": {
@@ -159,7 +159,7 @@
       "worse_pct": 0.0,
       "new_pct": 0.0,
       "exact_pct": 85.0,
-      "wait_median_s": 0.972,
+      "wait_median_s": 1.133,
       "wait_n": 20
     },
     "hyper": {
@@ -178,7 +178,7 @@
       "worse_pct": 0.0,
       "new_pct": 16.7,
       "exact_pct": 83.3,
-      "wait_median_s": 0.977,
+      "wait_median_s": 1.039,
       "wait_n": 12
     },
     "h2": {
@@ -197,7 +197,7 @@
       "worse_pct": 0.0,
       "new_pct": 0.0,
       "exact_pct": 100.0,
-      "wait_median_s": 2.051,
+      "wait_median_s": 1.924,
       "wait_n": 12
     },
     "clap_builder": {
@@ -216,7 +216,7 @@
       "worse_pct": 0.0,
       "new_pct": 35.7,
       "exact_pct": 78.6,
-      "wait_median_s": 0.999,
+      "wait_median_s": 1.014,
       "wait_n": 28
     }
   },

@@ -37,3 +37,9 @@ python3 bench/safety/history.py "$BINARY" --output bench/.cache/history.json
 ```
 
 It runs 39 single-choice programs in fresh projects. For each, it applies number 1, runs the binary and compares its output with the fixture’s expected output. It separately measures the two mixed cases, two library edits and a clean crate with valid and dangling links. In a library case it specifically tries the receiver edit if offered and independently checks the full workspace. In the mixed cases it compares the reported remaining count with Cargo’s actual error count after applying one patch. Only code in the repository’s synthetic fixtures runs.
+
+### When the usual tools offered no edit
+
+The history replay also checks the unchanged single-file program with `cargo check --offline --message-format=json`, including the feature flag for C46. It uses a separate temporary directory with the same manifest and source bytes. Any suggested replacement on any diagnostic, including a deletion or an uncertain suggestion, counts as an available compiler edit. The replay records SHA-256 digests of the input and actual file after applying the first choice.
+
+The [editor comparison](../real/README.md#repeated-editor-observations) uses those input digests to join both versions and rust-analyzer. The current build’s applied source must agree with its independently replayed diff in the editor experiment. `without_structured_edits` counts expected outputs preserved in the subset where the compiler returned no text change and the editor returned no comparable quick fix in any included run. This deliberately ignores stylistic differences between suggestions. It makes no claim about how useful a plain-text hint, refactoring command, documentation or another editor might have been.

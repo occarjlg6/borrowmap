@@ -12,7 +12,7 @@
     "errors_with_passing_hint": 9,
     "references": 30
   },
-  "binary": "8b22c82f1c1e997622e2caed4fce2613746dce9d41e2b1f2cc38227d6cc410e4",
+  "binary": "cdba6676c407cabe1780c868ddc0f25e1afb12b48650d08775fa658436ee38b3",
   "version": "cargo-borrowmap 0.3.0",
   "runs": {
     "default": {
@@ -23,7 +23,7 @@
         "cheapest": 16,
         "worse": 1,
         "new": 9,
-        "wait": 0.2707,
+        "wait": 0.2516,
         "accepted": 36,
         "unrated": 8,
         "matching_first": 10,
@@ -36,7 +36,7 @@
         "cheapest": 16,
         "worse": 1,
         "new": 9,
-        "wait": 3.8291,
+        "wait": 3.6783,
         "accepted": 36,
         "unrated": 8,
         "matching_first": 10,

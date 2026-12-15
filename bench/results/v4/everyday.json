@@ -1,6 +1,6 @@
 {
-  "command": "python3 bench/everyday/run.py --split holdout --out bench/.cache/holdout/everyday.json --resume",
-  "binary": "8b22c82f1c1e997622e2caed4fce2613746dce9d41e2b1f2cc38227d6cc410e4",
+  "command": "python3 bench/everyday/run.py --split holdout --out bench/.cache/holdout/everyday.json",
+  "binary": "cdba6676c407cabe1780c868ddc0f25e1afb12b48650d08775fa658436ee38b3",
   "rubric": "changed-tokens-v2",
   "versions": {
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
@@ -25,7 +25,7 @@
     "worse_pct": 0.0,
     "new_pct": 11.6,
     "exact_pct": 87.9,
-    "wait_median_s": 6.325,
+    "wait_median_s": 8.23,
     "wait_n": 18
   },
   "targets": {
@@ -45,7 +45,7 @@
       "worse_pct": 0.0,
       "new_pct": 23.3,
       "exact_pct": 83.3,
-      "wait_median_s": 5.682,
+      "wait_median_s": 8.925,
       "wait_n": 3
     },
     "hyperfine": {
@@ -64,7 +64,7 @@
       "worse_pct": 0.0,
       "new_pct": 33.3,
       "exact_pct": 88.9,
-      "wait_median_s": 2.53,
+      "wait_median_s": 3.435,
       "wait_n": 2
     },
     "syn": {
@@ -83,7 +83,7 @@
       "worse_pct": 0.0,
       "new_pct": 3.6,
       "exact_pct": 100.0,
-      "wait_median_s": 9.508,
+      "wait_median_s": 12.282,
       "wait_n": 3
     },
     "regex-syntax": {
@@ -102,7 +102,7 @@
       "worse_pct": 0.0,
       "new_pct": 0.0,
       "exact_pct": 75.0,
-      "wait_median_s": 4.476,
+      "wait_median_s": 7.734,
       "wait_n": 1
     },
     "regex-automata": {
@@ -121,7 +121,7 @@
       "worse_pct": 0.0,
       "new_pct": 3.7,
       "exact_pct": 66.7,
-      "wait_median_s": 8.229,
+      "wait_median_s": 10.16,
       "wait_n": 2
     },
     "tokio": {
@@ -140,7 +140,7 @@
       "worse_pct": 0.0,
       "new_pct": 3.7,
       "exact_pct": 100.0,
-      "wait_median_s": 22.615,
+      "wait_median_s": 25.711,
       "wait_n": 2
     },
     "tower": {
@@ -159,7 +159,7 @@
       "worse_pct": 0.0,
       "new_pct": 0.0,
       "exact_pct": 85.0,
-      "wait_median_s": 3.088,
+      "wait_median_s": 3.769,
       "wait_n": 1
     },
     "hyper": {
@@ -178,7 +178,7 @@
       "worse_pct": 0.0,
       "new_pct": 16.7,
       "exact_pct": 83.3,
-      "wait_median_s": 7.734,
+      "wait_median_s": 8.725,
       "wait_n": 1
     },
     "h2": {
@@ -197,7 +197,7 @@
       "worse_pct": 0.0,
       "new_pct": 0.0,
       "exact_pct": 100.0,
-      "wait_median_s": 7.362,
+      "wait_median_s": 9.13,
       "wait_n": 2
     },
     "clap_builder": {
@@ -216,7 +216,7 @@
       "worse_pct": 0.0,
       "new_pct": 35.7,
       "exact_pct": 78.6,
-      "wait_median_s": 15.08,
+      "wait_median_s": 17.366,
       "wait_n": 1
     }
   },

@@ -3,7 +3,7 @@
   "rubric": "changed-tokens-v2",
   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
   "corpus": "baa79b30210b7448f0bb6b79e325e8a70d12ea32416d8ed8897a30af9b34f752",
-  "binary": "8b22c82f1c1e997622e2caed4fce2613746dce9d41e2b1f2cc38227d6cc410e4",
+  "binary": "cdba6676c407cabe1780c868ddc0f25e1afb12b48650d08775fa658436ee38b3",
   "rows": [
     {
       "id": "tests/ui/borrowck/borrowck-escaping-closure-error-1.rs",

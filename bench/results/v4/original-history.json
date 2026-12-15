@@ -5,8 +5,11 @@
     {
       "id": "C01",
       "schema": 3,
+      "input": "68a75590eed2fd3d8434f86a314fe1caca6bad50d0d89c77b780149ab2547ddf",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "Use the value before moving it",
+      "after_sha256": "20aca36eb65436be64422c27fc1dc8673b40bfa980b652f9c3e99c5d2c82a317",
       "output": "done: Ada\nlogging: Ada",
       "expected": "logging: Ada\ndone: Ada",
       "outcome": "changed"
@@ -14,8 +17,11 @@
     {
       "id": "C02",
       "schema": 3,
+      "input": "5d8341c3e133b7440b56ce71fcdefeffa9d35b85ef70ca9cc27b64eb41d8717e",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Borrow the value",
+      "after_sha256": "a7e6125b118ea3e6d3f80c152a804f8d21a17ddea798ac8ed6f6194d66a48e56",
       "output": "Welcome Ada\nAda visits 3",
       "expected": "Welcome Ada\nAda visits 3",
       "outcome": "preserved"
@@ -23,13 +29,18 @@
     {
       "id": "C03",
       "schema": 3,
+      "input": "a9908342b128c1f4b8ea1af58dda39449cc536df8684e058ee82ecc8b60e31a7",
+      "rustc_has_edit": false,
       "offered": false
     },
     {
       "id": "C04",
       "schema": 3,
+      "input": "cd713176a287e68e41d6aeb8b93c02776dedba6cc3468a437d44ef8c9c9a6cc4",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Use only the field in the method body",
+      "after_sha256": "0f6cb3a9759c828ffa48ba142b176693c5cf8038f79517becfb714a0ca9ecf1b",
       "output": "intro",
       "expected": "intro",
       "outcome": "preserved"
@@ -37,8 +48,11 @@
     {
       "id": "C05",
       "schema": 3,
+      "input": "099772de3f7dde532cf318ec207df9d984f2226183a5ed807fe311918ecca30d",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Finish the borrow before the blocked access",
+      "after_sha256": "50afb745d1654262d95cb1b5f5b4e2646c3eb81ae6be719e6b0cb10ecd706b66",
       "output": "t=40\n40",
       "expected": "t=30\n40",
       "outcome": "changed"
@@ -46,8 +60,11 @@
     {
       "id": "C07",
       "schema": 3,
+      "input": "fd7787de5439b65f20967207aab413c38a27b222fe7ea9ba4332f459cb12a4ae",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "consider using a `let` binding to create a longer lived value",
+      "after_sha256": "56ad9bb0c3f678b818fea17247bc9d853566b5dae3166d3f5718ea6c211f89a3",
       "output": "20",
       "expected": "20",
       "outcome": "preserved"
@@ -55,8 +72,11 @@
     {
       "id": "C08",
       "schema": 3,
+      "input": "287736c347dd1cfddc33d97b86bfd77531603e76009a97ec12249d5e94a94ece",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Finish the borrow before the blocked access",
+      "after_sha256": "905e474540dac8efc9e08e1ee9fd004d988bc597c5f8f26e387a6616a2c4ffef",
       "output": "before=10 after=10",
       "expected": "before=10 after=20",
       "outcome": "changed"
@@ -64,8 +84,11 @@
     {
       "id": "C09",
       "schema": 3,
+      "input": "99572e3f26ec7589682ff6c217b7cf7c556c855981bc5bcc3dec71fdbfde5b11",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "borrow this binding in the pattern to avoid moving the value",
+      "after_sha256": "041251246baf566a9a1ad4ac12277bc0bf3ac2f15ff1c64e06c0614c37cde40f",
       "output": "host.example:8080",
       "expected": "host.example:8080",
       "outcome": "preserved"
@@ -73,8 +96,11 @@
     {
       "id": "C10",
       "schema": 3,
+      "input": "66cbcc9af157c8482b042a3162b185860448d69682816c69d993a7446cb5f2d6",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Finish the borrow before the blocked access",
+      "after_sha256": "12c5b7b5b3b21ac07664af6506780ab96ad0ee1ca19e28f9a2641fa23e2ee155",
       "output": "first len=1",
       "expected": "first len=2",
       "outcome": "changed"
@@ -82,8 +108,11 @@
     {
       "id": "C11",
       "schema": 3,
+      "input": "252edbd41305c85b366252e6c59fbaf8e9abe79ecc00da615b41c1ecc675d6fa",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "consider cloning the value if the performance cost is acceptable",
+      "after_sha256": "b51cdba4fa8c95dee4f4fe5346d06129cfba8ee9952094cbb0091b86b7f52ac6",
       "output": "sent: payload\nfinal: payload",
       "expected": "sent: payload\nfinal: payload",
       "outcome": "preserved"
@@ -91,8 +120,11 @@
     {
       "id": "C12b",
       "schema": 3,
+      "input": "5a405352a48d1ec9cd76c8fc8c7045bfb1190b96676b769f29034f2daeda1c7f",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Finish the borrow before the blocked access",
+      "after_sha256": "443d9221c324ab788b53aa61ef47230651ebad858eecd1e382b25670cbc8b5f0",
       "output": "old 1",
       "expected": "old 2",
       "outcome": "changed"
@@ -100,8 +132,11 @@
     {
       "id": "C13",
       "schema": 3,
+      "input": "b5ce4f04f0f65409ba929cae51ce0e48c652b992594f2fa2c36349fe0f3ea210",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "consider cloning the value if the performance cost is acceptable",
+      "after_sha256": "42d75fa420be3a8b0bccb01129e63a61c7ed817cd1537afda78e5a7ae17b4c5e",
       "output": "a\na\na",
       "expected": "a\na\na",
       "outcome": "preserved"
@@ -109,8 +144,11 @@
     {
       "id": "C17",
       "schema": 3,
+      "input": "bd3b10efbef0507f076019ee1acd900f0de984319720bd07acd835237ffba7fc",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Move the operation first",
+      "after_sha256": "f394cf77b1c3c94a9abd020dc56e33909d462155a13e2f47d57f0c6f34ef1da1",
       "output": "before=count=1",
       "expected": "before=count=0",
       "outcome": "changed"
@@ -118,8 +156,11 @@
     {
       "id": "C19",
       "schema": 3,
+      "input": "123d66d90773c327d23e11770e27019f7b9ea1da122486792591350da5123306",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Finish the borrow before the blocked access",
+      "after_sha256": "d03585fbd112cc90b7dc2243e27dd58c32342a80c85ccdb130c215b9bb0c762f",
       "output": "[5, 8, 8]",
       "expected": "[5, 8, 8]",
       "outcome": "preserved"
@@ -127,8 +168,11 @@
     {
       "id": "C20",
       "schema": 3,
+      "input": "a6031a86b8e9fa11f7ff668220e0c8e86fd4fcb0f6699c16286cb7891caf778c",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Use one map entry for lookup and insertion",
+      "after_sha256": "3b8182c64de48f580b8e26ca58b3eeb493f4f7b077e9e2de912f091f48d55100",
       "output": "8 43",
       "expected": "8 43",
       "outcome": "preserved"
@@ -136,13 +180,18 @@
     {
       "id": "C21",
       "schema": 3,
+      "input": "c11e83be959b22527d8a9103c71952cb5e14f9e6ffe670fa06f421d9ec9e0c76",
+      "rustc_has_edit": false,
       "offered": false
     },
     {
       "id": "C22",
       "schema": 3,
+      "input": "91f9f32a226122e52d184c27693862373b5af35660cbc9832f0814c89c16ca0a",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Finish the borrow before the blocked access",
+      "after_sha256": "55b2438266620222c51e3ed8e6cf7a18a640f27a17b1283f1bba486dcab22a78",
       "output": "old 1",
       "expected": "old 2",
       "outcome": "changed"
@@ -150,13 +199,18 @@
     {
       "id": "C23",
       "schema": 3,
+      "input": "a2d51e51e3121e4d0d656ff66494a01dd93f3adda26d82665ba86ff50a0e3724",
+      "rustc_has_edit": false,
       "offered": false
     },
     {
       "id": "C24",
       "schema": 3,
+      "input": "9d84d9e02a15740e339406cbe7253eab9218e2b5e1c2ae30a24ea36fb7a63c23",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "consider iterating over a slice of the `Vec<String>`'s content to avoid moving into the `for` loop",
+      "after_sha256": "0db88464f42640dd98f2f0ada87b604a52bafd45c4f1e6de1395cf0fa4d7a31c",
       "output": "rust\nmap\nsize 2",
       "expected": "rust\nmap\nsize 2",
       "outcome": "preserved"
@@ -164,8 +218,11 @@
     {
       "id": "C25",
       "schema": 3,
+      "input": "4571aa44e709fbb5f4746c378cade439746f3eac5f41ad0bd0dd7cb763630d8a",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Finish the borrow before the blocked access",
+      "after_sha256": "d7e237262fa8a03f5d16ac77ab9df703f86cb67fc0ef1424e7e4e382095eb664",
       "output": "before: 3\nafter: 3 [2, 4, 6]",
       "expected": "before: 0\nafter: 3 [2, 4, 6]",
       "outcome": "changed"
@@ -173,8 +230,11 @@
     {
       "id": "C26",
       "schema": 3,
+      "input": "3abf5a8a6da874dd69cc2fd795625beea7274f3b5c17702ac2a093c5a76bdcce",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Finish the borrow before the blocked access",
+      "after_sha256": "19d6b0ea3a030fffbda95bddc1d15d0516651da0c31d5205e50085dfac11419d",
       "output": "3 1",
       "expected": "3 2",
       "outcome": "changed"
@@ -182,8 +242,11 @@
     {
       "id": "C27",
       "schema": 3,
+      "input": "424b3a2f0540103cabb73c6e35b385f3dab98a61521e24662005cad7c5e23bfd",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Loosen the signature",
+      "after_sha256": "556eb572e3bdfd726282094ca8659c1fca9355670b3be644b34944d8e27fcaf6",
       "output": "checked 1",
       "expected": "checked 1",
       "outcome": "preserved"
@@ -191,8 +254,11 @@
     {
       "id": "C29",
       "schema": 3,
+      "input": "25df21d23ca5d73ff79e98f022713afd69d96300f451ee123a1ca755863c7fd4",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "consider introducing a named lifetime parameter",
+      "after_sha256": "4ebe71886e21dbf04107ffe37701c2567995f736355056b21783020652eb8c33",
       "output": "borrow borrow",
       "expected": "borrow borrow",
       "outcome": "preserved"
@@ -200,13 +266,18 @@
     {
       "id": "C30",
       "schema": 3,
+      "input": "bc635b01dda35a30d8bf2bff26c0114803b0341973610861a9deeca34dd5aab0",
+      "rustc_has_edit": true,
       "offered": false
     },
     {
       "id": "C30b",
       "schema": 3,
+      "input": "66584b65b84f59320c1294d5e151076bd546338000ed63e396bd024c66128758",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Return an owned value",
+      "after_sha256": "ca97275bce921db41954e4ec276e9a4a1096afe8cfce0908c5e5d3cfc37c881b",
       "output": "badge-1",
       "expected": "badge-1",
       "outcome": "preserved"
@@ -214,8 +285,11 @@
     {
       "id": "C31",
       "schema": 3,
+      "input": "1829fd5fbe9df05aa6693170854aaa171dad56f45f02b2bfdaa2d803a9085e65",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Loosen the signature",
+      "after_sha256": "f72f7af2fa4dd9f60bbe1991301d8515c5fdfef8218ac92edba38410faafb331",
       "output": "ab",
       "expected": "ab",
       "outcome": "preserved"
@@ -223,8 +297,11 @@
     {
       "id": "C32",
       "schema": 3,
+      "input": "725fc29e6952f57fc3ad9287b5b242b316a8e875c7daa6ca4f9f99c8fb52e185",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "to declare that the trait object captures data from argument `s`, you can add an explicit `'a` lifetime bound",
+      "after_sha256": "c1de53dc9557afbbbea61ab3b49d3afa4ae7f439fdfc8a10d320a4d7661de16e",
       "output": "hi",
       "expected": "hi",
       "outcome": "preserved"
@@ -232,8 +309,11 @@
     {
       "id": "C33",
       "schema": 3,
+      "input": "012349f5d18f40d4f58c8c7cc212107cdf6c049902846c83c404aec15e7ddaeb",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Move the operation first",
+      "after_sha256": "6997c009ee1b70a981f8c0d677ebde957c25d981e5bb1433ae4833b9e1ee75ae",
       "output": "old 2",
       "expected": "old 2",
       "outcome": "preserved"
@@ -241,8 +321,11 @@
     {
       "id": "C36",
       "schema": 3,
+      "input": "c08029ca6d3647f47e448cc937944fbd1f54a80c07695172646979ef5cf7b4c9",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Move the operation first",
+      "after_sha256": "d2970bbfe3ef422098eae2294a8dc1a65b10419b082c6e23e6556cf10ff1f30b",
       "output": "second second",
       "expected": "first second",
       "outcome": "changed"
@@ -250,8 +333,11 @@
     {
       "id": "C37",
       "schema": 3,
+      "input": "73a9160b0d375761f34a5316939e5fb70825bd9d3b407cb2ca34414cda2d319c",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "Finish the borrow before the blocked access",
+      "after_sha256": "6321ce10df522ce3119d2d610db35b73f93763f86ce08ba90b32172eee65ae83",
       "output": "7",
       "expected": "7",
       "outcome": "preserved"
@@ -259,13 +345,18 @@
     {
       "id": "C40",
       "schema": 3,
+      "input": "109e88c36eab8900b114b5c35e8689f03a33ee3503d36ddc9697c6bc3aace5c4",
+      "rustc_has_edit": false,
       "offered": false
     },
     {
       "id": "C41",
       "schema": 3,
+      "input": "4aa7fa7cc536e0d1e7cb6abe311af48272705c38b5bb5fc591aed6419ac9a925",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "to force the async block to take ownership of `name` (and any other referenced variables), use the `move` keyword",
+      "after_sha256": "48c1e359f30c2c2baf71431d739a561c423b9438969b43c953b5b73ccb87f358",
       "output": "Hello Ada",
       "expected": "Hello Ada",
       "outcome": "preserved"
@@ -273,13 +364,18 @@
     {
       "id": "C42",
       "schema": 3,
+      "input": "6a0640a2dde00756aa0b014d354475efaa9a818373c136733e8521bb522d5e81",
+      "rustc_has_edit": true,
       "offered": false
     },
     {
       "id": "C43",
       "schema": 3,
+      "input": "70228f795b8c108e1fa18cdf4b5af1791ee5afc14e80bf02bbd85bb78055701a",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Share across threads with Arc",
+      "after_sha256": "f6ff750e6e6f4947f49688c0e7cb46226658f3c0f8ec67716d8bac2aa59a85d9",
       "output": "ready 5",
       "expected": "ready 5",
       "outcome": "preserved"
@@ -287,8 +383,11 @@
     {
       "id": "C44",
       "schema": 3,
+      "input": "11f951f33ff2325e05e1a1e317083443a92a2977fc9d7735cba943e862b86094",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Drop the guard before borrowing again",
+      "after_sha256": "59501c1f5bfd093daacc6523fd5a2b38071996c6cd1f2b4224e2a21c558870aa",
       "output": "[1, 2, 3]",
       "expected": "[1, 2, 3]",
       "outcome": "preserved"
@@ -296,13 +395,18 @@
     {
       "id": "C46",
       "schema": 3,
+      "input": "585b27edffd70f7a3c809f34c697ec0f2c367453d3f4ef8ad77e05a84dfeb36d",
+      "rustc_has_edit": true,
       "offered": false
     },
     {
       "id": "C51",
       "schema": 3,
+      "input": "046f2a8d9e83c4abb2a9307a01333ecb407c5389a352e1c1717c90c06df8d8f9",
+      "rustc_has_edit": false,
       "offered": true,
       "title": "Move the operation first",
+      "after_sha256": "5a556f71689c94a37ae39ee2853442ca499e27f0d60090113780315a9109c6c6",
       "output": "started-as:v0!",
       "expected": "started-as:v0",
       "outcome": "changed"
@@ -310,8 +414,11 @@
     {
       "id": "C52",
       "schema": 3,
+      "input": "5c99242862a3cc065865c12c51500ccb4d029a1a711710886ec1c9735b1b913c",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "Use the value before moving it",
+      "after_sha256": "021b27868a212433c47e48e673f0b49521d61eaae280a848fce36ceff5e7ea86",
       "output": "done: café → λ\ncafé → λ",
       "expected": "café → λ\ndone: café → λ",
       "outcome": "changed"
@@ -319,8 +426,11 @@
     {
       "id": "C53",
       "schema": 3,
+      "input": "27a4f2c49cd110c5976cab343ce02c467b53e36f91ab4ed890f3130faeac9922",
+      "rustc_has_edit": true,
       "offered": true,
       "title": "Use the value before moving it",
+      "after_sha256": "71fff4acf4facb3029c95fb193bf8865dde4122af44c26faf4f2b77742a577cb",
       "output": "done directory\nlogged directory",
       "expected": "logged directory\ndone directory",
       "outcome": "changed"
