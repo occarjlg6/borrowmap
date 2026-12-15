@@ -1,0 +1,337 @@
+//! Exercise the verification boundary with real, offline Cargo workspaces.
+use cargo_borrowmap::list;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+mod support;
+
+struct Project(PathBuf);
+impl Project {
+    fn new() -> Self {
+        Self(support::temp_dir("test evidence"))
+    }
+    fn put(&self, file: &str, body: &str) {
+        let path = self.0.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+    fn package(&self, path: &str, name: &str, deps: &str, code: &str) {
+        self.put(
+            &format!("{path}/Cargo.toml"),
+            &format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\n{deps}\n"),
+        );
+        self.put(&format!("{path}/src/lib.rs"), code);
+    }
+    fn run(&self, args: &[&str]) -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_cargo-borrowmap"))
+            .args(["--json", "--verify-tests", "--offline"])
+            .args(args)
+            .current_dir(&self.0)
+            .output()
+            .unwrap();
+        assert!(
+            matches!(out.status.code(), Some(0 | 1)),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+}
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn transitively_blocked_baselines_do_not_hide_a_working_fix() {
+    let dir = Project::new();
+    dir.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['base','app','client','unrelated']",
+    );
+    dir.package("base","base","","pub fn size(s:String)->usize {let _saved=s; s.len()}\n#[test] fn unit(){assert_eq!(size(\"hey\".into()),3);}");
+    dir.package(
+        "app",
+        "app",
+        "[dependencies]\nbase={path='../base'}",
+        "pub use base::size;\n#[test] fn unit(){ assert_eq!(size(String::new()),0); }",
+    );
+    dir.package(
+        "client",
+        "client",
+        "[dependencies]\napp={path='../app'}",
+        "#[test] fn unit(){assert_eq!(app::size(\"abc\".into()),3);}",
+    );
+    dir.package("unrelated", "unrelated", "", "#[test] fn unit() {}");
+    let r = dir.run(&["--workspace"]);
+    let b = &r["tests"];
+    assert_eq!(b["incomplete"], false, "{b}");
+    assert_eq!(b["skipped"], json!(["app", "base", "client"]));
+    assert_eq!(b["passed"], 1);
+    let first = &r["cases"][0]["fixes"][0];
+    assert_eq!(first["number"], 1, "{first}");
+    assert_eq!(first["tests"]["passed"], 4);
+    let r = dir.run(&["--test-scope=affected"]);
+    let tests = &r["cases"][0]["fixes"][0]["tests"];
+    assert_eq!(tests["ran"], json!(["app", "base", "client"]));
+    assert_eq!(tests["passed"], 3);
+    dir.put(
+        "client/src/lib.rs",
+        "#[test] fn unit(){assert_eq!(app::size(\"abc\".into()),4);}",
+    );
+    let r = dir.run(&["--test-scope", "affected"]);
+    for f in list(&r["cases"][0]["fixes"])
+        .iter()
+        .filter(|f| f["check"] == "ok")
+    {
+        assert!(f["number"].is_null());
+        assert_eq!(f["tests"]["new_failure_details"][0]["package"], "client");
+    }
+}
+
+#[test]
+fn workspace_features_and_explicit_test_limits() {
+    let d = Project::new();
+    d.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['app','stock','client']",
+    );
+    d.package(
+        "stock",
+        "stock",
+        "",
+        r#"
+pub struct Stock(pub bool);
+impl Stock { pub fn change(&mut self){self.0 = true;} }
+/// ```compile_fail
+/// let mut s=stock::Stock(false);
+/// let old = stock::label(&s,"value");
+/// s.change();
+/// println!("{old}");
+/// ```
+pub fn label<'a>(s:&'a Stock, word:&'a str) -> &'a str {
+    if s.0 { &word[..0] } else { word }
+}"#,
+    );
+    d.package(
+        "client",
+        "client",
+        "[dependencies]\nstock={path='../stock'}",
+        "#[test] fn worker() {assert!(!stock::Stock(false).0);}",
+    );
+    d.package(
+        "app",
+        "app",
+        "[features]\nlabels=[]\n[dependencies]\nstock={path='../stock'}",
+        r#"
+#[cfg(feature="labels")]
+pub fn receive(s:&mut stock::Stock, sku:&str)->String {
+    let before=stock::label(s,sku);
+    s.change();
+    format!("{before}")
+}
+#[test]
+fn old_value() { assert_eq!(receive(&mut stock::Stock(false),"A"),"A"); }
+"#,
+    );
+    let find = |r: &Value| {
+        list(&r["cases"][0]["fixes"])
+            .iter()
+            .find(|f| f["kind"] == "Signature")
+            .unwrap()
+            .clone()
+    };
+    for flags in [
+        &["--workspace", "-F", "labels"][..],
+        &["--features=app/labels"],
+        &[
+            "-p",
+            "app",
+            "--features",
+            "labels",
+            "--test-scope",
+            "workspace",
+        ],
+    ] {
+        let r = d.run(flags);
+        let b = &r["tests"];
+        assert_eq!(b["passed"], 2, "{b}");
+        assert_eq!(b["incomplete"], false);
+        let fix = find(&r);
+        assert!(fix["number"].is_null(), "{fix}");
+        let t = &fix["tests"];
+        assert_eq!(t["by_kind"]["doc"]["failed"], 1, "{t}");
+        assert_eq!(t["new_failure_details"][0]["package"], "stock");
+        assert_eq!(t["by_kind"]["unit"]["passed"], 2);
+        assert_eq!(t["ran"], json!(["app", "client", "stock"]));
+        assert_eq!(r["cases"][0]["fixes"][0]["number"], 1);
+    }
+    let f = find(&d.run(&["-p", "app", "-Flabels"]));
+    assert!(f["number"].is_null());
+    assert_eq!(f["tests"]["incomplete"], true);
+    assert_eq!(f["tests"]["ran"], json!(["app"]));
+    assert_eq!(f["tests"]["outside_selection"], json!(["stock"]));
+    assert!(!f["proof"].as_str().unwrap().contains("tests ok"));
+}
+
+#[test]
+fn broad_check_targets_do_not_drop_doctests_and_old_failures_are_distinct() {
+    let d = Project::new();
+    d.package(
+        ".",
+        "doc_only",
+        "",
+        r#"
+pub struct State(String);
+impl State {
+    fn peek(&self)->&str{&self.0}
+    fn clear(&mut self){self.0.clear();}
+}
+/// ```
+/// assert_eq!(doc_only::read(),"hello");
+/// ```
+pub fn read()->String{
+    let mut s=State("hello".into());
+    let old=s.peek();
+    s.clear();
+    format!("{old}")
+}
+#[test] fn smoke(){}
+"#,
+    );
+    for target in ["--tests", "--all-targets"] {
+        let r = d.run(&["--", target]);
+        let f = list(&r["cases"][0]["fixes"])
+            .iter()
+            .find(|f| f["kind"] == "EffectOrder")
+            .unwrap();
+        assert!(f["number"].is_null());
+        assert_eq!(f["tests"]["new_failures"], 1, "{f}");
+        assert_eq!(f["tests"]["new_failure_details"][0]["kind"], "doc");
+        assert_eq!(f["tests"]["by_kind"]["unit"]["passed"], 1);
+    }
+    let r = d.run(&["--unit-only"]);
+    let t = &r["cases"][0]["fixes"][0]["tests"];
+    assert_eq!(t["passed"], 1);
+    assert_eq!(t["doc_requested"], false);
+    assert!(!list(&t["notes"]).is_empty());
+    d.put("examples/stale.rs", "fn main(){let _:u32 = false;}");
+    let r = d.run(&[]);
+    let f = &r["cases"][0]["fixes"][0];
+    assert_eq!(f["number"], 1, "{f}");
+    assert_eq!(f["tests"]["passed"], 2);
+    assert!(!list(&f["tests"]["notes"]).is_empty());
+    let full = d.run(&["--all-targets"]);
+    // If the library fails first, Cargo does not even reach the
+    // example until a candidate is applied in the private copy.
+    assert!(full.to_string().contains("E0308"), "{full}");
+    assert!(list(&full["cases"][0]["fixes"])
+        .iter()
+        .all(|f| f["number"].is_null()));
+}
+
+#[test]
+fn identity_includes_real_targets_and_survives_doctest_line_shifts() {
+    let d = Project::new();
+    d.package(
+        ".",
+        "shift",
+        "",
+        r#"
+pub fn echo(s:String)->String {
+    s.clone(
+    )
+}
+/// ```
+/// assert_eq!(1,2);
+/// ```
+/// ```no_run
+/// panic!("not run");
+/// ```
+pub fn f() {}
+#[test] fn smoke(){ panic!("test from_log ... ok"); }
+#[test] #[ignore="not available"] fn manual(){}
+"#,
+    );
+    d.put("tests/a.rs", "#[test] fn smoke(){}");
+    d.put("tests/b.rs", "#[test] fn smoke(){panic!();}");
+    let r = d.run(&["audit"]);
+    let b = &r["tests"];
+    assert_eq!(b["incomplete"], false, "{b}");
+    assert_eq!(b["by_kind"]["doc"]["failed"], 1);
+    assert_eq!(b["by_kind"]["integration"]["failed"], 1);
+    assert_eq!(b["by_kind"]["unit"]["failed"], 1);
+    assert_eq!(b["ignored"], 1);
+    assert_eq!(b["passed"], 2);
+    assert!(list(&b["failure_details"])
+        .iter()
+        .any(|e| e["file"] == "tests/b.rs" && e["name"] == "smoke"));
+    let f = &r["cases"][0]["fixes"][0];
+    assert_eq!(f["number"], 1, "{f}");
+    assert_eq!(f["tests"]["new_failures"], 0);
+    assert_eq!(list(&f["tests"]["existing_failure_details"]).len(), 3);
+}
+
+#[test]
+fn custom_harness_and_test_build_errors_never_claim_a_green_suite() {
+    let d = Project::new();
+    d.package(
+        ".",
+        "custom",
+        "[[test]]\nname='script'\nharness=false",
+        "pub fn hello(){}",
+    );
+    d.put("tests/script.rs", "fn main(){println!(\"custom checks\");}");
+    let r = d.run(&[]);
+    let b = &r["tests"];
+    assert_eq!(b["incomplete"], false, "{b}");
+    assert_eq!(list(&b["custom"]).len(), 1);
+    assert!(b["summary"].as_str().unwrap().contains("Custom harness"));
+    d.put("tests/script.rs", "fn main(){std::process::exit(1);}");
+    let b = d.run(&[])["tests"].clone();
+    assert_eq!(b["incomplete"], true, "{b}");
+    assert!(!list(&b["errors"]).is_empty());
+    d.put("tests/script.rs", "fn main(){let _:bool=4;}");
+    d.put("src/lib.rs", "pub fn f(s:String)->String{s.clone()}");
+    let r = d.run(&["audit"]);
+    let f = &r["cases"][0]["fixes"][0];
+    assert!(f["number"].is_null());
+    assert!(
+        f["tests"]["before_errors"].to_string().contains("E0308"),
+        "{f}"
+    );
+}
+
+#[test]
+fn a_timeout_withholds_the_patch_and_stops_repeated_execution() {
+    let d = Project::new();
+    d.package(
+        ".",
+        "timeout",
+        "",
+        r#"
+pub fn length(s:String)->usize {let _moved=s; s.len()}
+#[test] fn too_slow(){std::thread::sleep(std::time::Duration::from_secs(8));}
+"#,
+    );
+    let r = d.run(&["--test-timeout", "1"]);
+    assert_eq!(
+        list(&r["trace"])
+            .iter()
+            .filter(|t| t["timed_out"] == true)
+            .count(),
+        1,
+        "{r}"
+    );
+    for f in list(&r["cases"][0]["fixes"])
+        .iter()
+        .filter(|f| f["check"] == "ok")
+    {
+        assert!(f["number"].is_null());
+        assert_eq!(f["tests"]["timed_out"], true);
+        assert_eq!(f["tests"]["incomplete"], true);
+    }
+}

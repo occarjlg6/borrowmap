@@ -11,6 +11,8 @@ import struct
 import subprocess as sp
 import sys
 import tempfile
+import signal
+import time
 import termios
 import threading
 
@@ -94,6 +96,32 @@ def main():
             rows = screen.splitlines()
             assert all(len(line) <= cols for line in rows[rows.index('  Local changes'):]), screen
             assert 'cargo borrowmap show 2' in '\n'.join(rows[-lines:])
+        # Keep the last authenticated report until a replacement is ready.
+        # The wrapper and its child are in Cargo's group, outside our session.
+        staller = Path(td) / 'stall'
+        staller.write_text('#!/bin/sh\ncase " $* " in *" --crate-name app "*) sleep 30;; esac\nexec "$@"\n')
+        staller.chmod(0o700)
+        proc = sp.Popen([binary, '--offline', '--verify-tests'], cwd=workspace, stdout=sp.DEVNULL,
+                        stderr=sp.PIPE, env=dict(env, RUSTC_WRAPPER=str(staller)))
+        try:
+            assert select.select([proc.stderr], [], [], 20)[0], 'No piped progress'
+            assert b'[borrowmap]' in proc.stderr.readline()
+            start = time.monotonic()
+            proc.send_signal(signal.SIGINT)
+            _, err = proc.communicate(timeout=5)
+            assert proc.returncode == 130 and b'stopped' in err, (err, proc.returncode)
+            assert time.monotonic() - start < 3
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        show = sp.run([binary, 'show', '1', '--report', receipt], cwd=workspace,
+                      env=env, capture_output=True, timeout=10)
+        assert not show.returncode and b'.to_owned()' in show.stdout, show
+        failed = sp.run([binary, '--', '--offline', '--bin', 'absent'], cwd=workspace,
+                        env=env, capture_output=True, timeout=10)
+        assert failed.returncode == 2, failed
+        sp.run([binary,'show','1','--report',receipt],cwd=workspace,env=env,capture_output=True,check=True)
         _, colored = capture(binary, workspace, [], env, stderr=False)
         assert re.search(rb'\x1b\[[\d;]+m', colored)
     print('Slow progress, quiet streams, NO_COLOR and 80×24 / 120×40 terminal layouts verified.')

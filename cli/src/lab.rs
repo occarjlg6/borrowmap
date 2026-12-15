@@ -274,6 +274,7 @@ pub(crate) struct Lab<'a> {
     probes: lens::Probes,
     hashes: BTreeMap<String, String>,
     flags: Vec<String>,
+    test_timeout_hit: bool,
     selected: Vec<String>,
     narrow: bool,
     reverse: std::cell::OnceCell<BTreeMap<String, scope::Packages>>,
@@ -384,6 +385,7 @@ impl<'a> Lab<'a> {
             meta,
             opt,
             flags,
+            test_timeout_hit: false,
             selected,
             narrow,
             reverse: std::cell::OnceCell::new(),
@@ -427,7 +429,7 @@ impl<'a> Lab<'a> {
         if self.root != self.scratch {
             command.env("CARGO_TARGET_DIR", self.scratch.join("target"));
         }
-        let out = terminal::run_command(&mut command, purpose, self.opt.json || self.opt.short)
+        let out = crate::runner::run(command, purpose, self.opt.json || self.opt.short, None)
             .map_err(|e| format!("Cannot run cargo check: {e}"))?;
         self.trace.push(json!({"command":format!("cargo {}",args.join(" ")),"purpose":purpose,"ms":now.elapsed().as_millis(),"ok":out.status.success()}));
         Ok(Execution { out })
@@ -895,11 +897,16 @@ impl Lab<'_> {
             ));
         }
         if self.opt.tests {
-            let selected = self.selected.clone();
             let after = self.with_edits(&job.c, |ctx| {
-                testing::run(ctx, Some(&job.c), &BTreeSet::new(), &selected)
+                testing::run(
+                    ctx,
+                    Some(&job.c),
+                    &BTreeSet::new(),
+                    None,
+                    "Test combined changes",
+                )
             })?;
-            let result = testing::delta(&plan.report["tests"], &after);
+            let result = testing::delta(&plan.report["tests"], &after, &job.c);
             if result["incomplete"] == true || result["new_failures"].as_u64().unwrap_or(0) > 0 {
                 return Err(format!(
                     "Combined changes failed verification. {}. No sources changed.",
@@ -913,13 +920,24 @@ impl Lab<'_> {
         let mut cache = BTreeMap::new();
         let mut jobs = self.cases(report, &mut cache)?;
         let mut seen = 0;
-        let selected = self.selected.clone();
         if self.opt.tests {
             let skipped = list(&report["failed_packages"])
                 .iter()
                 .map(|s| name(s).to_owned())
                 .collect();
-            report["tests"] = testing::run(self, None, &skipped, &selected)?;
+            let skipped = self.dependents(skipped);
+            let affected = (self.opt.test_scope == crate::args::TestScope::Affected).then(|| {
+                jobs.iter()
+                    .flat_map(|job| self.impact(&job.c))
+                    .collect::<scope::Packages>()
+            });
+            report["tests"] = testing::run(
+                self,
+                None,
+                &skipped,
+                affected.as_ref(),
+                "Tests before edits",
+            )?;
         }
         let active = proof::live(self, &jobs, report, &cache)?;
         let mut unique: BTreeMap<String, usize> = BTreeMap::new();
@@ -972,6 +990,8 @@ impl Lab<'_> {
         }
         let total = list(&report["cases"]).len();
         let mut results = vec![Vec::<(u8, Value)>::new(); total];
+        let test_count = work.iter().filter(|j| j.fix["check"] == "ok").count();
+        let mut tested = 0;
         for job in work {
             let mut fix = job.fix;
             let accepted = fix["check"] == "ok";
@@ -999,10 +1019,12 @@ impl Lab<'_> {
                 .collect::<Vec<_>>();
             fix["addresses"] = json!(ids);
             if accepted && self.opt.tests {
+                tested += 1;
+                let phase = format!("Test {tested}/{test_count} · {}", job.c.title);
                 let after = self.with_edits(&job.c, |ctx| {
-                    testing::run(ctx, Some(&job.c), &BTreeSet::new(), &selected)
+                    testing::run(ctx, Some(&job.c), &BTreeSet::new(), None, &phase)
                 })?;
-                let delta = testing::delta(&report["tests"], &after);
+                let delta = testing::delta(&report["tests"], &after, &job.c);
                 blocked =
                     delta["new_failures"].as_u64().unwrap_or(0) > 0 || delta["incomplete"] == true;
                 let label = testing::label(&delta);

@@ -165,6 +165,10 @@ impl Lab<'_> {
             };
             active.insert(pkg.to_owned());
         }
+        self.dependents(active)
+    }
+
+    pub(super) fn dependents(&self, mut active: Packages) -> Packages {
         let edges = self
             .reverse
             .get_or_init(|| reverse(self.scratch, self.meta));

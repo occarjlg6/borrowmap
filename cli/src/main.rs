@@ -3,6 +3,7 @@ mod args;
 mod cache;
 mod lab;
 use args::{parse, Options};
+mod runner;
 mod terminal;
 use cargo_borrowmap::{apply, diagnostic, html, list, workspace};
 use serde_json::{json, Value};
@@ -87,6 +88,7 @@ fn first_cause(root: &Path, opt: &Options, report: &Value) {
 
 fn run() -> Result<i32> {
     let opt = parse()?;
+    runner::install()?;
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let start = match &opt.manifest {
         Some(m) if m.is_file() && m.file_name().is_some_and(|s| s == "Cargo.toml") => m
@@ -128,6 +130,7 @@ fn run() -> Result<i32> {
             {
                 recheck(&root, &plan)?;
             }
+            runner::checkpoint()?;
             apply::commit(&root, &plan)?;
             let numbers = req
                 .numbers
@@ -154,9 +157,6 @@ fn run() -> Result<i32> {
             .ok_or("Missing workspace root")?,
     );
     let _guard = workspace::lock(root)?;
-    if let Err(e) = apply::invalidate(root) {
-        eprintln!("Cannot invalidate apply receipt: {e}")
-    }
     let dir = root.join("target/borrowmap");
     // On Windows a canonical --manifest-path may carry the extended
     // path prefix while Cargo returns an ordinary drive path.
@@ -263,7 +263,7 @@ fn run() -> Result<i32> {
     };
     report["seeded_units"] = json!(seeded.len());
     report["by"] = json!({"judge":"rustc","version":version,"command":args::display_command(),"check":ctx.baseline_command()});
-    report["invocation"] = json!({"cwd":relative,"flags":opt.flags,"tests":opt.tests});
+    report["invocation"] = json!({"cwd":relative,"flags":opt.flags,"tests":opt.tests,"test_timeout":opt.timeout(),"test_scope":opt.test_scope.as_str(),"unit_only":opt.unit_only});
     report["report_id"] = json!(
         &apply::hash(
             format!(
@@ -300,7 +300,9 @@ fn run() -> Result<i32> {
     report["inputs"] = json!(inputs);
     let page = dir.join("index.html");
     let bytes = serde_json::to_vec(&report).map_err(|e| e.to_string())?;
-    workspace::write_private(&page, html::render(&report).as_bytes())?;
+    let body = html::render(&report);
+    runner::checkpoint()?;
+    workspace::write_private(&page, body.as_bytes())?;
     workspace::write_private(&dir.join("latest.json"), &bytes)?;
     if let Err(e) = apply::seal(root, &bytes) {
         eprintln!("Apply unavailable: {e}");
@@ -316,7 +318,12 @@ fn run() -> Result<i32> {
         );
     }
     if opt.open {
-        open(&page)?
+        if let Err(error) = open(&page) {
+            eprintln!(
+                "BorrowMap: {}. Open the saved report manually.",
+                terminal::clean(&error)
+            );
+        }
     }
     Ok(if found {
         1
@@ -334,6 +341,11 @@ fn recheck(root: &Path, plan: &apply::Plan) -> Result<()> {
     let opt = Options {
         flags: serde_json::from_value(invocation["flags"].clone()).map_err(|e| e.to_string())?,
         tests: invocation["tests"] == true,
+        test_timeout: invocation["test_timeout"].as_u64(),
+        test_scope: args::TestScope::parse(
+            invocation["test_scope"].as_str().unwrap_or("selected"),
+        )?,
+        unit_only: invocation["unit_only"] == true,
         audit: plan.report["audit"] == true,
         ..Default::default()
     };
@@ -465,6 +477,13 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
 fn main() {
     match run() {
         Ok(status) => std::process::exit(status),
+        Err(_) if runner::cancelled() => {
+            eprintln!(
+                "BorrowMap stopped after {}s. No new report was saved.",
+                runner::elapsed().as_secs()
+            );
+            std::process::exit(130)
+        }
         Err(e) => {
             eprintln!("BorrowMap: {}", terminal::clean(&e));
             std::process::exit(2)

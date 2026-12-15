@@ -1,316 +1,262 @@
-//! Optional second judge. Run each selected package's tests in the same scratch
-//! tree as the compiler check. Never interpret a build failure as a passing suite.
-use super::{Candidate, Lab, Result};
+//! Optional execution judge. Run one unified Cargo selection per phase.
+//! Keep missing baselines, incomplete verification, and failing tests distinct.
+mod evidence;
+mod selection;
+
+use super::{name, scope::Packages, Candidate, Lab, Result};
 use cargo_borrowmap::list;
+use evidence::Suite;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Instant;
-
-fn validate_scope(flags: &[String], selected: &[String], meta: &Value) -> Result<()> {
-    // Cargo also accepts patterns and version-qualified package IDs. The
-    // per-package runner must not turn a glob exclusion into a broader run.
-    let ids = list(&meta["workspace_members"]);
-    let members = list(&meta["packages"])
-        .iter()
-        .filter(|p| ids.contains(&p["id"]))
-        .filter_map(|p| p["name"].as_str())
-        .collect::<BTreeSet<_>>();
-    for (i, flag) in flags.iter().enumerate() {
-        let excluded = if flag == "--exclude" {
-            flags.get(i + 1).map(String::as_str)
-        } else {
-            flag.strip_prefix("--exclude=")
-        };
-        if excluded.is_some_and(|s| !members.contains(s) || selected.iter().any(|p| p == s)) {
-            return Err("Use exact workspace package names with --tests and --exclude.".into());
-        }
-    }
-    if selected.is_empty() || selected.iter().any(|s| !members.contains(s.as_str())) {
-        return Err("Use exact workspace package names with --tests and --package.".into());
-    }
-    Ok(())
-}
-
-fn test_args<'a>(flags: &'a [String], package: &'a str) -> Vec<&'a str> {
-    let mut args = vec!["test", "--no-fail-fast", "-p", package];
-    let mut it = flags.iter().map(String::as_str);
-    while let Some(arg) = it.next() {
-        // The driver resolved workspace membership and exclusions. Ask Cargo
-        // about one package at a time so an unrelated failure cannot mask it.
-        match arg {
-            "-p" | "--package" | "--exclude" => {
-                it.next();
-            }
-            "--workspace" | "--all" | "--keep-going" | "--quiet" | "-q" => {}
-            s if s.starts_with("-p")
-                || s.starts_with("--package=")
-                || s.starts_with("--exclude=") => {}
-            _ => args.push(arg),
-        }
-    }
-    args
-}
-
-#[derive(Default)]
-struct Suite {
-    passing: BTreeSet<String>,
-    failures: BTreeSet<String>,
-    errors: Vec<String>,
-    skipped: Vec<String>,
-    ignored: usize,
-}
-
-impl Suite {
-    fn record(&mut self, package: &str, text: &str, error: &str, ok: bool) {
-        let mut results = Vec::new();
-        let mut counts = BTreeMap::new();
-        let mut totals = (0usize, 0usize);
-        let mut summaries = 0;
-        let mut capturing = false;
-        let mut target = 0;
-        for line in text.lines() {
-            if line.starts_with("running ") && (line.ends_with(" tests") || line.ends_with(" test"))
-            {
-                target += 1;
-                capturing = true;
-            } else if line == "failures:" {
-                capturing = false;
-            } else if let Some(summary) = line.strip_prefix("test result: ") {
-                capturing = false;
-                if let Some((_, numbers)) = summary.split_once(". ") {
-                    for field in numbers.split(';') {
-                        let Some((n, kind)) = field.trim().split_once(' ') else {
-                            continue;
-                        };
-                        let Ok(n) = n.parse::<usize>() else { continue };
-                        match kind {
-                            "passed" => {
-                                summaries += 1;
-                                totals.0 = totals.0.saturating_add(n);
-                            }
-                            "failed" => totals.1 = totals.1.saturating_add(n),
-                            "ignored" => self.ignored = self.ignored.saturating_add(n),
-                            _ => {}
-                        }
-                    }
-                }
-            } else if capturing {
-                let Some((name, status)) = line
-                    .strip_prefix("test ")
-                    .and_then(|s| s.rsplit_once(" ... "))
-                else {
-                    continue;
-                };
-                if matches!(status, "ok" | "FAILED") {
-                    results.push((target, name, status));
-                    *counts.entry(name).or_insert(0usize) += 1;
-                }
-            }
-        }
-        let mut observed = (0, 0);
-        for (target, name, status) in results {
-            let id = if counts[name] > 1 {
-                format!("{package}::{name} [target {target}]")
-            } else {
-                format!("{package}::{name}")
-            };
-            if status == "ok" {
-                observed.0 += 1;
-                self.passing.insert(id);
-            } else {
-                observed.1 += 1;
-                self.failures.insert(id);
-            }
-        }
-        if target == 0
-            || summaries != target
-            || totals != observed
-            || ok != (observed.1 == 0)
-            || (!ok
-                && (error.contains("could not compile ")
-                    || error.contains("didn't exit successfully")))
-        {
-            let reason = error
-                .lines()
-                .rev()
-                .find(|line| line.starts_with("error"))
-                .unwrap_or("incomplete test output");
-            self.errors.push(format!(
-                "{package}: {}",
-                reason.chars().take(400).collect::<String>()
-            ));
-        }
-    }
-
-    fn finish(self) -> Value {
-        let mut summary = format!(
-            "{} passed · {} failed",
-            self.passing.len(),
-            self.failures.len()
-        );
-        if self.passing.is_empty() && self.failures.is_empty() {
-            summary = if self.skipped.is_empty() && self.errors.is_empty() {
-                "No tests ran · no behavioral coverage".into()
-            } else {
-                "No test results".into()
-            };
-        }
-        if self.ignored > 0 {
-            summary.push_str(&format!(" · {} ignored", self.ignored));
-        }
-        if !self.skipped.is_empty() {
-            summary.push_str(&format!(" · skipped {}", self.skipped.join(", ")));
-        }
-        if !self.errors.is_empty() {
-            summary.push_str(" · incomplete");
-        }
-        json!({"summary":summary,"passed":self.passing.len(),"passing":self.passing,
-            "failures":self.failures,"skipped":self.skipped,"ignored":self.ignored,
-            "errors":self.errors,"incomplete":!self.errors.is_empty(),
-            "unsuccessful":!self.errors.is_empty() || !self.failures.is_empty() || !self.skipped.is_empty()})
-    }
-}
+use std::time::{Duration, Instant};
 
 pub(super) fn run(
     ctx: &mut Lab<'_>,
     candidate: Option<&Candidate>,
-    skipped: &BTreeSet<String>,
-    selected: &[String],
+    skipped: &Packages,
+    affected_baseline: Option<&Packages>,
+    phase: &str,
 ) -> Result<Value> {
-    validate_scope(&ctx.opt.flags, selected, ctx.meta)?;
+    selection::validate_scope(&ctx.opt.flags, &ctx.selected, ctx.meta)?;
     let mut suite = Suite::default();
-    for package in selected.iter().collect::<BTreeSet<_>>() {
-        if skipped.contains(package) {
-            suite.skipped.push(package.clone());
-            continue;
+    suite.selected = selection::requested(ctx, candidate);
+    if let Some(affected) = affected_baseline {
+        suite.selected.retain(|p| affected.contains(p));
+        if suite.selected.is_empty() {
+            suite
+                .notes
+                .push("No affected packages in the selection.".into());
         }
-        let args = test_args(&ctx.opt.flags, package);
-        let now = Instant::now();
-        let mut command = crate::cargo(ctx.cwd);
-        command
-            .args(&args)
-            .env("CARGO_TARGET_DIR", ctx.scratch.join("target"));
-        let out = crate::terminal::run_command(
-            &mut command,
-            &format!("Run tests in {package}"),
-            ctx.opt.json || ctx.opt.short,
-        )
-        .map_err(|e| format!("Cannot run cargo test ({e})"))?;
-        let ok = out.status.success();
-        ctx.trace.push(json!({"command":format!("cargo {}",args.join(" ")),
-            "purpose":candidate.map_or("Tests before edits".to_owned(),|c|format!("Test {}",c.title)),
-            "ms":now.elapsed().as_millis(),"ok":ok}));
-        suite.record(
-            package,
-            &String::from_utf8_lossy(&out.stdout),
-            &String::from_utf8_lossy(&out.stderr),
-            ok,
-        );
     }
-    Ok(suite.finish())
+    suite.skipped = suite.selected.intersection(skipped).cloned().collect();
+    let run: Packages = suite.selected.difference(skipped).cloned().collect();
+    let mut edited = Packages::new();
+    let mut affected = Packages::new();
+    if let Some(c) = candidate {
+        affected = ctx.impact(c);
+        for e in &c.edits {
+            if let Some(pkg) = ctx.package(&e.file) {
+                edited.insert(pkg.to_owned());
+            } else {
+                suite.errors.push(format!(
+                    "Could not identify the edited package for {}",
+                    e.file
+                ));
+            }
+        }
+    }
+    if !run.is_empty() {
+        let plan = selection::Plan::new(ctx, &run)?;
+        suite.notes.extend(plan.notes);
+        suite.doc_requested = plan.doc;
+        for args in plan.commands {
+            if ctx.test_timeout_hit {
+                suite
+                    .errors
+                    .push("Skipped after an earlier test command timed out.".into());
+                suite.timed_out = true;
+                break;
+            }
+            let now = Instant::now();
+            let mut command = crate::cargo(ctx.cwd);
+            command
+                .args(&args)
+                .env("CARGO_TERM_QUIET", "false")
+                .env("CARGO_TARGET_DIR", ctx.scratch.join("target"));
+            let label = format!(
+                "{phase} · {} package{}{}",
+                run.len(),
+                if run.len() == 1 { "" } else { "s" },
+                if args.ends_with(&["--doc".to_owned()]) {
+                    " · doctests"
+                } else {
+                    ""
+                }
+            );
+            let result = crate::runner::run(
+                command,
+                &label,
+                ctx.opt.json || ctx.opt.short,
+                Some(Duration::from_secs(ctx.opt.timeout())),
+            );
+            crate::runner::checkpoint()?;
+            let ok = result.as_ref().is_ok_and(|r| r.status.success());
+            let timeout = result
+                .as_ref()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::TimedOut);
+            ctx.trace
+                .push(json!({"command":format!("cargo {}",args.join(" ")),
+                "purpose":phase,"ms":now.elapsed().as_millis(),"ok":ok,"timed_out":timeout}));
+            match result {
+                Ok(out) => suite.record(
+                    ctx.scratch,
+                    ctx.meta,
+                    &run,
+                    &String::from_utf8_lossy(&out.stdout),
+                    ok,
+                ),
+                Err(e) => {
+                    suite.errors.push(format!("cargo test · {e}"));
+                    suite.timed_out = timeout;
+                    ctx.test_timeout_hit |= timeout;
+                    break;
+                }
+            }
+        }
+    }
+    let untested = affected.difference(&suite.ran).cloned().collect::<Vec<_>>();
+    let outside = edited
+        .difference(&suite.selected)
+        .cloned()
+        .collect::<Vec<_>>();
+    if !outside.is_empty() {
+        suite.errors.push(format!("Edited package outside the test selection: {}. Run with --workspace or --test-scope workspace.",outside.join(", ")));
+    }
+    let absent = edited
+        .intersection(&suite.selected)
+        .filter(|p| !suite.ran.contains(*p))
+        .cloned()
+        .collect::<Vec<_>>();
+    if !absent.is_empty() && suite.errors.is_empty() {
+        suite.errors.push(format!(
+            "No test target ran for edited package {}. Check the target selectors.",
+            absent.join(", ")
+        ));
+    }
+    if suite.ran.is_empty() && !run.is_empty() && suite.errors.is_empty() {
+        suite
+            .notes
+            .push("No matching test harnesses ran in this selection.".into());
+    }
+    let mut result = suite.finish();
+    result["scope"] = json!(ctx.opt.test_scope.as_str());
+    result["outside_selection"] = json!(outside);
+    result["untested_dependents"] = json!(untested);
+    result["edited"] = json!(edited);
+    Ok(result)
 }
 
-pub(super) fn delta(before: &Value, after: &Value) -> Value {
+// A doctest's displayed name includes its source line. Translate that line
+// through the actual byte edits, leaving other line numbers and distinct
+// examples on the same item alone. Never ignore the line indiscriminately.
+fn translated_id(id: &str, c: &Candidate) -> String {
+    let Some((head, tail)) = id.rsplit_once(" [doc ") else {
+        return id.into();
+    };
+    let Some((prefix, at)) = head.rsplit_once(" (line ") else {
+        return id.into();
+    };
+    let Some((raw, suffix)) = at.split_once(')') else {
+        return id.into();
+    };
+    let Ok(line) = raw.parse::<usize>() else {
+        return id.into();
+    };
+    let Some((_, loc)) = prefix.split_once("::") else {
+        return id.into();
+    };
+    let file = loc.split(" - ").next().unwrap_or(loc).replace('\\', "/");
+    let Some(first) = c.edits.iter().find(|e| e.file.replace('\\', "/") == file) else {
+        return id.into();
+    };
+    let offset = if line == 1 {
+        0
+    } else {
+        let Some((pos, _)) = first
+            .original
+            .match_indices('\n')
+            .nth(line.saturating_sub(2))
+        else {
+            return id.into();
+        };
+        pos + 1
+    };
+    let mut n = line as isize;
+    for e in c
+        .edits
+        .iter()
+        .filter(|e| e.file == first.file && e.range.end <= offset)
+    {
+        n += e.replacement.matches('\n').count() as isize
+            - e.before().matches('\n').count() as isize;
+    }
+    format!("{prefix} (line {n}){suffix} [doc {tail}")
+}
+
+pub(super) fn delta(before: &Value, after: &Value, c: &Candidate) -> Value {
     let previous = list(&before["failures"]);
     let current = list(&after["failures"]);
+    let old = previous
+        .iter()
+        .map(|n| translated_id(name(n), c))
+        .collect::<BTreeSet<_>>();
+    let details = list(&after["failure_details"]);
+    let (existing, new): (Vec<_>, Vec<_>) =
+        details.iter().partition(|v| old.contains(name(&v["id"])));
+    let passing = list(&after["passing"])
+        .iter()
+        .map(name)
+        .collect::<BTreeSet<_>>();
+    let executed = passing
+        .iter()
+        .copied()
+        .chain(current.iter().map(name))
+        .collect::<BTreeSet<_>>();
+    let missing = list(&before["passing"])
+        .iter()
+        .chain(previous)
+        .filter(|id| {
+            name(id)
+                .split_once("::")
+                .is_some_and(|(pkg, _)| list(&after["selected"]).iter().any(|s| s == pkg))
+        })
+        .map(|n| translated_id(name(n), c))
+        .filter(|n| !executed.contains(n.as_str()))
+        .collect::<Vec<_>>();
+    let mut errors = list(&before["errors"])
+        .iter()
+        .chain(list(&after["errors"]))
+        .cloned()
+        .collect::<Vec<_>>();
+    if !missing.is_empty() && errors.is_empty() {
+        errors.push(json!(format!(
+            "{} previously executed tests were missing after the edit, including {}",
+            missing.len(),
+            missing[0]
+        )));
+    }
     json!({"passed":after["passed"],"ignored":after["ignored"],"before":before["summary"],"after":after["summary"],
-        "new_failures":current.iter().filter(|n|!previous.contains(n)).count(),
-        "newly_passing":previous.iter().filter(|n|list(&after["passing"]).contains(n)).count(),
-        "incomplete":before["incomplete"]==true || after["incomplete"]==true,
-        "before_failures":previous,"after_failures":current,
+        "new_failures":new.len(),"new_failure_details":new,"existing_failure_details":existing,
+        "newly_passing":old.iter().filter(|id|passing.contains(id.as_str())).count(),
+        "incomplete":before["incomplete"]==true || after["incomplete"]==true || !missing.is_empty(),
+        "missing":missing,"before_failures":previous,"after_failures":current,
         "before_skipped":before["skipped"],"after_skipped":after["skipped"],
-        "errors":after["errors"]})
+        "before_errors":before["errors"],"after_errors":after["errors"],"errors":errors,
+        "scope":after["scope"],"by_kind":after["by_kind"],"targets":after["targets"],"custom":after["custom"],
+        "selected":after["selected"],"ran":after["ran"],"notes":after["notes"],"doc_requested":after["doc_requested"],
+        "timed_out":before["timed_out"]==true || after["timed_out"]==true,
+        "outside_selection":after["outside_selection"],"untested_dependents":after["untested_dependents"],"edited":after["edited"]})
 }
 
 pub(super) fn label(delta: &Value) -> String {
     let n = delta["new_failures"].as_u64().unwrap_or(0);
-    if n > 0 {
+    if delta["timed_out"] == true {
+        "tests timed out".into()
+    } else if !list(&delta["outside_selection"]).is_empty() {
+        "edited package outside test scope".into()
+    } else if n > 0 {
         format!("{n} new test failure{}", if n == 1 { "" } else { "s" })
     } else if delta["incomplete"] == true {
         "tests incomplete".into()
     } else if !list(&delta["after_failures"]).is_empty() {
         "existing failures".into()
+    } else if !list(&delta["custom"]).is_empty() {
+        "custom harness exited successfully · case counts unavailable".into()
     } else if delta["passed"] == 0 {
         "no tests ran".into()
+    } else if !list(&delta["untested_dependents"]).is_empty() || !list(&delta["notes"]).is_empty() {
+        "selected tests passed".into()
     } else {
         "tests ok".into()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn separate_harnesses_and_skip_captured_diagnostics() {
-        let text="running 1 test\ntest smoke ... FAILED\nfailures:\ntest from_log ... ok\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured\n";
-        let mut before = Suite::default();
-        before.record("sample", &text.repeat(2), "error: test failed", false);
-        let before = before.finish();
-        assert_eq!(list(&before["failures"]).len(), 2);
-        assert_eq!(before["passed"], 0);
-        assert_eq!(before["incomplete"], false);
-        let mut after = Suite::default();
-        after.record(
-            "sample",
-            &text
-                .repeat(2)
-                .replacen("smoke ... FAILED", "smoke ... ok", 1)
-                .replacen("0 passed; 1 failed", "1 passed; 0 failed", 1),
-            "",
-            false,
-        );
-        let results = delta(&before, &after.finish());
-        assert_eq!(results["newly_passing"], 1);
-        assert_eq!(results["new_failures"], 0);
-    }
-    #[test]
-    fn unsupported_harness_or_compile_error_is_incomplete() {
-        for (text, ok) in [
-            ("", true),
-            ("running 1 test\ntest name ... ok", false),
-            (
-                "running 0 tests\ntest result: ok. 0 passed; 0 failed\nrunning 1 test",
-                true,
-            ),
-        ] {
-            let mut tests = Suite::default();
-            tests.record("pkg", text, "error: could not compile pkg", ok);
-            assert_eq!(tests.finish()["incomplete"], true);
-        }
-    }
-    #[test]
-    fn never_broaden_an_exclusion() {
-        let meta = json!({"packages":[{"name":"web","id":"a"},{"name":"worker","id":"b"},{"name":"dependency","id":"c"}],
-            "workspace_members":["a","b"]});
-        let selected = vec!["web".into()];
-        let flags = vec!["--workspace".into(), "--exclude".into(), "worker".into()];
-        assert!(validate_scope(&flags, &selected, &meta).is_ok());
-        assert!(validate_scope(&flags, &["worker".into()], &meta).is_err());
-        assert!(validate_scope(&["--exclude=wo*".into()], &selected, &meta).is_err());
-        assert!(validate_scope(&[], &["dependency".into()], &meta).is_err());
-        assert!(validate_scope(&[], &[], &meta).is_err());
-    }
-    #[test]
-    fn retains_requested_features_and_targets() {
-        let flags="--workspace --exclude ui -p server -pclient --offline --features tls --target abc --locked --quiet";
-        let flags = flags
-            .split_whitespace()
-            .map(str::to_string)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            test_args(&flags, "client"),
-            [
-                "test",
-                "--no-fail-fast",
-                "-p",
-                "client",
-                "--offline",
-                "--features",
-                "tls",
-                "--target",
-                "abc",
-                "--locked"
-            ]
-        );
     }
 }

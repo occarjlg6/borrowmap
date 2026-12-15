@@ -165,7 +165,8 @@ def stockroom(root):
     assert second["verified_dependents"] == ["checkout", "stock", "worker"]
     assert second["tests"]["passed"] == 1 and blocked["tests"]["new_failures"] == 1
     assert not blocked.get("number")
-    bm(root, "show", "1", "2")
+    assert not second.get("number") and second["tests"]["outside_selection"] == ["stock"]
+    bm(root, "show", "1")
     flags = ["--workspace", "--all-features", "--offline"]
     whole = analyze(root, "--verify-tests", "--html", "--", *flags)
     assert whole["tests"]["passed"] == 1 and whole["tests"]["skipped"] == ["checkout"]

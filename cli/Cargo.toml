@@ -24,3 +24,9 @@ proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
 
 # Resolve registry/name collisions in Cargo.lock without downloading package sources.
 toml_edit = { version = "=0.25.15", default-features = false, features = ["parse"] }
+
+# Run Cargo in a process group (Windows job object) so that Ctrl-C and
+# timed-out verification stop the spawned tests as well as Cargo.
+process-wrap = { version = "=11.1.0", default-features = false, features = ["std", "process-group", "job-object", "creation-flags"] }
+ctrlc = { version = "=3.5.4", features = ["termination"] }
+terminal_size = "=0.4.4"

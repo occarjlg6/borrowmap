@@ -62,6 +62,38 @@ pub(super) struct Request {
     pub token: Option<String>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum TestScope {
+    #[default]
+    Selected,
+    Workspace,
+    Affected,
+}
+impl TestScope {
+    pub fn parse(arg: &str) -> Result<Self> {
+        match arg {
+            "selected" => Ok(Self::Selected),
+            "workspace" => Ok(Self::Workspace),
+            "affected" => Ok(Self::Affected),
+            _ => Err("Use --test-scope selected, affected or workspace.".into()),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Selected => "selected",
+            Self::Workspace => "workspace",
+            Self::Affected => "affected",
+        }
+    }
+}
+
+impl Options {
+    pub fn timeout(&self) -> u64 {
+        self.test_timeout.unwrap_or(300)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Options {
     pub json: bool,
@@ -69,6 +101,9 @@ pub(super) struct Options {
     pub open: bool,
     pub html: bool,
     pub tests: bool,
+    pub test_timeout: Option<u64>,
+    pub test_scope: TestScope,
+    pub unit_only: bool,
     pub audit: bool,
     pub public: bool,
     pub diff: Option<String>,
@@ -88,6 +123,7 @@ pub(super) fn parse() -> Result<Options> {
         ..Default::default()
     };
     let mut pass = false;
+    let mut scoped = false;
     let mut help = HELP;
     while let Some(a) = args.next() {
         let next = |arg: Option<String>| arg.ok_or_else(|| format!("{a} needs a value"));
@@ -138,7 +174,34 @@ pub(super) fn parse() -> Result<Options> {
             "--diff" => o.diff = Some(next(args.next())?),
             "--public" => o.public = true,
             "--json" => o.json = true,
-            "--verify-tests" | "--tests" => o.tests = true,
+            "--verify-tests" => o.tests = true,
+            "--tests" => {
+                eprintln!("BorrowMap: --tests currently EXECUTES tests. This alias is deprecated. Use --verify-tests to run tests or -- --tests to compile test targets.");
+                o.tests = true;
+            }
+            "--unit-only" => o.unit_only = true,
+            s if s == "--test-timeout" || s.starts_with("--test-timeout=") => {
+                let v = if let Some((_, v)) = a.split_once('=') {
+                    v.to_owned()
+                } else {
+                    next(args.next())?
+                };
+                o.test_timeout = Some(
+                    v.parse()
+                        .ok()
+                        .filter(|n: &u64| (1..=86400).contains(n))
+                        .ok_or("Use --test-timeout with a number of seconds from 1 to 86400.")?,
+                );
+            }
+            s if s == "--test-scope" || s.starts_with("--test-scope=") => {
+                let v = if let Some((_, v)) = a.split_once('=') {
+                    v.to_owned()
+                } else {
+                    next(args.next())?
+                };
+                o.test_scope = TestScope::parse(&v)?;
+                scoped = true;
+            }
             "--html" => o.html = true,
             "--open" => o.open = true,
             s if s == "--format" || s.starts_with("--format=") => {
@@ -160,7 +223,7 @@ pub(super) fn parse() -> Result<Options> {
                     .filter(|n: &u8| *n <= 8)
                     .ok_or("Use a family number from 0 to 8")?
             }
-            "-p" | "--package" | "--target" | "--features" | "--exclude" => {
+            "-p" | "--package" | "--target" | "-F" | "--features" | "--exclude" => {
                 o.flags.extend([a.clone(), next(args.next())?])
             }
             "--workspace"
@@ -172,6 +235,8 @@ pub(super) fn parse() -> Result<Options> {
             | "--all-targets" => o.flags.push(a),
             s if s.starts_with("--package=")
                 || s.starts_with("--features=")
+                || s.starts_with("--exclude=")
+                || s.starts_with("-F")
                 || s.starts_with("--target=") =>
             {
                 o.flags.push(a)
@@ -182,6 +247,9 @@ pub(super) fn parse() -> Result<Options> {
                 ))
             }
         }
+    }
+    if !o.tests && (o.unit_only || scoped || o.test_timeout.is_some()) {
+        return Err("Test options require --verify-tests to execute project tests.".into());
     }
     if o.json && (o.short || o.open) {
         return Err("--json cannot be combined with --format short or --open".into());
