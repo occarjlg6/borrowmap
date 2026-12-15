@@ -1,0 +1,38 @@
+# BorrowMap release backlog
+
+**Current stage · Private preview (0.4.0)**
+Use this file to track proposed improvements before a public release. Keep each item's ID stable as the idea evolves. Record the user impact, evidence, recommended severity, proposed change and how to verify it.
+
+| Severity | Recommendation |
+| --- | --- |
+| Critical | Block public release until resolved. |
+| High | Address before public release. A workaround exists but creates substantial friction or risk. |
+| Medium | Schedule for the preview if practical. A reasonable workaround exists. |
+| Low | Revisit after launch or when demand grows. |
+
+## BM-001 · Install BorrowMap without compiling it from source
+
+**Open · High · Recommended before public release**
+
+**What happened.** A Windows user ran `cargo install --locked --path ./cli` and hit `error calling dlltool 'dlltool.exe': program not found` while compiling Windows dependencies. This is consistent with a GNU target missing a required tool on `PATH`. The active target was never confirmed.
+
+**Why High.** The user could not reach the first report. Asking developers to change a working Rust setup just to try BorrowMap risks losing them at installation. A source build with the required tools is a workaround. We have one report so far and no estimate of how often this occurs.
+
+**Proposed change.** Start with Windows x64, then cover macOS and Linux. Use GitHub Actions to build versioned binaries from the locked dependencies. During private preview, test them as private workflow artifacts. Once a release is approved, distribute the verified archives and SHA-256 checksums through GitHub Releases. Keep [installation from source](cli/README.md#install) available.
+
+Prebuilt binaries remove the need to compile BorrowMap itself. Analyzing a project still requires Cargo, Rust and any build tools that project needs.
+
+### Acceptance checks
+
+- [ ] Document supported OS and CPU combinations. Package `cargo-borrowmap.exe` on Windows and `cargo-borrowmap` on macOS and Linux.
+- [ ] Document download, checksum verification, user-level installation, upgrade and removal. Include Git Bash and PowerShell commands and guidance for the Windows `dlltool.exe` error.
+- [ ] On Windows with Cargo available and `dlltool.exe` absent from `PATH`, install the archive and run `cargo borrowmap --version` and `cargo help borrowmap` without changing the default Rust toolchain.
+- [ ] On each supported platform, verify the downloaded archive and run it outside the source checkout. In a working Rust environment, reproduce `E0382` in [greeting](cli/README.md#repair-a-moved-string), apply the borrowing fix, run the program and undo the edit.
+
+## BM-002 · Offer package manager installs
+
+**Proposed · Low · Revisit after BM-001**
+
+Once the archives and update process are reliable, assess demand for WinGet, Scoop and Homebrew. Verified downloads would cover the immediate installation need. Each additional channel needs ongoing maintenance.
+
+- [ ] For each adopted channel, verify that install, upgrade and removal work on a clean machine and that Cargo finds the expected version.
