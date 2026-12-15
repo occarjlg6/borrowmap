@@ -70,6 +70,7 @@ def run(root, binary):
         assert test["new_failures"] == 0 and not test["errors"]
         args = ["--report", report["report_id"]]
         invoke(binary, "apply", "1", *args)
+        invoke("cargo", "fmt", "--all", "--check")
         contract()
         invoke(binary, "undo", *args)
         assert original == source.read_bytes(), name

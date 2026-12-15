@@ -840,7 +840,8 @@ impl Plans<'_> {
             let at = e.span().byte_range().start;
             let prefix = self.src[..at].rsplit('\n').next().unwrap_or("");
             let outer = &prefix[..prefix.len() - prefix.trim_start().len()];
-            let clone = if !outer.is_empty() && !text.contains('\n') {
+            let mut range = e.span().byte_range();
+            let clone = if !outer.is_empty() {
                 let step = if outer.contains('\t') { "\t" } else { "    " };
                 let nl = if self.src.contains("\r\n") {
                     "\r\n"
@@ -848,7 +849,19 @@ impl Plans<'_> {
                     "\n"
                 };
                 let inner = format!("{nl}{outer}{step}");
-                format!("{{{inner}let {variable} = {variable}.clone();{inner}{text}{nl}{outer}}}")
+                let body = syntax::indent_expression(text, step);
+                let mut block = format!(
+                    "{{{inner}let {variable} = {variable}.clone();{inner}{body}{nl}{outer}}}"
+                );
+                // A short task may have fitted on one line. Keep the await
+                // chain aligned with the call when it now spans a block.
+                if self.src[range.end..].starts_with(").await") {
+                    range.end += 1;
+                    block.push(')');
+                    block.push_str(nl);
+                    block.push_str(outer);
+                }
+                block
             } else {
                 format!("{{ let {variable} = {variable}.clone(); {text} }}")
             };
@@ -856,7 +869,7 @@ impl Plans<'_> {
                 7,
                 Kind::Clone,
                 "Clone before transferring ownership to the closure",
-                vec![(e.span().byte_range(), clone)],
+                vec![(range, clone)],
             );
         } else if !capture
             && self.code == "E0382"
@@ -1036,6 +1049,39 @@ mod tests {
         assert!(result.contains("Option<String>"));
         assert!(result.contains("ToOwned::to_owned"));
         assert!(propose(&src.replace("Option", "TextView"), "E0515", "lock", "").is_none());
+    }
+
+    #[test]
+    fn indent_nested_capture_preserves_literal_continuations_and_line_endings() {
+        let code = r##"async move {
+    let π = 3;
+    show!(
+        r#"café
+    原文
+"#,
+        "a
+  b"
+    );
+    send(π)
+}"##;
+        let wanted = r##"async move {
+        let π = 3;
+        show!(
+            r#"café
+    原文
+"#,
+            "a
+  b"
+        );
+        send(π)
+    }"##;
+        for newline in ["\n", "\r\n"] {
+            let code = code.replace('\n', newline);
+            assert_eq!(
+                syntax::indent_expression(&code, "    "),
+                wanted.replace('\n', newline)
+            );
+        }
     }
 
     #[test]

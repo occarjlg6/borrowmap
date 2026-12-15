@@ -55,6 +55,43 @@ pub(super) fn uses(text: &str, ident: &str) -> bool {
         .any(|s| s == ident)
 }
 
+/// Shift continuation lines of a moved expression one level into a block.
+/// Only add whitespace when the first non-space byte is a token boundary.
+/// In particular, strings inside macro arguments can span several lines,
+/// and changing their leading spaces would change the program.
+pub(super) fn indent_expression(text: &str, step: &str) -> String {
+    use proc_macro2::{TokenStream, TokenTree};
+    if !text.contains('\n') {
+        return text.to_owned();
+    }
+    let Ok(stream) = text.parse::<TokenStream>() else {
+        return text.to_owned();
+    };
+    let mut offsets = BTreeSet::new();
+    let mut groups = vec![stream];
+    while let Some(group) = groups.pop() {
+        for token in group {
+            offsets.insert(token.span().byte_range().start);
+            if let TokenTree::Group(g) = token {
+                offsets.insert(g.span_close().byte_range().start);
+                groups.push(g.stream());
+            }
+        }
+    }
+    let mut moved = String::new();
+    let mut pos = 0;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if pos != 0 && !trimmed.is_empty() && offsets.contains(&(pos + line.len() - trimmed.len()))
+        {
+            moved.push_str(step);
+        }
+        moved.push_str(line);
+        pos += line.len();
+    }
+    moved
+}
+
 /// Wrap without editing the contents of multiline string and raw string
 /// literals. Indent only the starts of the original top-level statements.
 pub(super) fn block(src: &str, stmts: &[syn::Stmt], mut text: String) -> String {
