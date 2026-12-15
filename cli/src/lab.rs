@@ -11,12 +11,13 @@ mod proof;
 mod rank;
 mod references;
 mod scope;
+mod selection;
 mod structural;
 mod syntax;
 mod testing;
 
 use crate::Result;
-use crate::{collect, terminal, Options};
+use crate::{collect, Options};
 use cargo_borrowmap::list;
 use cargo_borrowmap::{apply, workspace};
 use serde_json::{json, Value};
@@ -351,7 +352,7 @@ impl<'a> Lab<'a> {
         Some(src)
     }
     pub fn baseline_command(&self) -> String {
-        format!("cargo {}", self.flags.join(" "))
+        crate::args::command("cargo", &self.flags)
     }
     fn check(&mut self, packages: Vec<&str>, purpose: &str) -> Result<Execution> {
         let mut args = self.flags.clone();
@@ -610,9 +611,6 @@ impl Lab<'_> {
                     structural::generate(self, case, &mut options);
                 }
             }
-            if idx == 0 && !self.opt.json && !self.opt.audit {
-                terminal::relation(case, self.opt.short);
-            }
             let mut seen = BTreeSet::new();
             for mut c in options {
                 if c.family > self.opt.max || c.edits.is_empty() || c.changes().is_err() {
@@ -793,7 +791,7 @@ impl Lab<'_> {
                         v["remaining"] = json!(count);
                         v["remaining_basis"] = json!("baseline_outside_function");
                         v["proof"] = json!(format!(
-                            "target resolved in batch · {count} other baseline error{}",
+                            "resolved · {count} other error{} (baseline estimate, checked in batch)",
                             if count == 1 { "" } else { "s" }
                         ));
                     } else if scope.narrow(self) {
@@ -1043,7 +1041,6 @@ impl Lab<'_> {
         }
         let mut numbers = BTreeMap::new();
         let mut review_ids = BTreeMap::new();
-        let token = name(&report["report_id"]).to_owned();
         for (i, mut fixes) in results.into_iter().enumerate() {
             let case = &mut report["cases"][i];
             fixes.sort_by_key(|(priority, f)| {
@@ -1078,24 +1075,6 @@ impl Lab<'_> {
                     .as_str()
                     .map(|s| json!(s))
                     .unwrap_or_else(|| json!(structural::guidance(self, case)));
-            }
-            if !self.opt.json && (!self.opt.audit || accepted > 0) {
-                if self.opt.audit || i != 0 {
-                    terminal::cause(self.root, case, self.opt.short);
-                }
-                if accepted > 0 && (!self.opt.audit || case["category"] == "copy") {
-                    terminal::heading(self.opt.short);
-                }
-                let mut last = None;
-                for (idx, f) in list(&case["fixes"])[..accepted].iter().enumerate() {
-                    let tier = name(&f["tier"]);
-                    if last != Some(tier) {
-                        terminal::section(tier, self.opt.short);
-                        last = Some(tier);
-                    }
-                    terminal::fix(self.root, f, self.opt.short, idx == 0);
-                }
-                terminal::finish(case, self.opt.short, &token);
             }
         }
         if self.opt.audit {

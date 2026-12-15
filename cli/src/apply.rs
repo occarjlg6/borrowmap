@@ -164,7 +164,7 @@ pub fn locate(start: &Path) -> Result<PathBuf> {
                         .is_ok())
         })
         .map(Path::to_owned)
-        .ok_or("No usable analysis. Run cargo borrowmap again.".into())
+        .ok_or_else(|| format!("No usable analysis in {} or its parents. Run cargo borrowmap in the project or use --manifest-path path/to/Cargo.toml.",start.display()))
 }
 
 pub struct Plan {
@@ -324,6 +324,7 @@ pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan>
         indices: vec![],
         targets: BTreeSet::new(),
     };
+    let mut previous = std::collections::BTreeMap::new();
     for &n in numbers {
         let mut chosen: Option<&Value> = None;
         for (i, c) in list(&plan.report["cases"]).iter().enumerate() {
@@ -341,11 +342,10 @@ pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan>
                 {
                     return Err("Select a compiler-accepted fix by number.".into());
                 }
-                if !plan.targets.insert(i) {
-                    return Err(
-                        "These are alternatives for the same diagnostic. Select just one.".into(),
-                    );
+                if let Some(first) = previous.insert(i, n) {
+                    return Err(format!("Fixes {first} and {n} are alternatives for the same diagnostic. Select just one."));
                 }
+                plan.targets.insert(i);
                 if let Some(existing) = chosen {
                     if !fix["patch_id"].is_string()
                         || existing["patch_id"] != fix["patch_id"]

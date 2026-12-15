@@ -40,13 +40,30 @@ fn open(path: &Path) -> Result<()> {
     let app = "explorer.exe";
     #[cfg(all(not(windows), not(target_os = "macos")))]
     let app = "xdg-open";
-    Command::new(app)
+    let mut launcher = Command::new(app)
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("Couldn't open {} ({e})", path.display()))?;
+        .map_err(|e| format!("Couldn't open {} with {app} ({e})", path.display()))?;
+    // xdg-open can either fail immediately (a headless machine) or
+    // stay attached to the browser. Windows Explorer has no reliable
+    // status code for a request handed off to an existing process.
+    if !cfg!(windows) {
+        for _ in 0..10 {
+            if let Some(status) = launcher.try_wait().map_err(|e| e.to_string())? {
+                if !status.success() {
+                    return Err(format!(
+                        "{app} could not open {} ({status})",
+                        path.display()
+                    ));
+                }
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
     Ok(())
 }
 
@@ -79,15 +96,15 @@ fn git_state(root: &Path) -> Option<Value> {
 }
 
 fn first_cause(root: &Path, opt: &Options, report: &Value) {
-    if !opt.json && !opt.audit && !opt.short {
+    if !opt.json && !opt.audit && !opt.short && !opt.summary {
         if let Some(case) = list(&report["cases"]).first() {
-            terminal::cause(root, case, false);
+            terminal::cause(root, case);
         }
     }
 }
 
 fn run() -> Result<i32> {
-    let opt = parse()?;
+    let mut opt = parse()?;
     runner::install()?;
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let start = match &opt.manifest {
@@ -167,7 +184,17 @@ fn run() -> Result<i32> {
                 }
             }
             if selected.len() > 1 {
-                println!("Individual previews. Choose one alternative per diagnostic.");
+                let mut seen = BTreeSet::new();
+                if selected
+                    .iter()
+                    .flat_map(|f| list(&f["addresses"]))
+                    .filter_map(Value::as_str)
+                    .any(|id| !seen.insert(id))
+                {
+                    println!("Individual previews. Choose one alternative per diagnostic.");
+                } else {
+                    println!("Individual previews. The combination has not been checked.");
+                }
             }
             for fix in selected {
                 terminal::show(fix);
@@ -222,14 +249,20 @@ fn run() -> Result<i32> {
                 }
             );
             println!(
-                "Undo with cargo borrowmap undo --report {}",
-                terminal::clean(id)
+                "Undo with cargo borrowmap undo --report {}{}",
+                terminal::clean(id),
+                terminal::clean(
+                    plan.report["selection"]["manifest_suffix"]
+                        .as_str()
+                        .unwrap_or_default()
+                )
             );
         }
         return Ok(0);
     }
     let started = SystemTime::now();
     let original = metadata(&start)?;
+    opt.resolve_profile(&original)?;
     let root = Path::new(
         original["workspace_root"]
             .as_str()
@@ -250,6 +283,10 @@ fn run() -> Result<i32> {
         }
     };
     let relative = relative.as_path();
+    if !opt.short && !opt.json {
+        let start_ctx = lab::Lab::new(root, root, &start, &original, &opt);
+        terminal::scope(&start_ctx.selection(&Value::Null), &opt);
+    }
     let locked = root
         .join("Cargo.lock")
         .symlink_metadata()
@@ -340,9 +377,10 @@ fn run() -> Result<i32> {
             r
         }
     };
+    report["selection"] = ctx.selection(&report);
     report["seeded_units"] = json!(seeded.len());
     report["by"] = json!({"judge":"rustc","version":version,"command":args::display_command(),"check":ctx.baseline_command()});
-    report["invocation"] = json!({"cwd":relative,"flags":opt.flags,"tests":opt.tests,"test_timeout":opt.timeout(),"test_scope":opt.test_scope.as_str(),"unit_only":opt.unit_only});
+    report["invocation"] = json!({"cwd":relative,"flags":opt.flags,"profile":opt.profile,"tests":opt.tests,"test_timeout":opt.timeout(),"test_scope":opt.test_scope.as_str(),"unit_only":opt.unit_only});
     report["report_id"] = json!(
         &apply::hash(
             format!(
@@ -389,12 +427,7 @@ fn run() -> Result<i32> {
     if opt.json {
         println!("{report}");
     } else {
-        terminal::summary(
-            root,
-            &report,
-            opt.short,
-            (opt.html || opt.open).then_some(page.as_path()),
-        );
+        terminal::summary(root, &report, &opt, &page);
     }
     if opt.open {
         if let Err(error) = open(&page) {
@@ -456,6 +489,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     let mut finished = None;
     let mut failed = BTreeSet::new();
     let mut compiled = BTreeSet::new();
+    let mut active_features = BTreeMap::<String, BTreeSet<String>>::new();
     let mut warnings = BTreeMap::new();
     for line in out.stdout.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
         let Ok(mut record) = serde_json::from_slice::<Value>(line) else {
@@ -474,6 +508,14 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
                 .and_then(|id| package_ids.get(id))
             {
                 compiled.insert(*pkg);
+                active_features
+                    .entry((*pkg).to_string())
+                    .or_default()
+                    .extend(
+                        list(&record["features"])
+                            .iter()
+                            .filter_map(|s| s.as_str().map(str::to_owned)),
+                    );
             }
         }
         if record["reason"] != "compiler-message" {
@@ -549,7 +591,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     });
     Ok(
         json!({"version":4,"schema":4,"cases":cases,"other":other,"ok":out.status.success(),
-        "warnings":warnings.into_values().collect::<Vec<_>>(), "compiled_packages":compiled,"failed_packages":failed,"outside":[]}),
+        "active_features":active_features,"warnings":warnings.into_values().collect::<Vec<_>>(), "compiled_packages":compiled,"failed_packages":failed,"outside":[]}),
     )
 }
 
@@ -564,7 +606,14 @@ fn main() {
             std::process::exit(130)
         }
         Err(e) => {
-            eprintln!("BorrowMap: {}", terminal::clean(&e));
+            let mut messages = e.lines();
+            eprintln!(
+                "BorrowMap: {}",
+                terminal::clean(messages.next().unwrap_or("Command failed"))
+            );
+            for message in messages {
+                eprintln!("  {}", terminal::clean(message));
+            }
             std::process::exit(2)
         }
     }

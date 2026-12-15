@@ -42,7 +42,8 @@ def capture(binary, root, flags, env, cols=80, lines=24, stderr=True):
         try:
             result = sp.run([binary, *flags, '--offline'], cwd=root, stdout=sp.PIPE if stderr else slave,
                             stderr=slave if stderr else sp.PIPE, timeout=60,
-                            env=dict(env, TERM='xterm', COLUMNS=str(cols), LINES=str(lines)))
+                            env=dict({k: v for k, v in env.items() if k != 'COLUMNS'},
+                                     TERM='xterm', LINES=str(lines)))
         finally:
             done.set()
             reader.join()
@@ -78,23 +79,24 @@ def main():
 
         workspace = Path(td) / 'store with spaces'
         shutil.copytree(store, workspace, ignore=shutil.ignore_patterns('target'))
-        for cols, lines in [(80, 24), (120, 40)]:
+        for cols, lines in [(60, 24), (80, 24), (120, 40)]:
             proc, output = capture(binary, workspace, [], dict(env, NO_COLOR='1'), cols, lines, stderr=False)
             assert proc.returncode == 1 and not proc.stderr, proc
             assert b'\x1b' not in output
             receipt = json.loads((workspace / 'target/borrowmap/latest.json').read_bytes())['report_id']
             screen = output.decode()
             expected = ['error[E0502]', 'app/src/report.rs:6:5', 'store/src/pricing.rs:10:',
-                        'Checked changes', 'Trade-off', 'Verification', 'Local changes',
-                        '1 Own the result', '--- a/app/src/report.rs', '+++ b/app/src/report.rs',
-                        '.to_owned()', 'Review behavior or API', '2 Loosen the signature',
-                        '3 Move the operation first', f'cargo borrowmap show 2 --report {receipt}',
-                        f'cargo borrowmap apply 1 --report {receipt}', '--verify-tests']
+                        '1  Own the result', 'Can apply', '2  Loosen the signature',
+                        '3  Move the operation first', 'Checked packages',
+                        '--- a/app/src/report.rs', '+++ b/app/src/report.rs',
+                        '.to_owned()', '--verify-tests', 'Next',
+                        f'cargo borrowmap apply 1 --report {receipt}',
+                        f'cargo borrowmap show 2 --report {receipt}']
             assert all(s in screen for s in expected), ([s for s in expected if s not in screen], screen)
             positions = [screen.index(s) for s in expected]
             assert positions == sorted(positions), screen
             rows = screen.splitlines()
-            assert all(len(line) <= cols for line in rows[rows.index('  Local changes'):]), screen
+            assert all(len(line) <= cols for line in rows), screen
             assert 'cargo borrowmap show 2' in '\n'.join(rows[-lines:])
         # Keep the last authenticated report until a replacement is ready.
         # The wrapper and its child are in Cargo's group, outside our session.
@@ -124,7 +126,7 @@ def main():
         sp.run([binary,'show','1','--report',receipt],cwd=workspace,env=env,capture_output=True,check=True)
         _, colored = capture(binary, workspace, [], env, stderr=False)
         assert re.search(rb'\x1b\[[\d;]+m', colored)
-    print('Slow progress, quiet streams, NO_COLOR and 80×24 / 120×40 terminal layouts verified.')
+    print('Slow progress, quiet streams, NO_COLOR and 60×24 / 80×24 / 120×40 terminal layouts verified.')
 
 
 if __name__ == '__main__':

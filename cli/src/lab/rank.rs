@@ -132,6 +132,19 @@ impl CandidateKind {
         {
             return Self::Clone;
         }
+        // The compiler splits this hint into an inserted binding and
+        // a use of that exact name in place of its original initializer.
+        if let [insert, use_name] = edits {
+            let name = use_name.replacement.trim();
+            if insert.file == use_name.file
+                && insert.before().is_empty()
+                && !use_name.before().is_empty()
+                && syn::parse_str::<syn::Ident>(name).is_ok()
+                && insert.replacement.trim() == format!("let {name} = {};", use_name.before())
+            {
+                return Self::Temporary;
+            }
+        }
         let [e] = edits else { return Self::Compiler };
         match (e.before().trim(), e.replacement.trim()) {
             ("", ".clone()" | ".cloned()") => Self::Clone,
@@ -379,7 +392,7 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
             tier = SafetyTier::Review;
             d.allocation = "Unknown";
             d.effects = "Inspect compiler edit";
-            risks.push("This compiler hint has no recognized ownership transformation. Review the full diff.");
+            risks.push("Check the effects of this compiler suggestion in the diff.");
             (2, 40, "review compiler edit")
         }
         EarlyRead => {
@@ -406,7 +419,7 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
         Temporary => {
             tier = SafetyTier::Review;
             d.effects = "Longer-lived temporary";
-            risks.push("The fallback is still evaluated eagerly. Check evaluation order and the later drop.");
+            risks.push("The binding keeps the value alive longer. Check evaluation order and when its destructor should run.");
             (1, 21, "named temporary · later drop")
         }
         Reuse => {

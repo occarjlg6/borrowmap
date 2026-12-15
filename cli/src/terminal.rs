@@ -1,6 +1,10 @@
-//! Text streams in the order a developer reads it: source, checked changes,
-//! then the command for the first choice. Short output is quickfix-compatible.
+//! Show scope and the first diagnostic while trials run. Once the results are
+//! sealed, put tested options before the first diff and finish with commands.
+use crate::Options;
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+mod tests_view;
 use std::env;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
@@ -131,257 +135,369 @@ fn code(case: &Value) -> String {
     }
 }
 
-fn width() -> usize {
+pub(super) fn width() -> usize {
     env::var("COLUMNS")
         .ok()
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(if io::stdout().is_terminal() { 88 } else { 108 })
-        .clamp(48, 160)
+        .and_then(|v| v.parse().ok())
+        .filter(|&n| n > 0)
+        .or_else(|| {
+            io::stdout()
+                .is_terminal()
+                .then(|| terminal_size::terminal_size().map(|(w, _)| usize::from(w.0)))
+                .flatten()
+        })
+        .unwrap_or(if io::stdout().is_terminal() { 80 } else { 108 })
+        .clamp(36, 180)
 }
 
-fn role(p: &Value) -> &'static str {
-    match p["role"].as_str().unwrap_or("") {
-        "conflict" => "1;31",
-        "signature" => "1;35",
-        "move" | "origin" | "capture" => "1;36",
-        _ => "1;33",
+// Wrap ordinary prose to terminal cells. Never feed untrusted control
+// characters into a style sequence or mistake an emoji for one column.
+fn wrap(s: &str, limit: usize) -> Vec<String> {
+    let mut lines = vec![];
+    let mut line = String::new();
+    let mut used = 0;
+    for word in s.split_whitespace() {
+        if !line.is_empty() && used + word.width() + 1 > limit {
+            lines.push(std::mem::take(&mut line));
+            used = 0;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+            used += 1;
+        }
+        for ch in word.chars() {
+            let cells = ch.width().unwrap_or(0);
+            if used + cells > limit && !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+                used = 0;
+            }
+            line.push(ch);
+            used += cells;
+        }
     }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
 }
 
-fn source_line(n: usize, p: &Value, root: &Path, label: &str, left: usize) -> String {
-    if p["file_only"] == true {
-        return format!("  {label}\n");
+pub(super) fn cut(s: &str, limit: usize) -> String {
+    if s.width() <= limit {
+        return s.to_owned();
     }
-    let line = p["line"].as_u64().unwrap_or(1).max(1);
-    let col = p["col"].as_u64().unwrap_or(1);
-    let col_end = p["end_col"].as_u64().unwrap_or(col + 1);
-    let raw = p["text"].as_str().unwrap_or("");
-    let start = (col.saturating_sub(1) as usize).min(raw.chars().count());
-    let len = if p["end_line"].as_u64().unwrap_or(line) > line {
-        raw.len()
-    } else {
-        col_end.saturating_sub(col) as usize
-    };
-    let mut chars = raw.chars();
-    let before = clean(&chars.by_ref().take(start).collect::<String>());
-    let marked = clean(&chars.by_ref().take(len).collect::<String>());
-    let after = clean(&chars.collect::<String>());
-    let color = role(p);
-    let pos = format!("{line:>left$}");
-    let file = p["file"].as_str().unwrap_or_default();
-    let num = link(root, file, &style("36", &pos));
-    let msg = if label.is_empty() {
-        String::new()
-    } else {
-        format!("({}) {label}", n + 1)
-    };
-    let mut out = format!(" {num} │ {before}{}{after}", style(color, &marked));
-    let size = before.chars().count() + marked.chars().count() + after.chars().count();
-    let at = (width() * 55 / 100).max(size + 2);
-    if msg.is_empty() && interactive() {
-        out.push('\n');
-    } else if interactive() && left + at + msg.chars().count() + 4 <= width() {
-        out.push_str(&format!(
-            "{}{}\n",
-            " ".repeat(at - size),
-            style(color, &msg)
-        ));
-    } else {
-        let marker = format!(
-            "{}{}",
-            " ".repeat(before.chars().count()),
-            "^".repeat(marked.chars().count().max(1))
-        );
-        let gap = if msg.is_empty() {
-            String::new()
-        } else if left + marker.chars().count() + msg.chars().count() + 5 <= width() {
-            " ".into()
-        } else {
-            format!("\n {:left$} │ ", "")
-        };
-        out.push_str(&format!(
-            "\n {:left$} │ {}{gap}{}\n",
-            "",
-            style(color, &marker),
-            style(color, &msg)
-        ));
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in s.chars() {
+        used += ch.width().unwrap_or(0);
+        if used >= limit {
+            break;
+        }
+        out.push(ch);
     }
+    out.push('…');
     out
 }
 
-pub fn cause(root: &Path, case: &Value, short: bool) {
-    if short {
-        return;
+fn line(prefix: &str, s: &str, color: &str) {
+    let n = prefix.width();
+    let rest = " ".repeat(n);
+    for (i, piece) in wrap(s, width().saturating_sub(n).max(4)).iter().enumerate() {
+        let p = if i == 0 { prefix } else { &rest };
+        let body = if color.is_empty() {
+            piece.clone()
+        } else {
+            style(color, piece)
+        };
+        emit(&format!("{p}{body}\n"));
     }
-    let pins = list(&case["pins"]);
-    let head = primary(case);
-    let kind = if case["kind"] == "audit" {
-        "audit"
+}
+
+fn joined(items: &Value) -> String {
+    list(items).iter().map(text).collect::<Vec<_>>().join(", ")
+}
+fn packages(items: &Value) -> String {
+    let names = joined(items);
+    if names.width() > width() / 2 && list(items).len() > 1 {
+        format!(
+            "{} and {} more packages",
+            cut(&text(&items[0]), 20),
+            list(items).len() - 1
+        )
     } else {
-        "error"
-    };
-    let title = style(
-        if kind == "audit" { "1;36" } else { "1;31" },
-        &format!("{kind}[{}]:", code(case)),
+        names
+    }
+}
+
+pub fn scope(selection: &Value, opt: &Options) {
+    if let Some(profile) = &opt.profile {
+        line(
+            "",
+            &format!(
+                "Profile {} · {}",
+                clean(profile),
+                text(&selection["effective"])
+            ),
+            "1;36",
+        );
+    }
+    let mut desc = format!(
+        "Checking {} · {}",
+        packages(&selection["selected"]),
+        text(&selection["features"])
     );
-    let mut out = format!("\n{title} {}\n", style("1", &text(&case["title"])));
-    let left = pins
-        .iter()
-        .map(|p| p["line"].to_string().len())
-        .max()
-        .unwrap_or(1)
-        .max(2);
+    let omitted = list(&selection["omitted"]).len();
+    if omitted != 0 {
+        let n = list(&selection["selected"]).len();
+        desc.push_str(&format!(" · {n} of {} members", n + omitted));
+    }
+    if !list(&selection["targets"]).is_empty() {
+        desc.push_str(&format!(
+            " · {}",
+            list(&selection["targets"])
+                .iter()
+                .map(text)
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
+    }
+    line("", &desc, "1");
+    if opt.tests {
+        let scope = if opt.unit_only {
+            "unit only"
+        } else {
+            opt.test_scope.as_str()
+        };
+        line(
+            "",
+            &format!(
+                "Tests · {scope} · {}s per command · baseline and each checked fix",
+                opt.timeout()
+            ),
+            "33",
+        );
+    }
+}
+
+fn external(path: &str) -> bool {
+    path.starts_with("/rustc/")
+        || Path::new(path).is_absolute()
+        || path.contains("/.cargo/registry/")
+}
+
+fn span_label(p: &Value) -> String {
+    let label = text(&p["label"]);
+    if label.starts_with("move occurs because ") && label.contains("has type ") {
+        let detail = label
+            .trim_start_matches("move occurs because ")
+            .split(", which")
+            .next()
+            .unwrap_or_default();
+        return format!("{detail} · no Copy");
+    }
+    label
+}
+
+pub fn cause(root: &Path, case: &Value) {
+    let audit = case["kind"] == "audit";
+    let level = if audit { "audit" } else { "error" };
+    let head = primary(case);
+    let kind = if audit { "1;36" } else { "1;31" };
+    emit("\n");
+    line(
+        "",
+        &format!("{level}[{}] {}", code(case), text(&case["title"])),
+        kind,
+    );
+    let pins = list(&case["pins"]);
     let mut files = vec![head["file"].as_str().unwrap_or("")];
-    for p in pins {
-        if let Some(file) = p["file"].as_str() {
-            if !files.contains(&file) {
-                files.push(file);
-            }
+    for file in pins.iter().filter_map(|p| p["file"].as_str()) {
+        if !files.contains(&file) && !external(file) {
+            files.push(file);
         }
     }
     for (i, file) in files.iter().enumerate() {
         let group = pins
             .iter()
-            .enumerate()
-            .filter(|(_, p)| p["file"] == *file)
+            .filter(|p| p["file"] == *file)
             .collect::<Vec<_>>();
-        let Some((_, first)) = group.first() else {
-            continue;
-        };
-        let pos = if i == 0 { head } else { first };
-        out.push_str(&format!(
-            "  {} {}",
-            style("36", "-->"),
-            link(root, file, &style("1;36", &location(pos)))
-        ));
-        if i == 0 && !text(&case["function"]).is_empty() {
-            out.push_str(&format!("   in fn {}", text(&case["function"])));
+        let pos = if i == 0 { head } else { group[0] };
+        let name = location(pos);
+        if name.width() + 6 <= width() {
+            emit(&format!(
+                "  --> {}\n",
+                link(root, file, &style("1;36", &name))
+            ));
+        } else {
+            line("  --> ", &name, "1;36");
         }
-        out.push('\n');
-        for (n, p) in group {
-            let label = if kind == "audit" && p["label"] == case["title"] {
-                String::new()
-            } else if p["role"] == "signature" && case["lens"]["argument"].is_string() {
-                format!("return tied to `{}`", text(&case["lens"]["argument"]))
-            } else {
-                text(&p["label"])
-            };
-            out.push_str(&source_line(n, p, root, &label, left));
-        }
-    }
-    if case["lens"]["argument"].is_string() && !pins.iter().any(|p| p["role"] == "signature") {
-        out.push_str(&format!(
-            "  = {} ties its result to `{}`\n",
-            text(&case["lens"]["callee"]),
-            text(&case["lens"]["argument"])
-        ));
-    }
-    emit(&out);
-}
-
-fn wrap(text: &str, len: usize) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    for word in text.split_whitespace() {
-        if lines.last().unwrap().chars().count() + 1 + word.chars().count() > len
-            && !lines.last().unwrap().is_empty()
-        {
-            lines.push(String::new());
-        }
-        if !lines.last().unwrap().is_empty() {
-            lines.last_mut().unwrap().push(' ');
-        }
-        for c in word.chars() {
-            if lines.last().unwrap().chars().count() >= len {
-                lines.push(String::new());
+        let mut shown = BTreeSet::new();
+        for p in group {
+            if p["file_only"] == true {
+                continue;
             }
-            lines.last_mut().unwrap().push(c);
+            let n = p["line"].as_u64().unwrap_or(0);
+            let raw = p["text"].as_str().unwrap_or_default();
+            if !shown.insert(n) {
+                continue;
+            }
+            if raw.is_empty() {
+                if external(file) {
+                    line("      ", "External source unavailable.", "2");
+                }
+                continue;
+            }
+            let label = if audit || p["role"] == "signature" {
+                String::new()
+            } else {
+                span_label(p)
+            };
+            let marker = if n == head["line"] && head["file"] == p["file"] {
+                "›"
+            } else {
+                "│"
+            };
+            let gutter = format!(" {n:>3} {marker} ");
+            let color = if marker == "›" { kind } else { "36" };
+            let budget = width().saturating_sub(gutter.width());
+            let mut raw_code = clean(raw.trim());
+            if raw_code.width() > budget {
+                let col = p["col"].as_u64().unwrap_or(1).saturating_sub(1) as usize;
+                let padding = raw.chars().take_while(|c| c.is_whitespace()).count();
+                let skip = col.saturating_sub(padding + budget / 3);
+                if skip > 0 {
+                    raw_code = format!("…{}", raw_code.chars().skip(skip).collect::<String>());
+                }
+                raw_code = cut(&raw_code, budget);
+            }
+            let mut row = format!(
+                "{}{}",
+                style(color, &gutter),
+                style(if marker == "›" { "1" } else { "0" }, &raw_code)
+            );
+            if !label.is_empty() && raw_code.width() + label.width() + 3 <= budget {
+                row.push_str(&format!("   {}", style(color, &label)));
+                emit(&format!("{row}\n"));
+            } else {
+                emit(&format!("{row}\n"));
+                if !label.is_empty() {
+                    line("       ", &label, color);
+                }
+            }
         }
     }
-    lines
 }
 
-fn columns(id: &str, title: &str, cost: &str, proof: &str, heading: bool) -> String {
-    let total = width();
-    let len1 = total * 42 / 100;
-    let len2 = total * 31 / 100;
-    let len3 = total - len1 - len2 - 5;
-    let a = wrap(title, len1 - 2);
-    let b = wrap(cost, len2 - 2);
-    let c = wrap(proof, len3);
-    let mut out = String::new();
-    for i in 0..a.len().max(b.len()).max(c.len()) {
-        let val = |arr: &Vec<String>| arr.get(i).cloned().unwrap_or_default();
-        let line = format!(
-            " {:>3} {:len1$}{:len2$}{}",
-            if i == 0 { id } else { "" },
-            val(&a),
-            val(&b),
-            style(if heading { "1" } else { "32" }, &val(&c))
+fn relation(case: &Value) {
+    let lens = &case["lens"];
+    if lens["argument"].is_string() {
+        line(
+            "  ↳ ",
+            &format!(
+                "{} ties its result to `{}`.",
+                text(&lens["callee"]),
+                text(&lens["argument"])
+            ),
+            "36",
         );
-        out.push_str(line.trim_end());
-        out.push('\n');
     }
-    out
+    for p in list(&case["pins"]).iter().filter(|p| {
+        (p["role"] == "signature" || p["callee"] == true) && !external(&text(&p["file"]))
+    }) {
+        line(
+            "    ",
+            &format!("{} · {}", location(p), text(&p["label"])),
+            "36",
+        );
+    }
+    let hint = &case["borrow_hint"];
+    if hint.is_object() && case["fixes"][0]["kind"] != "Signature" {
+        line(
+            "  ↳ ",
+            &format!(
+                "Consider letting {} borrow {} as {} at {}:{}.",
+                text(&hint["function"]),
+                text(&hint["parameter"]),
+                text(&hint["type"]),
+                text(&hint["file"]),
+                hint["line"]
+            ),
+            "36",
+        );
+    }
 }
 
-pub fn heading(short: bool) {
-    if !short {
-        emit(&format!(
-            "\n{}",
-            style(
-                "1",
-                &columns("#", "Checked changes", "Trade-off", "Verification", true)
-            )
-        ));
-    }
-}
-
-pub fn section(tier: &str, short: bool) {
-    if short {
-        return;
-    }
-    let (color, label) = match tier {
-        "local" => ("36", "Local changes"),
-        "review" => ("33", "Review behavior or API changes carefully"),
-        _ => ("31", "Review only · unavailable to apply"),
-    };
-    emit(&format!("  {}\n", style(color, label)));
+fn handle(f: &Value) -> String {
+    f["number"]
+        .as_u64()
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| text(&f["review_id"]))
 }
 
 fn diff(fix: &Value, compact: bool) -> String {
     let mut out = String::new();
-    let mut changed = 0;
     let lines = fix["patch"]
         .as_str()
         .unwrap_or_default()
         .lines()
         .collect::<Vec<_>>();
-    for (i, line) in lines.iter().enumerate() {
+    let mut changed = 0;
+    for (i, s) in lines.iter().enumerate() {
         if compact && (changed >= 6 || i >= 15) {
             out.push_str(&format!(
-                "     … {} more lines · cargo borrowmap show {}\n",
+                "     … {} more lines in show {}\n",
                 lines.len() - i,
-                fix["number"]
+                handle(fix)
             ));
             break;
         }
-        let color = if line.starts_with("--- ") || line.starts_with("+++ ") {
+        let color = if s.starts_with("--- ") || s.starts_with("+++ ") {
             "1"
-        } else if line.starts_with('+') {
+        } else if s.starts_with('+') {
             changed += 1;
             "32"
-        } else if line.starts_with('-') {
+        } else if s.starts_with('-') {
             changed += 1;
             "31"
-        } else if line.starts_with("@@") {
+        } else if s.starts_with("@@") {
             "36"
         } else {
             "0"
         };
+        let row = clean(s);
         if compact {
             out.push_str("     ");
+            let budget = width() - 5;
+            if matches!(color, "31" | "32") && row.width() > budget {
+                // Compact source previews must show the change even on
+                // narrow terminals. Reserve room for the last expression.
+                let mark = &row[..1];
+                let preview = cut(&row[1..], 2 * (budget - 1));
+                let mut split = 0;
+                let mut cells = 0;
+                let mut last_word = 0;
+                for (idx, ch) in preview.char_indices() {
+                    cells += ch.width().unwrap_or(0);
+                    if cells > budget - 1 {
+                        break;
+                    }
+                    if matches!(ch, '.' | ' ' | ',') && cells > budget / 2 {
+                        last_word = idx;
+                    }
+                    split = idx + ch.len_utf8();
+                }
+                if last_word != 0 {
+                    split = last_word;
+                }
+                out.push_str(&style(color, mark));
+                out.push_str(&style(color, &preview[..split]));
+                out.push_str("\n    ↪ ");
+                out.push_str(&style(color, &cut(&preview[split..], budget - 1)));
+            } else {
+                out.push_str(&style(color, &cut(&row, budget)));
+            }
+        } else {
+            out.push_str(&style(color, &row));
         }
-        out.push_str(&style(color, &clean(line)));
         out.push('\n');
     }
     out
@@ -391,306 +507,424 @@ pub fn patch(value: &str) {
     emit(&diff(&serde_json::json!({"patch":value}), false));
 }
 
-pub fn show(f: &Value) {
-    let mut out = format!(
-        "{} · {}\n{} · {}\nChecked packages  {}\n",
-        f["number"]
-            .as_u64()
-            .map(|n| n.to_string())
-            .unwrap_or_else(|| format!("{} · review only", text(&f["review_id"]))),
-        text(&f["title"]),
-        text(&f["cost"]),
-        text(&f["proof"]),
-        text(&f["scope"])
-    );
-    if let Some(reason) = f["advisory"].as_str() {
-        out.push_str(&format!("  {}\n", clean(reason)));
+fn scope_detail(f: &Value, full: bool) {
+    if f["scope"].is_string() {
+        let names = text(&f["scope"]);
+        let desc = if !full && names.width() + 18 > width() {
+            format!("{} packages", names.split(", ").count())
+        } else {
+            names
+        };
+        line("  ", &format!("Checked packages  {desc}"), "2");
     }
-    for r in list(&f["risks"]) {
-        out.push_str(&format!("  {}\n", text(r)));
-    }
-    if f["tests"].is_object() {
-        out.push_str(&format!(
-            "Tests  {} → {}\n",
-            text(&f["tests"]["before"]),
-            text(&f["tests"]["after"])
-        ));
-    } else {
-        out.push_str("Tests were not requested.\n");
-    }
-    out.push_str(&diff(f, false));
-    emit(&out);
-}
-
-pub fn fix(root: &Path, fix: &Value, short: bool, first_choice: bool) {
-    if short || fix["check"] != "ok" {
-        return;
-    }
-    let id = fix["number"]
-        .as_u64()
-        .map(|n| n.to_string())
-        .unwrap_or_default();
-    let mut out = if fix["number"].is_null() && fix["patch"] == "" {
-        format!("  {} · {}\n", text(&fix["cost"]), text(&fix["proof"]))
-    } else {
-        columns(
-            &id,
-            &text(&fix["title"]),
-            &text(&fix["cost"]),
-            &text(&fix["proof"]),
-            false,
-        )
-    };
-    let first = &fix["edits"][0];
-    if first["file"].is_string() {
-        let at = link(
-            root,
-            first["file"].as_str().unwrap(),
-            &style("36", &location(first)),
-        );
-        let scope = text(&fix["scope"]);
-        out.push_str(&format!("     {at} · checked {scope}\n"));
-    }
-    if list(&fix["addresses"]).len() > 1 {
-        out.push_str(&format!(
-            "     One change addresses {} diagnostics.\n",
-            list(&fix["addresses"]).len()
-        ));
-    }
-    if fix["tier"] == "review" || first_choice {
-        for risk in list(&fix["risks"]) {
-            for line in wrap(&text(risk), width() - 5) {
-                out.push_str(&format!("     {}\n", style("33", &line)));
+    let cfg = list(&f["configuration_checks"]);
+    if !cfg.is_empty() {
+        if cfg.iter().all(|c| c["result"] == "passed") {
+            line(
+                "  ",
+                "Default features also passed for affected packages.",
+                "36",
+            );
+        }
+        if full || !cfg.iter().all(|c| c["result"] == "passed") {
+            for c in cfg {
+                line(
+                    "    ",
+                    &format!("{} · {}", text(&c["command"]), text(&c["result"])),
+                    "",
+                );
             }
         }
     }
-    if first_choice && !id.is_empty() {
-        out.push_str(&diff(fix, true));
-    }
-    if id.is_empty() && fix["patch"] != "" {
-        out.push_str(&format!("     {}\n", style("33", "Review only")));
-    }
-    if fix["tests"]["after"].is_string() {
-        out.push_str(&format!(
-            "     Tests  {} → {}\n",
-            text(&fix["tests"]["before"]),
-            text(&fix["tests"]["after"])
-        ));
-        let failures = list(&fix["tests"]["after_failures"]);
-        if !failures.is_empty() {
-            let names = failures.iter().map(text).collect::<Vec<_>>().join(", ");
-            out.push_str(&format!("     {}\n", style("31", &names)));
-        }
-    }
-    emit(&out);
-}
-
-pub fn finish(case: &Value, short: bool, token: &str) {
-    let fixes = list(&case["fixes"]);
-    let checked = fixes.iter().any(|f| f["check"] == "ok");
-    let accepted = fixes
-        .iter()
-        .find(|f| f["check"] == "ok" && f["number"].is_u64());
-    let command =
-        accepted.map(|f| format!("cargo borrowmap apply {} --report {token}", f["number"]));
-    if short {
-        let tail = match (accepted, command) {
-            (Some(f), Some(_)) if f["tier"] == "review" => format!(
-                " | Review {} | cargo borrowmap show {} --report {token}",
-                text(&f["cost"]),
-                f["number"]
+    for p in list(&f["newly_visible"]) {
+        line(
+            "  ",
+            &format!(
+                "Downstream {} in {} · {} · {}",
+                text(&p["code"]),
+                text(&p["package"]),
+                location(&p["location"]),
+                text(&p["title"])
             ),
-            (Some(f), Some(cmd)) => {
-                format!(" | {} | {} | {cmd}", text(&f["title"]), text(&f["cost"]))
-            }
-            _ if checked => "| Review only".to_owned(),
-            _ => text(&case["guidance"]),
-        };
-        let line = format!(
-            "{}: {} {} {}",
-            location(primary(case)),
-            code(case),
-            text(&case["title"]),
-            tail
+            "33",
         );
-        emit(&format!("{}\n", line.trim_end()));
-        return;
     }
-    let mut out = String::new();
-    if case["lens"]["experiment"] == "accepted" {
-        out.push_str(&format!(
-            "  = rustc accepted removing the tie to `{}` for this check\n",
-            text(&case["lens"]["argument"])
-        ));
+    for p in list(&f["components"]) {
+        line("    + ", &text(&p["title"]), "");
     }
-    for f in fixes.iter().filter(|f| f["check"] != "ok") {
-        let fresh = list(&f["new_errors"]);
-        let msg = if fresh.is_empty() {
-            f["error"]
-                .as_str()
-                .and_then(|message| message.lines().find(|line| !line.trim().is_empty()))
-                .map(clean)
-                .unwrap_or_else(|| text(&f["proof"]))
-        } else {
-            fresh
-                .iter()
-                .map(|e| {
-                    format!(
-                        "{} {} {}",
-                        location(&e["location"]),
-                        text(&e["code"]),
-                        text(&e["title"])
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n    ")
-        };
-        out.push_str(&format!(
-            "  {} · {}\n    {}\n",
-            style("33", &text(&f["check"])),
-            text(&f["title"]),
-            msg
-        ));
-    }
-    if let (Some(cmd), Some(choice)) = (command, accepted) {
-        let n = &choice["number"];
-        if choice["tier"] == "review" {
-            out.push_str(&format!("\n  Review the trade-off before applying.\n  Inspect #{n}  cargo borrowmap show {n} --report {token}\n"));
-        } else {
-            out.push('\n');
-            if let Some(other) = fixes
-                .iter()
-                .filter_map(|f| f["number"].as_u64())
-                .find(|id| Some(*id) != n.as_u64())
-            {
-                out.push_str(&format!(
-                    "  Inspect #{other}  cargo borrowmap show {other} --report {token}\n"
-                ));
-            }
-            out.push_str(&format!("  Apply #{n}    {}\n", style("1;36", &cmd)));
-        }
-    } else {
-        if case["kind"] != "audit" && !checked {
-            out.push_str(&format!("  No local fix found · {} tried\n", fixes.len()));
-        }
-        if let Some(n) = case["omitted_candidates"].as_u64() {
-            emit(&format!(
-                "  Skipped {n} additional candidates at the six-candidate limit.\n"
-            ));
-        }
-        if let Some(hint) = case["guidance"].as_str() {
-            out.push_str(&format!("  {}\n", clean(hint)));
-        }
-    }
-    emit(&out);
 }
 
-pub fn summary(root: &Path, report: &Value, short: bool, html: Option<&Path>) {
+pub fn show(f: &Value) {
+    let heading = if f["number"].is_number() {
+        handle(f)
+    } else {
+        format!("{} · review only", handle(f))
+    };
+    line("", &format!("{heading} · {}", text(&f["title"])), "1");
+    line(
+        "",
+        &format!("{} · {}", text(&f["cost"]), text(&f["proof"])),
+        "",
+    );
+    scope_detail(f, true);
+    for item in list(&f["risks"]) {
+        line("  ", &text(item), "33");
+    }
+    if f["advisory"].is_string() {
+        line("  ", &text(&f["advisory"]), "33");
+    }
+    let t = &f["tests"];
+    if t.is_object() {
+        line(
+            "  ",
+            &format!("Tests · {} → {}", text(&t["before"]), text(&t["after"])),
+            "",
+        );
+        tests_view::coverage(t);
+        tests_view::problems(t, true);
+    } else {
+        line("  ", "Tests were not requested.", "");
+    }
+    emit(&diff(f, false));
+}
+
+fn cmd(report: &Value, op: &str, id: &str) -> String {
+    let token = text(&report["report_id"]);
+    format!(
+        "cargo borrowmap {op} {id} --report {token}{}",
+        text(&report["selection"]["manifest_suffix"])
+    )
+}
+
+fn short(case: &Value, report: &Value) {
+    let choice = list(&case["fixes"]).iter().find(|f| f["check"] == "ok");
+    let tail = if let Some(f) = choice {
+        let label = match text(&f["tier"]).as_str() {
+            "review" => "Review · ",
+            "blocked" => "Review only · ",
+            _ => "",
+        };
+        let op = if label.is_empty() { "apply" } else { "show" };
+        let alt = if f["kind"] != "Signature" && case["borrow_hint"].is_object() {
+            format!(
+                "Consider borrowing in {} | ",
+                text(&case["borrow_hint"]["function"])
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            " | {alt}{label}{} | {} | {}",
+            text(&f["title"]),
+            text(&f["cost"]),
+            cmd(report, op, &handle(f))
+        )
+    } else if case["guidance"].is_string() {
+        format!(" | {}", text(&case["guidance"]))
+    } else {
+        String::new()
+    };
+    emit(&format!(
+        "{}: {} {}{tail}\n",
+        location(primary(case)),
+        code(case),
+        text(&case["title"])
+    ));
+}
+
+fn row(f: &Value) {
+    let id = handle(f);
+    let status = match text(&f["tier"]).as_str() {
+        "blocked" => ("31", "Review only"),
+        "review" => ("33", "Read first"),
+        _ => ("32", "Can apply"),
+    };
+    let t = &f["tests"];
+    let proof = if t.is_object() && t["incomplete"] == false && t["new_failures"] == 0 {
+        format!("{} · {} passed", text(&f["proof"]), t["passed"])
+    } else {
+        text(&f["proof"])
+    };
+    let label = format!("  {id:>3}  ");
+    line(
+        &label,
+        &format!("{} · {}", text(&f["title"]), status.1),
+        status.0,
+    );
+    line("       ", &format!("{} · {proof}", text(&f["cost"])), "");
+    if t.is_object() {
+        tests_view::problems(t, false);
+    }
+    if f["advisory"].is_string() {
+        line("       ", &text(&f["advisory"]), "33");
+    }
+}
+
+fn diagnose(case: &Value, seen: &mut BTreeSet<String>) {
+    let all = list(&case["fixes"]);
+    let options = all
+        .iter()
+        .filter(|f| f["check"] == "ok")
+        .collect::<Vec<_>>();
+    if options.is_empty() {
+        line(
+            "  ",
+            &format!("No verified fix · {} tried", all.len()),
+            "33",
+        );
+        if let Some(hint) = case["guidance"].as_str() {
+            line("  ", &clean(hint), "");
+        }
+        // Keep the reason for the best unresolved attempt available
+        // without dumping every experimental compiler diagnostic.
+        if let Some(f) = all
+            .iter()
+            .find(|f| f["check"] == "unverified" || f["new_errors"][0].is_object())
+        {
+            let problem = &f["new_errors"][0];
+            let message = if problem.is_object() {
+                format!(
+                    "{} · {} · {}",
+                    location(&problem["location"]),
+                    text(&problem["code"]),
+                    text(&problem["title"])
+                )
+            } else {
+                text(&f["error"])
+            };
+            line(
+                "  ",
+                &format!("{} · {} {message}", text(&f["title"]), text(&f["proof"])),
+                "2",
+            );
+        }
+        return;
+    }
+    emit("\n");
+    let mut top = None;
+    for f in &options {
+        if seen.insert(handle(f)) {
+            top = top.or(Some(*f));
+            row(f);
+        } else {
+            line(
+                "  ",
+                &format!("Also addressed by {} · {}", handle(f), text(&f["title"])),
+                "",
+            );
+        }
+    }
+    if let Some(n) = case["omitted_candidates"].as_u64() {
+        line(
+            "  ",
+            &format!("Skipped {n} additional candidates at the trial limit."),
+            "2",
+        );
+    }
+    if let Some(f) = top {
+        emit("\n");
+        scope_detail(f, false);
+        for risk in list(&f["risks"]) {
+            line("  ", &text(risk), "33");
+        }
+        if f["tests"].is_object() {
+            tests_view::coverage(&f["tests"]);
+        }
+        emit(&diff(f, true));
+    }
+}
+
+fn table(items: &[&Value]) {
+    let mut groups = BTreeMap::new();
+    for &case in items {
+        groups
+            .entry((text(&case["package"]), code(case)))
+            .or_insert_with(Vec::new)
+            .push(case);
+    }
+    for ((pkg, kind), cases) in groups {
+        line("", &format!("{pkg} · {kind} · {}", cases.len()), "1");
+        for case in cases {
+            let best = list(&case["fixes"]).iter().find(|f| f["check"] == "ok");
+            let result = if let Some(f) = best {
+                let tag = match text(&f["tier"]).as_str() {
+                    "blocked" => "review only",
+                    "review" => "read first",
+                    _ => "can apply",
+                };
+                format!("{} {} · {tag}", handle(f), text(&f["title"]))
+            } else {
+                format!("manual · {}", text(&case["title"]))
+            };
+            line("  ", &format!("{} · {result}", location(primary(case))), "");
+        }
+    }
+}
+
+// Long manifest paths must survive copying. The generated shell quoting is
+// part of the command, so never reflow its words as prose.
+fn command(s: &str) {
+    let space = if s.width() + 2 <= width() { "  " } else { "" };
+    if io::stdout().is_terminal() && s.width() > width() {
+        if let Some((head, tail)) = s.split_once(" --manifest-path ") {
+            let more = if cfg!(windows) { "`" } else { "\\" };
+            emit(&format!("{head} {more}\n  --manifest-path {tail}\n"));
+            return;
+        }
+    }
+    emit(&format!("{space}{}\n", style("36", s)));
+}
+
+fn next(report: &Value) {
+    let mut ids = BTreeSet::new();
+    let choices = list(&report["cases"])
+        .iter()
+        .flat_map(|c| list(&c["fixes"]))
+        .filter(|f| f["check"] == "ok" && ids.insert(handle(f)))
+        .collect::<Vec<_>>();
+    if choices.is_empty() {
+        return;
+    }
+    let first = choices[0];
+    emit("\n");
+    line("", "Next", "1");
+    if first["tier"] == "local" {
+        command(&cmd(report, "apply", &handle(first)));
+    } else {
+        command(&cmd(report, "show", &handle(first)));
+    }
+    if let Some(other) = choices.iter().skip(1).find(|f| !f["number"].is_null()) {
+        command(&cmd(report, "show", &handle(other)));
+    }
+    if let Some(held) = choices.iter().skip(1).find(|f| f["review_id"].is_string()) {
+        command(&cmd(report, "show", &handle(held)));
+    }
+}
+
+pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
     let cases = list(&report["cases"]);
     let other = list(&report["other"]);
-    for c in other {
-        if short {
-            emit(&format!(
-                "{}: {} {}\n",
-                location(primary(c)),
-                code(c),
-                text(&c["title"])
-            ));
-        } else {
-            cause(root, c, false);
+    let items = cases.iter().chain(other).collect::<Vec<_>>();
+    if opt.short {
+        for case in items {
+            short(case, report);
         }
-    }
-    if short {
         return;
     }
-    if report["audit"] == true {
-        let count = |category: &str| cases.iter().filter(|c| c["category"] == category).count();
-        if count("copy") > 0 {
-            emit("\n  Review behavior before applying. Removing a copy can change side effects.\n");
+    let mut seen = BTreeSet::new();
+    if opt.summary {
+        table(&items);
+    } else {
+        for (i, c) in cases.iter().enumerate() {
+            if i > 0 || opt.audit {
+                cause(root, c);
+            }
+            relation(c);
+            diagnose(c, &mut seen);
         }
-        if count("public") > 0 {
-            emit("  Review downstream callers before changing a public signature.\n");
+        for c in other {
+            cause(root, c);
         }
-        emit(&format!(
-            "\nAudit · {} examined · copies {} · private signatures {} · public API decisions {}\n",
-            report["examined"].as_u64().unwrap_or_default(),
-            count("copy"),
-            count("private"),
-            count("public")
-        ));
-    } else if cases.is_empty() && other.is_empty() {
-        emit(if report["ok"] == true {
-            "cargo check passed · no ownership errors\n"
+    }
+    if opt.audit {
+        let counts = &report["audit_counts"];
+        line("",&format!("Audit · {} sites examined · {} findings · {} unconfirmed sites · {} other attempts",report["examined"],cases.len(),counts["unconfirmed"],counts["other"]),"1");
+        if report["audit_diff"].is_object() {
+            line(
+                "  ",
+                &format!(
+                    "Tracked changes only · {} untracked Rust files excluded",
+                    report["audit_diff"]["untracked_rust"]
+                ),
+                "33",
+            );
+        }
+    } else if items.is_empty() {
+        line(
+            "",
+            "cargo check passed · no ownership errors in this selection",
+            "1;32",
+        );
+    } else if items.len() > 1 || !other.is_empty() {
+        line(
+            "",
+            &format!(
+                "{} ownership · {} other compiler errors",
+                cases.len(),
+                other.len()
+            ),
+            "1",
+        );
+        if !other.is_empty() {
+            line(
+                "  ",
+                "Other compiler errors can hide ownership diagnostics. Fix those and check again.",
+                "33",
+            );
+        }
+    }
+    let selection = &report["selection"];
+    if !list(&selection["omitted"]).is_empty() {
+        line(
+            "  ",
+            &format!(
+                "Outside the selection · {}",
+                packages(&selection["omitted"])
+            ),
+            "33",
+        );
+    }
+    if !list(&selection["inactive_features"]).is_empty() {
+        let names = list(&selection["inactive_features"]);
+        let desc = if names.len() <= 4 {
+            joined(&selection["inactive_features"])
         } else {
-            "No ownership diagnostics available.\n"
-        });
-    } else if cases.len() > 1 || !other.is_empty() {
-        emit(&format!(
-            "\n{} ownership {} · {} other {}\n",
-            cases.len(),
-            if cases.len() == 1 { "error" } else { "errors" },
-            other.len(),
-            if other.len() == 1 { "error" } else { "errors" }
-        ));
+            format!("{} and {} more", text(&names[0]), names.len() - 1)
+        };
+        line("  ", &format!("Inactive features · {desc}"), "33");
     }
-    if !other.is_empty() {
-        emit("  Resolve these compiler errors first. They can hide ownership diagnostics. Rerun cargo borrowmap after editing.\n");
+    if report["tests"].is_object() {
+        let t = &report["tests"];
+        tests_view::baseline(t);
+        if cases.is_empty() || opt.summary {
+            tests_view::coverage(t);
+        }
+        if report["ok"] == true && t["unsuccessful"] == true {
+            line(
+                "  ",
+                "Tests failed or were incomplete. Exit 0 reflects the original cargo check.",
+                "33",
+            );
+        }
+    } else if !cases.is_empty() {
+        line(
+            "  ",
+            "Tests were not requested. Add --verify-tests to execute them.",
+            "2",
+        );
     }
-    if cases.len() > 1 && report["audit"] != true {
-        let mut shown = std::collections::BTreeSet::new();
-        for case in cases {
-            let best = list(&case["fixes"])
-                .iter()
-                .find(|f| f["number"].is_number());
-            let decision = match best {
-                Some(f) if shown.insert(f["number"].as_u64().unwrap()) => {
-                    format!("show {} · {}", f["number"], text(&f["title"]))
-                }
-                Some(f) => format!("same change as #{}", f["number"]),
-                None => "manual review".into(),
-            };
-            emit(&format!(
-                "  {} · {} · {decision}\n",
-                code(case),
-                location(primary(case))
-            ));
+    if !list(&selection["hints"]).is_empty() {
+        line("", "Other selections", "1");
+        for hint in list(&selection["hints"]) {
+            command(&text(hint));
         }
     }
-    if !cases.is_empty() && !report["tests"].is_object() {
-        emit("  Tests were not requested. Rerun with --verify-tests to run project tests.\n");
-    } else if report["tests"].is_object() {
+    next(report);
+    let relative = if opt.html || opt.open || opt.manifest.is_some() {
+        page
+    } else {
+        page.strip_prefix(root).unwrap_or(page)
+    };
+    let display = clean(&relative.to_string_lossy());
+    if display.width() + 9 <= width() {
         emit(&format!(
-            "  Baseline tests · {}\n",
-            text(&report["tests"]["summary"])
+            "\nReport   {}\n",
+            link(root, &page.to_string_lossy(), &display)
         ));
-    }
-    if let Some(path) = html {
-        let raw = path.to_string_lossy();
-        emit(&format!("  Report  {}\n", link(root, &raw, &clean(&raw))));
-    }
-}
-
-pub fn relation(case: &Value, short: bool) {
-    if short {
-        return;
-    }
-    if case["lens"].is_object() {
-        let lens = &case["lens"];
-        emit(&format!(
-            "  = {} ties its result to `{}` · {}\n",
-            text(&lens["callee"]),
-            text(&lens["argument"]),
-            text(&lens["basis"])
-        ));
-    }
-    for p in list(&case["pins"])
-        .iter()
-        .filter(|p| p["role"] == "signature" || p["callee"] == true)
-    {
-        emit(&format!("  = {} · {}\n", location(p), text(&p["label"])));
-        if !text(&p["text"]).is_empty() {
-            emit(&format!("    {}\n", text(&p["text"]).trim()));
-        }
+    } else if !io::stdout().is_terminal() || opt.html {
+        emit(&format!("\nReport   {display}\n"));
+    } else {
+        line("Report   ", &display, "2");
     }
 }
 

@@ -5,11 +5,12 @@ use crate::terminal;
 use process_wrap::std::CommandWrap;
 use std::io::{self, IsTerminal, Read, Write};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, OnceLock};
 use std::time::{Duration, Instant};
 
 static CANCEL: AtomicBool = AtomicBool::new(false);
+static NEXT_LOG: AtomicU64 = AtomicU64::new(5);
 static START: OnceLock<Instant> = OnceLock::new();
 
 pub fn install() -> crate::Result<()> {
@@ -63,13 +64,19 @@ impl<'a> Progress<'a> {
             return;
         }
         let seconds = time.as_secs();
+        if !self.tty {
+            if seconds < NEXT_LOG.load(Ordering::Relaxed) {
+                return;
+            }
+            NEXT_LOG.store(seconds + 10, Ordering::Relaxed);
+        }
         let phase = terminal::clean(self.phase);
         let width = if self.tty {
             terminal_size::terminal_size().map_or(80, |(w, _)| w.0.into())
         } else {
             110usize
         };
-        let label: String = phase.chars().take(width.saturating_sub(23)).collect();
+        let label = terminal::cut(&phase, width.saturating_sub(23));
         let status = format!("[borrowmap] {label}  {}:{:02}", seconds / 60, seconds % 60);
         if self.tty {
             let _ = write!(io::stderr(), "\r\x1b[2K{status}");

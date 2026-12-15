@@ -1,69 +1,8 @@
 use super::Result;
 use std::{env, path::PathBuf};
 
-const HELP: &str = r#"Find ownership errors and compare compiler-checked Rust repairs
-
-  cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
-  cargo borrowmap show <NUMBER>...       Preview changes (alias: diff)
-  cargo borrowmap apply <NUMBER>...      Apply one or more compatible changes
-  cargo borrowmap audit                 Experimental clean-build checks
-
-  --format short        One finding per line, suitable for an editor
-  --json                Write schema 4 JSON on stdout
-  --open                Open the offline report in your browser
-  --html                Print the local report path
-  --verify-tests        Run selected tests before and after each accepted change
-  --tests               Alias of --verify-tests. Use -- --tests to check test targets
-  --manifest-path PATH  Start at this Cargo.toml
-  -p, --package NAME    Focus on one package. Edits also check workspace consumers
-  -V, --version         Show version
-  -h, --help            Show help for the current command
-
-Only use trusted workspaces. Cargo can execute build scripts and procedural macros.
-Pass -- --offline to prevent downloads. Reports can include private source.
-Exit 0 for a clean check, 1 for ownership errors, 2 for a tool failure,
-3 for compiler errors outside ownership. Audit findings are advisory.
-"#;
-const AUDIT: &str = r#"cargo borrowmap audit [--diff REV] [--public] [OPTIONS] [-- CARGO_CHECK_OPTIONS]
-
-Experimental. Check copies and private signatures on a clean build.
-  --diff REV            Inspect changed lines in tracked files since REV
-  --public              Include public API decisions for review only
-  --verify-tests        Run tests in selected packages before and after edits
-  --html, --open        Print or open the local report
-  --json                Write schema 4 JSON on stdout
-
-Use -- --tests to include test targets in cargo check. Run cargo borrowmap first
-if the build is broken. Use only in trusted workspaces.
-"#;
-const APPLY: &str = r#"cargo borrowmap apply [--dry-run] <NUMBER>... [--report ID] [--manifest-path PATH]
-
-Apply compatible fixes from the latest authenticated report. Review the diff
-first. Multiple fixes are checked together in scratch before any source writes.
-  --dry-run             Preview all selected diffs without writing or running Cargo
-  --report ID           Require the report ID shown in the HTML or JSON
-
-Examples
-  cargo borrowmap apply --dry-run 1 3
-  cargo borrowmap apply 1 3
-"#;
-const UNDO: &str = r#"cargo borrowmap undo [--dry-run | --forget] [--report ID] [--manifest-path PATH]
-
-Reverse the last apply across all its files. The next apply replaces the
-one recovery record. An analysis leaves it intact. Undo needs no Git.
-  --dry-run   Check all files and print the reverse diff without writing
-  --forget    Discard the recovery record without modifying source
-  --report ID Require the original apply report ID
-
-BorrowMap refuses changed or ambiguous lines. If this happens, inspect
-target/borrowmap/last-apply.patch. No history survives cargo clean.
-"#;
-const SHOW: &str = r#"cargo borrowmap show <NUMBER>... [--report ID] [--manifest-path PATH]
-
-Print full diffs, risks and evidence without running Cargo. Alias: diff.
-Use show 1 2 to compare alternatives for the same diagnostic.
-Use cargo borrowmap apply <NUMBER> to make the change after review.
-"#;
+mod help;
+mod profiles;
 
 #[derive(Default)]
 pub(super) struct Request {
@@ -112,6 +51,8 @@ impl Options {
 pub(super) struct Options {
     pub json: bool,
     pub short: bool,
+    pub summary: bool,
+    pub profile: Option<String>,
     pub open: bool,
     pub html: bool,
     pub tests: bool,
@@ -138,7 +79,7 @@ pub(super) fn parse() -> Result<Options> {
     };
     let mut pass = false;
     let mut scoped = false;
-    let mut help = HELP;
+    let mut topic = "";
     while let Some(a) = args.next() {
         let next = |arg: Option<String>| arg.ok_or_else(|| format!("{a} needs a value"));
         match a.as_str() {
@@ -148,31 +89,33 @@ pub(super) fn parse() -> Result<Options> {
                 o.manifest = Some(a["--manifest-path=".len()..].into())
             }
             _ if pass => o.flags.push(a),
-            "-h" | "--help" => {
-                print!("{help}");
+            "help" | "-h" | "--help" => {
+                let word = args.next().unwrap_or_else(|| topic.into());
+                help::print(&word)?;
                 std::process::exit(0)
             }
+            "check" if topic.is_empty() => topic = "check",
             "-V" | "--version" => {
                 println!("cargo-borrowmap {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0)
             }
             "audit" if !o.audit && o.request.is_none() => {
                 o.audit = true;
-                help = AUDIT;
+                topic = "audit";
             }
             "undo" if !o.audit && o.request.is_none() => {
                 o.request = Some(Request {
                     undo: true,
                     ..Default::default()
                 });
-                help = UNDO;
+                topic = "undo";
             }
             "--forget" if o.request.as_ref().is_some_and(|r| r.undo) => {
                 o.request.as_mut().unwrap().forget = true
             }
             "apply" | "show" | "diff" if !o.audit && o.request.is_none() => {
                 let preview = a != "apply";
-                help = if preview { SHOW } else { APPLY };
+                topic = if preview { "show" } else { "apply" };
                 o.request = Some(Request {
                     preview,
                     compare: preview,
@@ -219,6 +162,11 @@ pub(super) fn parse() -> Result<Options> {
             "--diff" => o.diff = Some(next(args.next())?),
             "--public" => o.public = true,
             "--json" => o.json = true,
+            "--summary" => o.summary = true,
+            "--profile" => o.profile = Some(next(args.next())?),
+            s if s.starts_with("--profile=") => {
+                o.profile = Some(s["--profile=".len()..].to_string())
+            }
             "--verify-tests" => o.tests = true,
             "--tests" => {
                 eprintln!("BorrowMap: --tests currently EXECUTES tests. This alias is deprecated. Use --verify-tests to run tests or -- --tests to compile test targets.");
@@ -282,16 +230,16 @@ pub(super) fn parse() -> Result<Options> {
                 || s.starts_with("--features=")
                 || s.starts_with("--exclude=")
                 || s.starts_with("-F")
+                || s.starts_with("-p")
                 || s.starts_with("--target=") =>
             {
                 o.flags.push(a)
             }
-            _ => {
-                return Err(format!(
-                    "Unexpected argument {a}. See cargo borrowmap --help."
-                ))
-            }
+            _ => return Err(help::unexpected(&a)),
         }
+    }
+    if o.summary && (o.json || o.short) {
+        return Err("Use one output format. Choose --summary, --format short or --json.".into());
     }
     if !o.tests && (o.unit_only || scoped || o.test_timeout.is_some()) {
         return Err("Test options require --verify-tests to execute project tests.".into());
@@ -310,6 +258,8 @@ pub(super) fn parse() -> Result<Options> {
             return Err("Select at least one positive fix number.".into());
         }
         if o.audit
+            || o.summary
+            || o.profile.is_some()
             || o.json
             || o.short
             || o.tests
@@ -319,7 +269,7 @@ pub(super) fn parse() -> Result<Options> {
             || o.max != 8
         {
             return Err(
-                "Use show or apply with fix numbers, --report and --manifest-path only.".into(),
+                "Saved-report commands accept only their own options and --manifest-path. See cargo borrowmap help.".into(),
             );
         }
     }
@@ -350,17 +300,35 @@ pub(super) fn display_command() -> String {
     if raw.peek().is_some_and(|s| s == "borrowmap") {
         raw.next();
     }
-    let mut command = "cargo borrowmap".to_string();
+    command("cargo borrowmap", raw)
+}
+
+pub(super) fn quote(a: &str) -> String {
+    if !a.is_empty()
+        && a.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=,:+".contains(c))
+    {
+        return a.to_owned();
+    }
+    let quoted = if cfg!(windows) {
+        a.replace(char::from(39), "''")
+    } else {
+        a.replace(char::from(39), "'\\''")
+    };
+    format!("'{quoted}'")
+}
+
+pub(super) fn command(base: &str, raw: impl IntoIterator<Item = impl AsRef<str>>) -> String {
+    let mut command = base.to_string();
     for a in raw {
         command.push(' ');
-        if !a.is_empty()
-            && a.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_./=,:+".contains(c))
-        {
-            command.push_str(&a);
-        } else {
-            command.push_str(&format!("'{}'", a.replace('\'', "'\\''")));
-        }
+        command.push_str(&quote(a.as_ref()));
     }
     command
+}
+
+pub(super) fn manifest_suffix(path: Option<&std::path::Path>) -> String {
+    path.map_or_else(String::new, |p| {
+        format!(" --manifest-path {}", quote(&p.to_string_lossy()))
+    })
 }

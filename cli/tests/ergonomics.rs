@@ -1,0 +1,232 @@
+//! Public commands, including Cargo's real external-subcommand dispatch.
+mod support;
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const BIN: &str = env!("CARGO_BIN_EXE_cargo-borrowmap");
+struct Project(PathBuf);
+impl Project {
+    fn new() -> Self {
+        let project = Self(support::temp_dir("cli user's project"));
+        project.put(
+            "Cargo.toml",
+            r#"[workspace]
+resolver = "2"
+members = ["api", "client"]
+default-members = ["api"]
+[workspace.metadata.borrowmap.profiles.ci]
+args = ["--workspace", "-F", "api/sync"]
+[workspace.metadata.borrowmap.profiles.invalid]
+args = ["--verify-tests"]
+"#,
+        );
+        for name in ["api", "client"] {
+            project.put(&format!("{name}/Cargo.toml"),&format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\n[features]\nsync=[]\n"));
+            project.put(&format!("{name}/src/lib.rs"), "pub fn run() {}\n");
+        }
+        project.put(
+            "api/src/lib.rs",
+            r#"#[cfg(feature = "sync")]
+pub fn run() {
+    let v = String::new();
+    handle(v);
+    println!("{v}");
+}
+fn handle(v: String) {println!("{v}");}
+"#,
+        );
+        project
+    }
+    fn put(&self, file: &str, body: &str) {
+        let path = self.0.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap()
+    }
+    fn invoke(&self) -> Command {
+        let mut cmd = Command::new(BIN);
+        cmd.current_dir(&self.0)
+            .env("XDG_STATE_HOME", self.0.with_extension("state"))
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("NO_COLOR", "1")
+            .env("COLUMNS", "120");
+        cmd
+    }
+    fn run(&self, args: &[&str], status: i32) -> Output {
+        let out = self.invoke().args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(status), "{args:?} {out:?}");
+        out
+    }
+}
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(self.0.with_extension("state"));
+    }
+}
+fn text(b: Vec<u8>) -> String {
+    String::from_utf8(b).unwrap()
+}
+
+#[test]
+fn command_help_needs_no_manifest_and_matches_cargo_dispatch() {
+    let root = support::temp_dir("help");
+    let path = std::env::join_paths(
+        std::iter::once(Path::new(BIN).parent().unwrap().to_owned())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let run = |cmd: &str, args: &[&str]| {
+        let out = Command::new(cmd)
+            .current_dir(&root)
+            .env("PATH", &path)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        text(out.stdout).replace("\r\n", "\n")
+    };
+    let top = run(BIN, &["--help"]);
+    assert_eq!(top, run(BIN, &["help"]));
+    assert_eq!(top, run("cargo", &["help", "borrowmap"]));
+    for cmd in ["check", "show", "apply", "undo", "audit"] {
+        assert_eq!(run(BIN, &[cmd, "-h"]), run(BIN, &["help", cmd]));
+        assert_eq!(run(BIN, &["--help", cmd]), run(BIN, &["help", cmd]));
+    }
+    assert!(run(BIN, &["help", "tests"]).contains("doctests"));
+    assert!(run(BIN, &["help", "profiles"]).contains("[workspace.metadata."));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn scope_profiles_summary_and_quiet_formats() {
+    let p = Project::new();
+    let clean = text(p.run(&[], 0).stdout);
+    for s in [
+        "Checking api",
+        "1 of 2 members",
+        "Outside the selection · client",
+        "Inactive features · sync",
+        "-F sync",
+    ] {
+        assert!(clean.contains(s), "{s} {clean}");
+    }
+    let summary = text(p.run(&["--profile", "ci", "--summary"], 1).stdout);
+    for s in [
+        "Profile ci · cargo check --workspace -F api/sync",
+        "api · E0382",
+        "api/src/lib.rs",
+        "cargo borrowmap",
+    ] {
+        assert!(summary.contains(s), "{s} {summary}");
+    }
+    assert!(!summary.contains("--- a/"));
+    let short = text(p.run(&["--profile=ci", "--format=short"], 1).stdout);
+    assert_eq!(short.lines().count(), 1);
+    assert!(short.contains("E0382"));
+    let result: Value = serde_json::from_slice(
+        &p.run(
+            &[
+                "--profile",
+                "ci",
+                "--no-default-features",
+                "-pclient",
+                "--json",
+            ],
+            0,
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert_eq!(result["invocation"]["tests"], false);
+    assert_eq!(result["selection"]["selected"][0], "client");
+    assert_eq!(result["selection"]["features"], "no default features");
+    assert!(text(p.run(&["--profile", "absent"], 2).stderr).contains("Available profiles"));
+    assert!(text(p.run(&["--profile", "invalid"], 2).stderr).contains("not allowed"));
+    for (typo, expected) in [("aply", "apply"), ("--verfy-tests", "--verify-tests")] {
+        assert!(text(p.run(&[typo], 2).stderr).contains(&format!("Did you mean {expected}?")));
+    }
+}
+
+#[test]
+fn releases_distinguish_compiling_test_targets_from_running_tests() {
+    let p = Project::new();
+    p.put(
+        "api/src/lib.rs",
+        "#[test] fn fail(){panic!(\"should not run silently\");}\n",
+    );
+    let check = p.run(&["--json", "--", "--tests"], 0);
+    let r: Value = serde_json::from_slice(&check.stdout).unwrap();
+    assert!(r["tests"].is_null());
+    let deprecated = p.run(&["--tests"], 0);
+    assert!(text(deprecated.stderr).contains("deprecated"));
+    let output = text(deprecated.stdout);
+    assert!(
+        output.contains("1 failed") && output.contains("Exit 0"),
+        "{output}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn suggested_commands_work_from_outside_and_launcher_failures_preserve_results() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = Project::new();
+    let outside = support::temp_dir("outside");
+    let launcher = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let path = outside.join(launcher);
+    fs::write(&path, "#!/bin/sh\nexit 3\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let env = std::env::join_paths(
+        [outside.clone(), Path::new(BIN).parent().unwrap().to_owned()]
+            .into_iter()
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let run = |cmd: &mut Command| {
+        cmd.current_dir(&outside)
+            .env("PATH", &env)
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("XDG_STATE_HOME", outside.join("state"))
+            .env("COLUMNS", "120")
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap()
+    };
+    let output = run(p
+        .invoke()
+        .args(["--open", "--profile", "ci", "--manifest-path"])
+        .arg(p.0.join("Cargo.toml")));
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let message = text(output.stderr);
+    assert!(
+        message.contains("Open the saved report manually.") && message.contains(launcher),
+        "{message}"
+    );
+    let screen = text(output.stdout);
+    for op in ["show", "apply"] {
+        let line = screen
+            .lines()
+            .map(str::trim)
+            .find(|s| s.starts_with(&format!("cargo borrowmap {op} ")))
+            .unwrap();
+        assert!(line.contains("--manifest-path"));
+        let out = run(Command::new("sh").args(["-c", line]));
+        assert!(out.status.success(), "{out:?} {line}");
+        if op == "apply" {
+            let confirmation = text(out.stdout);
+            let undo = confirmation
+                .lines()
+                .find_map(|s| s.strip_prefix("Undo with "))
+                .unwrap();
+            let out = run(Command::new("sh").args(["-c", undo]));
+            assert!(out.status.success(), "{out:?}");
+        }
+    }
+    fs::remove_dir_all(outside).unwrap();
+}
