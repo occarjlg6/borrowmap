@@ -52,8 +52,11 @@ pub(super) fn excluded(ctx: &Lab) -> Result<Packages> {
     Ok(deny)
 }
 
-pub(in crate::lab) fn announce(ctx: &Lab, count: usize) -> Result<()> {
-    let selected = selection::requested(ctx, None);
+pub(super) fn announce(ctx: &Lab, count: usize, affected: Option<&Packages>) -> Result<()> {
+    let mut selected = selection::requested(ctx, None);
+    if let Some(impact) = affected {
+        selected.retain(|p| impact.contains(p));
+    }
     let protected: Packages = selected.intersection(&excluded(ctx)?).cloned().collect();
     if !ctx.opt.short && !ctx.opt.json {
         let passes = count + 1;

@@ -3,14 +3,55 @@
 mod evidence;
 mod policy;
 mod selection;
-pub(super) use policy::announce;
 
-use super::{name, scope::Packages, Candidate, Lab, Result};
+use super::{name, scope::Packages, Candidate, Job, Lab, Result};
 use cargo_borrowmap::list;
 use evidence::Suite;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
+
+/// Keep the presentation order independent of the order Cargo builds the
+/// trials in. Finish edits to leaves before invalidating shared libraries.
+/// No earlier test result is reused, even for an unrelated package.
+pub(super) fn alternatives(ctx: &mut Lab<'_>, jobs: &mut [Job], report: &mut Value) -> Result<()> {
+    let mut schedule = jobs
+        .iter_mut()
+        .filter(|j| j.fix["check"] == "ok")
+        .map(|job| (ctx.impact(&job.c), job))
+        .collect::<Vec<_>>();
+    schedule.sort_by_key(|(impact, _)| impact.len());
+    let affected = (ctx.opt.test_scope == crate::args::TestScope::Affected).then(|| {
+        schedule
+            .iter()
+            .flat_map(|(impact, _)| impact.iter().cloned())
+            .collect::<Packages>()
+    });
+    let count = schedule.len();
+    policy::announce(ctx, count, affected.as_ref())?;
+    let failed = list(&report["failed_packages"])
+        .iter()
+        .map(|s| name(s).to_owned())
+        .collect();
+    let skipped = ctx.dependents(failed);
+    report["tests"] = run(ctx, None, &skipped, affected.as_ref(), "Tests before edits")?;
+    for (index, (_, job)) in schedule.into_iter().enumerate() {
+        let phase = format!("Test {}/{count} · {}", index + 1, job.c.title);
+        let after = ctx.with_edits(&job.c, |lab| {
+            run(lab, Some(&job.c), &Packages::new(), None, &phase)
+        })?;
+        let fix = &mut job.fix;
+        let change = delta(&report["tests"], &after, &job.c, &fix["checked_features"]);
+        fix["compiler_proof"] = fix["proof"].clone();
+        fix["proof"] = json!(format!("{} · {}", name(&fix["proof"]), label(&change)));
+        fix["tests"] = change;
+    }
+    Ok(())
+}
+
+pub(super) fn blocked(result: &Value) -> bool {
+    result["new_failures"].as_u64().unwrap_or(0) > 0 || result["incomplete"] == true
+}
 
 pub(super) fn run(
     ctx: &mut Lab<'_>,

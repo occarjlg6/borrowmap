@@ -901,7 +901,7 @@ impl Lab<'_> {
                 &job.c,
                 &job.fix["checked_features"],
             );
-            if result["incomplete"] == true || result["new_failures"].as_u64().unwrap_or(0) > 0 {
+            if testing::blocked(&result) {
                 return Err(format!(
                     "Combined changes failed verification. {}. No sources changed.",
                     testing::label(&result)
@@ -966,29 +966,9 @@ impl Lab<'_> {
         self.companions(&mut work, report, &cache)?;
         let total = list(&report["cases"]).len();
         let mut results = vec![Vec::<(u8, Value)>::new(); total];
-        let test_count = work.iter().filter(|j| j.fix["check"] == "ok").count();
         if self.opt.tests {
-            testing::announce(self, test_count)?;
-            let skipped = list(&report["failed_packages"])
-                .iter()
-                .map(|s| name(s).to_owned())
-                .collect();
-            let skipped = self.dependents(skipped);
-            let affected = (self.opt.test_scope == crate::args::TestScope::Affected).then(|| {
-                work.iter()
-                    .filter(|j| j.fix["check"] == "ok")
-                    .flat_map(|job| self.impact(&job.c))
-                    .collect::<scope::Packages>()
-            });
-            report["tests"] = testing::run(
-                self,
-                None,
-                &skipped,
-                affected.as_ref(),
-                "Tests before edits",
-            )?;
+            testing::alternatives(self, &mut work, report)?;
         }
-        let mut tested = 0;
         for job in work {
             let mut fix = job.fix;
             let accepted = fix["check"] == "ok";
@@ -1011,28 +991,13 @@ impl Lab<'_> {
                 );
                 fix["risks"].as_array_mut().unwrap().push(json!(risk));
             }
-            let mut blocked = !accepted;
+            let mut blocked = !accepted || testing::blocked(&fix["tests"]);
             let ids = job
                 .related
                 .iter()
                 .map(|&i| report["cases"][i]["id"].clone())
                 .collect::<Vec<_>>();
             fix["addresses"] = json!(ids);
-            if accepted && self.opt.tests {
-                tested += 1;
-                let phase = format!("Test {tested}/{test_count} · {}", job.c.title);
-                let after = self.with_edits(&job.c, |ctx| {
-                    testing::run(ctx, Some(&job.c), &BTreeSet::new(), None, &phase)
-                })?;
-                let delta =
-                    testing::delta(&report["tests"], &after, &job.c, &fix["checked_features"]);
-                blocked =
-                    delta["new_failures"].as_u64().unwrap_or(0) > 0 || delta["incomplete"] == true;
-                let label = testing::label(&delta);
-                fix["compiler_proof"] = fix["proof"].clone();
-                fix["proof"] = json!(format!("{} · {label}", name(&fix["proof"])));
-                fix["tests"] = delta;
-            }
             if self.opt.audit && report["cases"][job.idx]["category"] != "copy" {
                 // Signature audit is deliberately advisory.
                 fix["edits"] = json!([]);
