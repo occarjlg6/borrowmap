@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -92,6 +93,23 @@ def main():
         # A link in the source path, even back into the same crate, must
         # never be used as an edit destination.
         src.write_bytes(broken)
+        run(binary, '--offline', '--json', expect=1)
+        # A local generator prevents an in-place baseline. Seed only
+        # complete, origin-checked registry units in a fresh private build.
+        shutil.rmtree(scratch)
+        script = root / 'build.rs'
+        script.write_text('fn main(){std::fs::write("generator-ran","ok").unwrap();}\n')
+        cold = json.loads(run(binary, '--json', '--locked', '--offline', expect=1))
+        assert cold['baseline'] == 'scratch' and (scratch / 'generator-ran').is_file()
+        assert not (root / 'generator-ran').exists() and hashes() == before
+        if eligible and sys.platform.startswith("linux") and cold.get('retained_units'):
+            original = next(p for p in files if 'libsyn-' in p.name and p.suffix == '.rmeta')
+            local = scratch / 'target' / original.relative_to(root / 'target')
+            assert local.is_file() and not os.path.samefile(original, local)
+        repeat = json.loads(run(binary, '--json', '--locked', '--offline', expect=1))
+        assert repeat['retained_units'] == 0 and hashes() == before
+        assert repeat['cases'][0]['fixes'][0]['patch'] == cold['cases'][0]['fixes'][0]['patch']
+        script.unlink()
         run(binary, '--offline', '--json', expect=1)
         real = root / 'real-source'
         (root / 'src').rename(real)

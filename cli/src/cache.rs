@@ -1,7 +1,9 @@
 //! Borrow Cargo's warm registry units by value, never by alias. A copy
-//! lives only for the current trials. Cargo still checks its own fingerprints.
+//! from an in-place baseline lives only for the current trials. Cargo
+//! still checks its own fingerprints on every path.
 //! Different layouts, existing scratch entries and external targets fall
 //! back to normal compilation without affecting the verification decision.
+mod registry;
 use cargo_borrowmap::{list, workspace};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -115,13 +117,16 @@ impl Seeds {
         self.0.len()
     }
     pub fn seed(stdout: &[u8], target: &Path, scratch: &Path) -> Self {
+        Self::copy(units(stdout, target), target, scratch)
+    }
+    fn copy(units: BTreeSet<PathBuf>, target: &Path, scratch: &Path) -> Self {
         let mut seeds = Self::default();
         let dest = scratch.join("target");
         if !same_directory(target) || !same_directory(&dest) || target.starts_with(scratch) {
             return seeds;
         }
         let mut budget = 512 * 1024 * 1024;
-        for rel in units(stdout, target) {
+        for rel in units {
             let from = target.join(&rel);
             let to = dest.join(&rel);
             if !same_directory(&from) || to.symlink_metadata().is_ok() {
@@ -147,6 +152,10 @@ impl Seeds {
         seeds
     }
 }
+pub(super) fn cold_start(root: &Path, scratch: &Path, target: &Path) -> usize {
+    registry::cold_start(root, scratch, target).unwrap_or_default()
+}
+
 impl Drop for Seeds {
     fn drop(&mut self) {
         for (dir, path) in &self.0 {
@@ -203,6 +212,33 @@ pub(super) fn trim_trials(root: &Path) {
             }
         }
     }
+}
+
+/// Logical bytes in the scratch tree. Do not follow links or search
+/// outside the mirror. Bound the work on unusually large or changing trees.
+pub(super) fn scratch_bytes(path: &Path) -> Option<u64> {
+    if !same_directory(path) {
+        return None;
+    }
+    let mut pending = vec![path.to_owned()];
+    let mut total = 0u64;
+    let mut budget = 100_000usize;
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(dir).ok()? {
+            budget = budget.checked_sub(1)?;
+            let child = entry.ok()?;
+            let meta = child.metadata().ok()?;
+            if !workspace::direct(&meta) {
+                continue;
+            }
+            if meta.is_dir() {
+                pending.push(child.path());
+            } else if meta.is_file() {
+                total = total.checked_add(meta.len())?;
+            }
+        }
+    }
+    Some(total)
 }
 
 fn subdirs(dir: &Path) -> impl Iterator<Item = PathBuf> {

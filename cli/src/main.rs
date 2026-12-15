@@ -316,6 +316,7 @@ fn run() -> Result<i32> {
         || warm
             .as_ref()
             .is_none_or(|(report, _, _)| !list(&report["cases"]).is_empty());
+    let mut retained_units = 0;
     let (scratch, inputs, info, seeded) = if needs_scratch {
         let (scratch, inputs) = workspace::sync_project(root, &original)?;
         if warm.is_some() {
@@ -343,6 +344,11 @@ fn run() -> Result<i32> {
         } else {
             cache::Seeds::default()
         };
+        if locked && warm.is_none() {
+            if let Some(target) = original["target_directory"].as_str() {
+                retained_units = cache::cold_start(root, &scratch, Path::new(target));
+            }
+        }
         (scratch, inputs, info, seeds)
     } else {
         (
@@ -378,7 +384,8 @@ fn run() -> Result<i32> {
         }
     };
     report["selection"] = ctx.selection(&report);
-    report["seeded_units"] = json!(seeded.len());
+    report["seeded_units"] = json!(seeded.len() + retained_units);
+    report["retained_units"] = json!(retained_units);
     report["by"] = json!({"judge":"rustc","version":version,"command":args::display_command(),"check":ctx.baseline_command()});
     report["invocation"] = json!({"cwd":relative,"flags":opt.flags,"profile":opt.profile,"tests":opt.tests,"test_timeout":opt.timeout(),"test_scope":opt.test_scope.as_str(),"unit_only":opt.unit_only});
     report["report_id"] = json!(
@@ -410,6 +417,11 @@ fn run() -> Result<i32> {
         cache::trim_trials(root);
     }
     investigation?;
+    if needs_scratch {
+        if let Some(bytes) = cache::scratch_bytes(&scratch) {
+            report["scratch_bytes"] = json!(bytes);
+        }
+    }
     if let Some(checked) = report["trace"][0]["command"].as_str() {
         report["by"]["check"] = json!(checked);
     }

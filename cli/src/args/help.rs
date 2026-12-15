@@ -67,8 +67,8 @@ can miss gated code. Trial checks include workspace consumers of edited code.
 Tests stay within the requested selection unless --test-scope workspace is set.
 
 Reports and recovery files in target/borrowmap may contain private source.
-To free disk space, remove that directory after finishing with undo. Removing
-it or running cargo clean discards the recovery record.
+To free space between runs, remove target/borrowmap/scratch. Removing the
+whole target/borrowmap directory or running cargo clean discards undo.
 "#;
 
 const TESTS: &str = r#"cargo borrowmap --verify-tests [--test-scope S] [--unit-only] [--test-timeout N]

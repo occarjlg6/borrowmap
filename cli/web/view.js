@@ -186,6 +186,9 @@
     if (report.audit_diff) pieces.push('Tracked changes only · ' + report.audit_diff.untracked_rust + ' untracked files excluded');
     $('#coverage').append(div('muted', pieces.join(' · ')));
   }
+  if (report.scratch_bytes >= 1e9)
+    $('#footer').append(div('warning', 'Scratch cache · ' + (report.scratch_bytes / 1e9).toFixed(1) +
+      ' GB. Remove target/borrowmap/scratch between runs to free space and keep undo.'));
   if (report.trace?.length) {
     const rows = report.trace.map((t) =>
       div('run', span('', t.purpose), code(t.command), span('', t.ms + ' ms · ' + (t.ok ? 'passed' : 'errors'))),

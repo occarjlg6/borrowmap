@@ -116,14 +116,24 @@ impl Lab<'_> {
         if !gated || (!self.explicit_features() && scope.affected.len() < 2) {
             return Ok(results);
         }
-        for pkg in &scope.affected {
-            let args = self.default_flags(pkg);
-            let check = |ctx: &mut Lab<'_>, phase: &str| {
-                let out = ctx.invoke(&args, &format!("{phase} · {pkg} with default features"))?;
-                collect(&out.out, ctx.meta, ctx.scratch)
-            };
-            let after = self.with_edits(c, |ctx| Ok(check(ctx, "Check")))?;
-            crate::runner::checkpoint()?;
+        // A consumer must resolve features independently. Hold the
+        // identical source constant across those Cargo invocations so
+        // dependency freshness isn't destroyed by rewriting it per crate.
+        let check = |ctx: &mut Lab<'_>, phase: &str, pkg: &str, args: &[String]| {
+            let out = ctx.invoke(args, &format!("{phase} · {pkg} with default features"))?;
+            collect(&out.out, ctx.meta, ctx.scratch)
+        };
+        let observed = self.with_edits(c, |ctx| {
+            let mut runs = Vec::new();
+            for pkg in &scope.affected {
+                let args = ctx.default_flags(pkg);
+                let after = check(ctx, "Check", pkg, &args);
+                crate::runner::checkpoint()?;
+                runs.push((pkg, args, after));
+            }
+            Ok(runs)
+        })?;
+        for (pkg, args, after) in observed {
             let mut evidence = json!({"package":pkg,"features":"default","command":format!("cargo {}",args.join(" "))});
             match after {
                 Ok(a) if a["ok"] == true && !list(&a["warnings"]).iter().any(proof::harmful) => {
@@ -131,7 +141,7 @@ impl Lab<'_> {
                 }
                 other => {
                     if !self.defaults.contains_key(&args) {
-                        let before = check(self, "Baseline");
+                        let before = check(self, "Baseline", pkg, &args);
                         crate::runner::checkpoint()?;
                         self.defaults.insert(args.clone(), before);
                     }
