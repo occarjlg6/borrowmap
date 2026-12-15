@@ -147,9 +147,54 @@ pub(super) fn reverse(root: &Path, meta: &Value) -> Edges {
     edges
 }
 
+// A generated `-p syn` can point at two different packages, even
+// when only one is a workspace member. A published dependency can also
+// have *the same version* as the local checkout. In that case Cargo
+// requires the local package's complete, source-qualified ID.
+fn colliding_specs(text: &str, members: &[Value]) -> Option<BTreeMap<String, String>> {
+    let lock = toml_edit::Document::parse(text).ok()?;
+    let mut versions = BTreeMap::<_, Vec<_>>::new();
+    for pkg in lock.get("package")?.as_array_of_tables()? {
+        versions
+            .entry(pkg.get("name")?.as_str()?)
+            .or_default()
+            .push(pkg.get("version")?.as_str()?);
+    }
+    let mut specs = BTreeMap::new();
+    for member in members {
+        let n = name(&member["name"]);
+        let v = name(&member["version"]);
+        let Some(entries) = versions.get(n).filter(|entries| entries.len() > 1) else {
+            continue;
+        };
+        let spec = if entries.iter().filter(|&&other| other == v).count() > 1 {
+            name(&member["id"]).to_owned()
+        } else {
+            format!("{n}@{v}")
+        };
+        specs.insert(n.to_owned(), spec);
+    }
+    Some(specs)
+}
+
 impl Lab<'_> {
     fn members(&self) -> &[Value] {
         list(&self.meta["packages"])
+    }
+
+    pub(super) fn member_spec(&self, pkg: &str) -> String {
+        self.package_specs
+            .get_or_init(|| {
+                // The baseline can create the first lockfile in the mirror.
+                // Delay resolution until an internal selection is needed.
+                fs::read_to_string(self.scratch.join("Cargo.lock"))
+                    .ok()
+                    .and_then(|text| colliding_specs(&text, self.members()))
+                    .unwrap_or_default()
+            })
+            .get(pkg)
+            .cloned()
+            .unwrap_or_else(|| pkg.to_owned())
     }
 
     pub(super) fn impact(&self, c: &Candidate) -> Packages {
@@ -378,7 +423,7 @@ impl Lab<'_> {
             }
         }
         for p in scope.all() {
-            args.extend(["-p".into(), p]);
+            args.extend(["-p".into(), self.member_spec(&p)]);
         }
         let exec = self.invoke(&args, "Verify workspace dependents")?;
         collect(&exec.out, self.meta, self.scratch)

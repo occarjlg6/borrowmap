@@ -739,3 +739,72 @@ fn empty_and_ignored_harnesses_do_not_borrow_a_green_result_from_another_package
         .contains("no test cases ran in an edited package"));
     assert!(!fix["proof"].as_str().unwrap().contains("tests ok"));
 }
+
+#[test]
+fn generated_package_selectors_survive_registry_collisions_and_feature_changes() {
+    // The dependency already belongs to the CLI's lockfile and is available
+    // to the offline suite. The workspace member can even be its own release.
+    for version in ["0.1.0", "1.0.157"] {
+        let d = Project::new();
+        d.put(
+            "Cargo.toml",
+            &format!(
+                r#"[package]
+name = "serde_json"
+version = "{version}"
+edition = "2021"
+[features]
+tasks = []
+[dependencies]
+released = {{package = "serde_json", version = "=1.0.157"}}
+"#
+            ),
+        );
+        d.put(
+            "src/lib.rs",
+            r#"
+pub use released::Value;
+#[cfg(feature="tasks")]
+pub fn count(job:String) -> usize { let _work = job; job.len() }
+#[cfg(feature="tasks")]
+#[test] fn exact_count(){ assert_eq!(count("A".into()),1); }
+"#,
+        );
+        let mut flags = vec!["-F", "tasks"];
+        if version == "0.1.0" {
+            flags.push("-p=serde_json@0.1.0");
+        }
+        let r = d.run(&flags);
+        let f = &r["cases"][0]["fixes"][0];
+        assert_eq!(r["selection"]["selected"], json!(["serde_json"]));
+        assert_eq!(f["number"], 1, "{f}");
+        assert_eq!(f["tests"]["passed"], 1, "{f}");
+        let check = &f["configuration_checks"][0];
+        assert_eq!(check["result"], "passed", "{check}");
+        let expected = if version == "0.1.0" {
+            "-p serde_json@0.1.0"
+        } else {
+            "-p path+file:"
+        };
+        assert!(
+            check["command"].as_str().unwrap().contains(expected),
+            "{check}"
+        );
+    }
+}
+
+#[test]
+fn workspace_with_package_flag_still_covers_all_non_excluded_members() {
+    let d = Project::new();
+    d.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['a','b','c']",
+    );
+    for member in ["a", "b", "c"] {
+        d.package(member, member, "", "#[test] fn ready(){}");
+    }
+    let r = d.run(&["--workspace", "-p", "a", "--exclude=c"]);
+    assert_eq!(r["selection"]["selected"], json!(["a", "b"]));
+    assert_eq!(r["tests"]["ran"], json!(["a", "b"]));
+    assert_eq!(r["tests"]["passed"], 2);
+}

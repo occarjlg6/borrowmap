@@ -49,7 +49,7 @@ impl Lab<'_> {
                 _ => args.push(a.clone()),
             }
         }
-        args.extend(["-p".into(), pkg.into()]);
+        args.extend(["-p".into(), self.member_spec(pkg)]);
         args
     }
 

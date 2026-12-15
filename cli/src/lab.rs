@@ -225,6 +225,7 @@ pub(crate) struct Lab<'a> {
     selected: Vec<String>,
     narrow: bool,
     reverse: std::cell::OnceCell<BTreeMap<String, scope::Packages>>,
+    package_specs: std::cell::OnceCell<BTreeMap<String, String>>,
 }
 struct Execution {
     out: Output,
@@ -271,13 +272,18 @@ impl<'a> Lab<'a> {
                 "-p" | "--package" => selected.extend(arg.cloned()),
                 "--exclude" => excludes.extend(arg.cloned()),
                 _ if f.starts_with("--package=") => selected.push(f[10..].to_string()),
-                _ if f.starts_with("-p") && f.len() > 2 => selected.push(f[2..].to_string()),
+                _ if f.starts_with("-p") && f.len() > 2 => {
+                    selected.push(f[2..].trim_start_matches('=').to_string())
+                }
                 _ if f.starts_with("--exclude=") => excludes.push(f[10..].to_string()),
                 _ => {}
             }
         }
         let whole = opt.flags.iter().any(|a| a == "--workspace" || a == "--all");
-        if selected.is_empty() {
+        // Cargo's --workspace includes every member even with an explicit
+        // -p. Apply exclusions to that whole set, just as Cargo does.
+        if whole || selected.is_empty() {
+            selected.clear();
             let local = pkgs
                 .iter()
                 .filter(|p| {
@@ -337,6 +343,7 @@ impl<'a> Lab<'a> {
             selected,
             narrow,
             reverse: std::cell::OnceCell::new(),
+            package_specs: std::cell::OnceCell::new(),
             trace: vec![],
             sources: BTreeMap::new(),
             probes: BTreeMap::new(),
@@ -365,7 +372,7 @@ impl<'a> Lab<'a> {
         {
             args.retain(|a| a != "--workspace");
             for p in packages {
-                args.extend(["-p".into(), p.into()])
+                args.extend(["-p".into(), self.member_spec(p)])
             }
         }
         self.invoke(&args, purpose)

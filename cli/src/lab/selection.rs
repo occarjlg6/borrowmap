@@ -110,7 +110,16 @@ impl Lab<'_> {
         if !inactive.is_empty() && !self.opt.flags.iter().any(|a| a == "--all-features") {
             // Offer a focused example even when all features cannot coexist.
             let package = if selected.len() == 1 && names.len() > 1 {
-                format!(" -p {}", args::quote(selected.first().unwrap()))
+                let pkg = selected.first().unwrap();
+                let spec = self.member_spec(pkg);
+                // A scratch path is meaningful to internal commands only.
+                if spec.starts_with("path+") && self.root != self.scratch {
+                    // Reuse a member selection from the original invocation.
+                    // Do not suggest a filesystem URL into the private mirror.
+                    String::new()
+                } else {
+                    format!(" -p {}", args::quote(&spec))
+                }
             } else if selected.len() > 1 {
                 " --workspace".into()
             } else {

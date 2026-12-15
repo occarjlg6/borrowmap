@@ -143,7 +143,7 @@ impl Plan {
         }
         if change {
             for p in run {
-                args.extend(["-p".to_owned(), p.clone()]);
+                args.extend(["-p".to_owned(), ctx.member_spec(p)]);
             }
         }
         let targets = || pkgs.iter().flat_map(|p| list(&p["targets"]));
