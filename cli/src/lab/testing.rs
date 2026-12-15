@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 pub(super) fn alternatives(ctx: &mut Lab<'_>, jobs: &mut [Job], report: &mut Value) -> Result<()> {
     let mut schedule = jobs
         .iter_mut()
-        .filter(|j| j.fix["check"] == "ok")
+        // An edit already vetoed for a compiler warning stays readable.
+        // Do not execute it just to confirm a decision that cannot change.
+        .filter(|j| j.fix["check"] == "ok" && !j.fix["advisory"].is_string())
         .map(|job| (ctx.impact(&job.c), job))
         .collect::<Vec<_>>();
     schedule.sort_by_key(|(impact, _)| impact.len());

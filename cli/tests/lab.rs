@@ -320,6 +320,47 @@ pub fn log(d:&mut Doc){
 }
 
 #[test]
+fn an_edit_already_vetoed_by_a_warning_does_not_run_the_project_tests() {
+    // One diagnostic ensures the compiler verdict is for this patch alone.
+    // Batches can have a separate, joint verification requirement.
+    let dir = Fixture::new(
+        "unused-trial",
+        r#"
+pub fn snapshot(){
+    let mut count=10;
+    let before=&count;
+    count=20;
+    println!("{before} -> {count}");
+}
+#[test] fn runs_for_eligible_edits(){ snapshot() }
+"#,
+    );
+    let r = cli(&dir.0, &["--verify-tests"]);
+    let fixes = list(&r["cases"][0]["fixes"]);
+    let warning = fixes.iter().find(|f| f["kind"] == "EffectOrder").unwrap();
+    assert!(
+        warning["advisory"]
+            .as_str()
+            .unwrap()
+            .contains("unused_assignments"),
+        "{warning}"
+    );
+    assert!(warning["number"].is_null() && warning["tests"].is_null());
+    assert!(warning["review_id"].is_string());
+    assert!(fixes
+        .iter()
+        .any(|f| f["number"].is_number() && f["tests"]["passed"] == 1));
+    let runs = list(&r["trace"])
+        .iter()
+        .filter(|t| t["purpose"].as_str().unwrap().starts_with("Test "))
+        .count();
+    assert_eq!(
+        runs,
+        fixes.iter().filter(|f| f["number"].is_number()).count()
+    );
+}
+
+#[test]
 fn unused_code_in_other_functions_does_not_veto_a_real_field_fix() {
     let dir = Fixture::new(
         "unrelated",

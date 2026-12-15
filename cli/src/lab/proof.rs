@@ -399,3 +399,41 @@ pub(super) fn warning_advice(
     }
     None
 }
+
+/// A checked patch does not imply an available action. When every patch
+/// lost its number, direct the reader to the first blocker without implying
+/// the other alternatives failed for the same reason.
+pub(super) fn review_guidance(fix: &Value) -> Option<String> {
+    let id = fix["review_id"].as_str()?;
+    let tests = &fix["tests"];
+    let reason = if let Some(advice) = fix["advisory"].as_str() {
+        advice.to_owned()
+    } else if tests["timed_out"] == true {
+        "Verification timed out. Isolate slow tests or increase --test-timeout before trying again."
+            .into()
+    } else if let Some(feature) = tests["lost_features"][0].as_str() {
+        if tests["scope"] == "affected" {
+            format!("Tests lost {feature}. Try --test-scope selected with the same Cargo features.")
+        } else {
+            format!("Tests lost {feature}. Enable that feature through a package in the test selection.")
+        }
+    } else if let Some(pkg) = tests["outside_selection"][0].as_str() {
+        format!(
+            "Include the edited package {pkg} in the test selection before relying on this change."
+        )
+    } else if let Some(failure) = tests["new_failure_details"][0]["name"].as_str() {
+        format!("Check the behavior expected by {failure}. It failed after this edit.")
+    } else if let Some(pkg) = list(&tests["protected"])
+        .iter()
+        .find(|p| list(&tests["edited"]).contains(*p))
+        .and_then(Value::as_str)
+    {
+        format!("Review the workspace test policy for {pkg} and verify the affected code in a suitable environment.")
+    } else if let Some(missing) = tests["missing"][0].as_str() {
+        format!("Check why {missing} did not run after this edit.")
+    } else {
+        "Inspect the incomplete test results and resolve the verification error before editing."
+            .into()
+    };
+    Some(format!("Review {id} manually. {reason}"))
+}

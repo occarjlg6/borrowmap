@@ -110,6 +110,12 @@ def run(root, binary, repeats):
         compare(reference, owned["tests"], owned_set)
         assert owned["tests"]["lost_features"] == (["hub_routing/express"] if drift else [])
         assert owned.get("number") == (None if drift else 1), output
+        if drift:
+            next_step = report["cases"][0]["guidance"]
+            assert owned["review_id"] in next_step and "hub_routing/express" in next_step
+            assert "--test-scope selected" in next_step and "--test-scope selected" in output
+        else:
+            assert not report["cases"][0].get("guidance")
         assert not signature.get("number") and not order.get("number"), output
         if narrow:
             assert signature["tests"]["outside_selection"] == ["hub_catalog"]

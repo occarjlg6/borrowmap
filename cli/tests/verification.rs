@@ -767,9 +767,22 @@ pub fn size(s:String)->usize {let _saved=s; s.len()}
     let broken = &all["cases"][0]["fixes"][0];
     assert!(broken["number"].is_null());
     assert_eq!(broken["tests"]["new_failures"], 1, "{broken}");
+    let guidance = all["cases"][0]["guidance"].as_str().unwrap();
+    assert!(
+        guidance.contains("delivery_only_fails_in_requested_configuration"),
+        "{guidance}"
+    );
     let narrow = dir.run(&["--workspace", "-Fflags/express", "--test-scope", "affected"]);
     let held = &narrow["cases"][0]["fixes"][0];
     assert!(held["number"].is_null(), "{held}");
+    let guidance = narrow["cases"][0]["guidance"].as_str().unwrap();
+    for cue in [
+        held["review_id"].as_str().unwrap(),
+        "flags/express",
+        "--test-scope selected",
+    ] {
+        assert!(guidance.contains(cue), "{guidance}");
+    }
     assert_eq!(held["tests"]["incomplete"], true);
     assert!(held["tests"]["errors"]
         .to_string()

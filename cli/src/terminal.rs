@@ -270,7 +270,7 @@ pub fn scope(selection: &Value, opt: &Options) {
         line(
             "",
             &format!(
-                "Tests · {scope} · {}s per command · baseline and each checked fix",
+                "Tests · {scope} · {}s per command · baseline and each eligible fix",
                 opt.timeout()
             ),
             "33",
@@ -679,10 +679,14 @@ fn short(case: &Value, report: &Value) {
         } else {
             String::new()
         };
+        let detail = if f["tier"] == "blocked" && case["guidance"].is_string() {
+            text(&case["guidance"])
+        } else {
+            text(&f["cost"])
+        };
         format!(
-            " | {alt}{label}{} | {} | {}",
+            " | {alt}{label}{} | {detail} | {}",
             text(&f["title"]),
-            text(&f["cost"]),
             cmd(report, op, &handle(f))
         )
     } else if case["guidance"].is_string() {
@@ -804,6 +808,15 @@ fn diagnose(case: &Value, seen: &mut BTreeSet<String>, readonly: bool) {
     }
     if let Some(f) = top {
         emit("\n");
+        // The row already prints an advisory verbatim. Test-only blockers
+        // also need the next step for the first reviewable alternative.
+        if !readonly
+            && f["tier"] == "blocked"
+            && f["advisory"].is_null()
+            && case["guidance"].is_string()
+        {
+            line("  ", &text(&case["guidance"]), "33");
+        }
         scope_detail(f, false);
         for risk in list(&f["risks"]) {
             line("  ", &text(risk), "33");
@@ -839,6 +852,12 @@ fn table(items: &[&Value], readonly: bool) {
                 format!("manual · {}", text(&case["title"]))
             };
             line("  ", &format!("{} · {result}", location(primary(case))), "");
+            if !readonly
+                && best.is_some_and(|f| f["tier"] == "blocked")
+                && case["guidance"].is_string()
+            {
+                line("    ", &text(&case["guidance"]), "33");
+            }
         }
     }
 }

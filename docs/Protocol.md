@@ -46,7 +46,7 @@ Use `--verify-tests` only with trusted projects. [Examples and policy](../cli/RE
 | `remaining_basis = baseline_outside_function` | `remaining` counts original errors outside the targeted function. `batch_remaining` describes the group result. Neither predicts the exact result of applying this change alone. |
 | `scope`, `verified_dependents`, `failed_dependents`, `unchecked_dependents` | Trial scope, compiled affected members, failing members and members with no evidence. A numbered change cannot have unchecked dependents. |
 | `configuration_checks`, `newly_visible` | Extra default-feature results and downstream failures independently observed with original signatures. |
-| `new_warnings` | Warnings first seen on this trial. High-risk lints including `dropping_references` and `unused_must_use` block a change. An unused assignment inside a replacement or a same-file method bypassed by an edit and reported as unused makes the patch advisory. Rust may first emit unrelated warnings after a compiler error is resolved. Inspect them with `show`, in the viewer or in JSON. |
+| `new_warnings` | Warnings first seen on this trial. High-risk lints including `dropping_references` and `unused_must_use` block a change. An unused assignment inside a replacement or a same-file method bypassed by an edit and reported as unused makes the patch advisory. Compiler warning vetoes precede test execution. Those edits have no test outcome. Rust may first emit unrelated warnings after a compiler error is resolved. Inspect them with `show`, in the viewer or in JSON. |
 | `components` | Individual changes represented by one `Combined` patch. Inspect every cost before applying once. |
 | `proof`, `error`, `new_errors` | Display summary and optional details. Use the structured fields for logic. |
 
@@ -86,7 +86,7 @@ Run `cargo borrowmap --json --offline` in a trusted workspace. Stdout carries a 
 | `packages`, `compiled_packages`, `failed_packages` | Member names, observed compiler artifacts and package failures in the baseline. |
 | `cases[]`, `other[]` | Ownership findings or audit entries, and separate compiler errors. |
 | `id`, `code`, `title`, `kind`, `package`, `function` | Run-local finding ID, optional compiler code (may be empty), message, category, package and optional function. |
-| `pins[]`, `suggestions[]`, `rendered`, `lens`, `borrow_hint`, `guidance` | Source evidence, structured replacements, diagnostic, optional signature evidence and fallback advice. Locations are one-based. |
+| `pins[]`, `suggestions[]`, `rendered`, `lens`, `borrow_hint`, `guidance` | Source evidence, structured replacements, diagnostic, optional signature evidence and fallback advice. When all the compiling alternatives are blocked, `guidance` names the first review-only diff and suggests a next step for its blocker. Other alternatives can have different blockers. Locations are one-based. |
 | `fixes[]`, `omitted_candidates` | Ordered alternatives and optional count beyond the candidate budget. |
 | `fixes[].origin`, `kind`, `family`, `class`, `cost` | Proposal source, transformation kind, generator group, edit class and readable description. |
 | `modified_files`, `patch`, `edits[]` | Affected paths, unified diff and exact edits in source order. Each edit includes file, line, column (`col`), original-file SHA-256 (`hash`), `before`, `replacement` and a zero-based half-open UTF-8 byte interval `[start, end)`. |

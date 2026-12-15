@@ -75,7 +75,8 @@ const TESTS: &str = r#"cargo borrowmap --verify-tests [--test-scope S] [--unit-o
 
 Only use trusted workspaces. Tests can contact real services or change data.
 Opt in to each run. BorrowMap uses a scratch copy, with your environment,
-and may run tests repeatedly for the baseline and for each candidate.
+and may run tests repeatedly for the baseline and each eligible edit.
+A patch blocked by a compiler warning is skipped before test execution.
 
   cargo borrowmap --verify-tests --workspace --all-features
   cargo borrowmap --verify-tests --workspace --test-scope affected

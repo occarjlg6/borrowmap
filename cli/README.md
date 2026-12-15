@@ -1130,7 +1130,7 @@ cargo borrowmap --verify-tests --offline
 | Own the result with `.to_owned()` before closing | Accepted | Passes with `was open` | Numbered. Decide if the extra allocation is appropriate. |
 | Close before reading the status | Accepted | Fails with `was closed` | Review only. No apply number after verification. |
 
-The initial ticket program cannot compile, so its baseline tests are **skipped**. The first passing test is evidence for the changed program only. The terminal names the affected package and adds `tested only after the edit`. To inspect the rejected edit and its failing test, use `cargo borrowmap show r1`. A review ID never works with `apply`.
+The initial ticket program cannot compile, so its baseline tests are **skipped**. The first passing test is evidence for the changed program only. The terminal names the affected package and adds `tested only after the edit`. To inspect the rejected edit and its failing test, use `cargo borrowmap show r1`. A review ID never works with `apply`. When every compiled alternative is withheld, look for `Review r1 manually` and the next step for that diff. Each alternative can have a different blocker.
 
 ```sh
 cargo borrowmap show 1
@@ -1143,7 +1143,7 @@ Expect one passing test and `was open`. With more tests, look for **new failures
 
 ### Decide which tests can run
 
-First, review any build scripts, procedural macros, test setup, credentials and service endpoints in the workspace. A scratch directory isolates edits to source. **It provides no network, filesystem or database sandbox.** A verified run can execute tests once for the baseline and again for every candidate. A later combined apply can rerun them too. Use disposable fixtures, test accounts and local mocks. Run destructive or stateful suites separately under your own controls.
+First, review any build scripts, procedural macros, test setup, credentials and service endpoints in the workspace. A scratch directory isolates edits to source. **It provides no network, filesystem or database sandbox.** A verified run can execute tests once for the baseline and again for each eligible edit. A patch already blocked by a compiler warning skips this test pass. A later combined apply can rerun them too. Use disposable fixtures, test accounts and local mocks. Run destructive or stateful suites separately under your own controls.
 
 | Need | Command |
 | --- | --- |

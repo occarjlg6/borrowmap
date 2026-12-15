@@ -9,8 +9,12 @@ function createTriage(items, audit, consumed, render, ui) {
     const ready = accepted.some(applicable);
     const status = ready ? 'available' : accepted.length ? 'review' : 'manual';
     const target = where(primary(c));
-    const text = [c.package, label(c), target, c.title, ...c.pins.map((p) => p.file),
-      ...accepted.flatMap((f) => [f.title, f.review_id, ...(f.tests?.new_failure_details || []).map((t) => t.name)])];
+    const text = [c.package, label(c), target, c.title, c.guidance, ...c.pins.map((p) => p.file),
+      ...accepted.flatMap((f) => [
+        f.title, f.review_id, f.advisory, ...(f.tests?.lost_features || []),
+        ...(f.new_warnings || []).map((w) => w.code),
+        ...(f.tests?.new_failure_details || []).map((t) => t.name),
+      ])];
     return { i, pkg: c.package, error: label(c), target, status,
       failure: accepted.some((f) => f.tests?.new_failures),
       search: text.join(' ').toLowerCase() };

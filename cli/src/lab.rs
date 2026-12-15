@@ -1072,12 +1072,12 @@ impl Lab<'_> {
                     f["review_id"] = json!(format!("r{id}"));
                 }
             }
-            let accepted = fixes.iter().take_while(|(_, f)| f["check"] == "ok").count();
+            let available = fixes.iter().any(|(_, f)| f["number"].is_u64());
             case["fixes"] = Value::Array(fixes.into_iter().map(|(_, f)| f).collect());
-            if accepted == 0 {
-                case["guidance"] = case["guard"]
-                    .as_str()
-                    .map(|s| json!(s))
+            if !available {
+                case["guidance"] = proof::review_guidance(&case["fixes"][0])
+                    .or_else(|| case["guard"].as_str().map(str::to_owned))
+                    .map(Value::String)
                     .unwrap_or_else(|| json!(structural::guidance(self, case)));
             }
         }

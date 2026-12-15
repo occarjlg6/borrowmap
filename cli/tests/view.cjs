@@ -384,6 +384,7 @@ async function main() {
         package: i < 10 ? 'store' : 'orders',
         code: i % 2 ? 'E0382' : 'E0502',
         title: 'Entry ' + (i + 1),
+        guidance: i === 17 ? 'Review r1 manually. Check the behavior expected by new_contract.' : null,
         fixes: i === 17 ? [{ ...candidate, review_id: 'r1', tier: 'blocked',
           tests: { ...candidate.tests, new_failure_details: [
             {name: 'new_contract',kind: 'doc',package: 'orders',file: 'lib.rs'}],
@@ -399,6 +400,7 @@ async function main() {
       await grid.getByLabel('All statuses').selectOption('failed');
       assert.equal(await grid.locator('.title').textContent(), 'Entry 18');
       assert.match(await grid.locator('.failed').innerText(), /new_contract/);
+      assert.match(await grid.locator('.guidance').innerText(), /Review r1 manually/);
       assert.match(await grid.locator('.test-result summary').first().innerText(), /Already failing/);
       assert.match(await grid.locator('.inspect code').innerText(), /show r1 --report/);
       assert.equal(await grid.locator('.apply').count(), 0);

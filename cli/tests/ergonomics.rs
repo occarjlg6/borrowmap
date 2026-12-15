@@ -157,6 +157,36 @@ fn scope_profiles_summary_and_quiet_formats() {
 }
 
 #[test]
+fn withheld_edits_get_a_next_step_in_each_text_format() {
+    let p = Project::new();
+    p.put(
+        "api/src/lib.rs",
+        r#"
+pub fn size(s:String) -> usize { let _saved=s; s.len() }
+#[test] fn check_contract() { assert_eq!(size("ok".into()), 3); }
+"#,
+    );
+    for format in [Some("--summary"), Some("--format=short"), None] {
+        let mut args = vec!["--verify-tests"];
+        args.extend(format);
+        let output = text(p.run(&args, 1).stdout);
+        assert!(
+            output.contains("Review r1 manually."),
+            "{format:?} {output}"
+        );
+        assert!(output.contains("check_contract"), "{format:?} {output}");
+        assert!(
+            !output.contains("cargo borrowmap apply "),
+            "{format:?} {output}"
+        );
+        if format == Some("--format=short") {
+            assert_eq!(output.lines().count(), 1);
+            assert!(output.contains("show r1 --report"), "{output}");
+        }
+    }
+}
+
+#[test]
 fn releases_distinguish_compiling_test_targets_from_running_tests() {
     let p = Project::new();
     p.put(

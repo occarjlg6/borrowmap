@@ -604,6 +604,9 @@
       return area;
     }
     if (fixes.length) {
+      if (!fixes.some(applicable) && c.guidance) {
+        area.append(div('risk guidance', c.guidance));
+      }
       const list = div('choices');
       let last = -1;
       fixes.forEach((f, i) => {

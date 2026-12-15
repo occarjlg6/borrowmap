@@ -366,6 +366,7 @@ mark {
 .scope { font-size: 12px; font-weight: 500; }
 .risk { padding-top: 0; font-size: 12.5px; }
 .note + .risk { padding-top: 6px; }
+.guidance { padding: 10px 14px; border-left: 3px solid var(--blue); background: var(--sky); color: var(--ink); font-size: 13px; }
 .apply { border-top: 1px solid var(--border); padding: 11px 14px; }
 .apply code { font-weight: 500; font-size: 12.5px; }
 .apply .copy {
