@@ -62,10 +62,10 @@ def capture(binary, root, env):
     flags = {
         "audit": ["audit", "--public", "--verify-tests"],
         "order": ["--verify-tests"],
-        "stockroom": ["--verify-tests", "--html", "--", "--workspace", "--all-features"],
+        "journal": ["--workspace", "--verify-tests"],
+        "meter": ["--verify-tests", "--test-timeout", "30"],
+        "stockroom": ["--profile", "ci", "--verify-tests", "--html"],
     }.get(root.name, [])
-    if "--" not in flags:
-        flags.append("--")
     result = subprocess.run([binary, *flags, "--offline"], cwd=root, env=env,
                             capture_output=True, timeout=180)
     expected = 0 if root.name == "audit" else 1

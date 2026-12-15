@@ -17,8 +17,8 @@ async function test(browser, directory) {
   const query = s => page.locator(s);
   const frame = page.frameLocator('iframe');
   const projects = await query('.launch').evaluateAll(buttons => buttons.map(b => b.dataset.report));
-  assert.equal(new Set(projects).size, 39);
-  assert.equal(projects.length, 39);
+  assert.equal(new Set(projects).size, 42);
+  assert.equal(projects.length, 42);
   assert(await page.evaluate(() => Array.from(document.querySelectorAll('a[href^="#"]')).every(
     a => document.getElementById(a.hash.slice(1)),
   )));
@@ -29,7 +29,7 @@ async function test(browser, directory) {
   const variants = /enum CandidateKind \{([^}]+)\}/.exec(source)[1].match(/\b[A-Z]\w*(?=,)/g);
   const observed = Object.values(samples).flatMap(r => r.cases)
     .flatMap(c => c.fixes).filter(f => f.number).map(f => f.kind);
-  assert.deepEqual(new Set(observed), new Set(variants));
+  assert.deepEqual(new Set(observed), new Set([...variants, 'Combined']));
   const downloads = await query('#data').evaluate(el => JSON.parse(el.textContent).downloads);
   assert.deepEqual(Object.keys(downloads).sort(), ['borrowmap-practice', ...projects].sort());
   for (const [name, encoded] of Object.entries(downloads)) {
@@ -107,7 +107,7 @@ async function test(browser, directory) {
   await page.keyboard.press('Escape');
   assert(!await query('aside').isVisible());
   assert.deepEqual(errors, []);
-  console.log('Offline handbook passed: 39 reports, 40 ZIPs, demo, comparison, search and five screen widths.');
+  console.log('Offline handbook passed: 42 reports, 43 ZIPs, demo, comparison, search and five screen widths.');
 }
 
 (async () => {

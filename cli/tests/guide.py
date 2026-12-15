@@ -16,6 +16,8 @@ CRATE = Path(__file__).resolve().parents[1]
 PROGRAMS = {
     # project: (diagnostic, selected edit contains, stdout after applying)
     "greeting": ("E0382", "log_name(&user)", "logging: Ada\ndone: Ada"),
+    "append": ("E0382", "let first = &mut *values;", "[1, 2]"),
+    "meter": ("E0382", "let first_value = *first;", "14"),
     "binding": ("E0596", "let mut events", '["start"]'),
     "fallback": ("E0716", 'let fallback = format!', "ROW 4\nSPARE"),
     "titles": ("E0382", "in &titles", "Dune\nEmma\nbooks: 2"),
@@ -110,7 +112,7 @@ def program(root):
         alias = analyze(root, "--tests", "--offline")
         assert alias["invocation"]["tests"] is True
         assert not alias["cases"][0]["fixes"][1].get("number")
-    args = ["--verify-tests"] if name == "order" else []
+    args = ["--verify-tests", "--test-timeout", "30"] if name in ("order", "meter") else []
     report = analyze(root, *args, "--", "--offline")
     cases = report["cases"]
     case = cases[0]
@@ -124,6 +126,9 @@ def program(root):
         assert "name: &str" in selected["patch"]
         assert ".clone()" in bm(root, "show", "1", "2")
         assert "order" in bm(root, "diff", "3")
+    elif name == "meter":
+        assert selected["kind"] == "Measure" and selected["tests"]["passed"] == 1
+        assert "drop(&first)" not in selected["patch"]
     elif name == "document":
         assert ".clone()" in bm(root, "show", "1", "3")
         assert selected["kind"] == "Field" and selected["tier"] == "review"
@@ -150,25 +155,48 @@ def program(root):
     if name == "greeting":
         bm(root, "apply", "1", status=2)
         run(root, "cargo", "check", "--offline")
-    if name == "order":
+    if name in ("order", "meter"):
         run(root, "cargo", "test", "--offline")
     assert run(root, "cargo", "run", "--quiet", "--offline").strip() == output, name
+    if name == "greeting":
+        assert "read-only" in bm(root, "show", "1")
+        assert "fn log_name(name: String)" in bm(root, "undo", "--dry-run")
+        bm(root, "undo", "--report", report["report_id"])
+        assert analyze(root)["cases"][0]["code"] == "E0382"
+
+
+def journal(root):
+    before = snapshot(root)
+    report = analyze(root, "--workspace", "--verify-tests")
+    assert len(report["cases"]) == 2
+    for case in report["cases"]:
+        fix = case["fixes"][0]
+        assert case["code"] == "E0382" and fix["number"] == 1 and fix["kind"] == "Combined"
+        assert fix["tests"]["passed"] == 1 and len(fix["components"]) == 2
+        assert "let guard_len = guard.len();" in fix["patch"] and "line.clone()" in fix["patch"]
+    assert preview_apply(root, report, "1") == {"entries/src/lib.rs"}
+    run(root, "cargo", "test", "--workspace", "--offline")
+    bm(root, "undo", "--dry-run")
+    bm(root, "undo")
+    assert snapshot(root) == before
 
 
 def stockroom(root):
     run(root, "cargo", "check", "--offline", "-p", "checkout")
     run(root, "cargo", "check", "--offline", "-p", "checkout", "--features", "labels", status=101)
     analyze(root, "--manifest-path", "checkout/Cargo.toml", "--", "--features", "labels")
-    report = analyze(root, "--verify-tests", "--", "-p", "checkout", "--features", "labels", "--offline")
+    report = analyze(root, "--verify-tests", "-p", "checkout", "-F", "labels", "--offline")
     first, second, blocked = report["cases"][0]["fixes"]
     assert first["verified_dependents"] == ["checkout"]
     assert second["verified_dependents"] == ["checkout", "stock", "worker"]
     assert second["tests"]["passed"] == 1 and blocked["tests"]["new_failures"] == 1
     assert not blocked.get("number")
     assert not second.get("number") and second["tests"]["outside_selection"] == ["stock"]
-    bm(root, "show", "1")
+    assert "catalog: &Catalog" in bm(root, "show", "1", "r1")
+    bm(root, "apply", "r1", status=2)
     flags = ["--workspace", "--all-features", "--offline"]
-    whole = analyze(root, "--verify-tests", "--html", "--", *flags)
+    whole = analyze(root, "--profile", "ci", "--verify-tests", "--html", "--offline")
+    assert whole["invocation"]["flags"] == flags
     assert whole["tests"]["passed"] == 1 and whole["tests"]["skipped"] == ["checkout"]
     first, second, blocked = whole["cases"][0]["fixes"]
     assert first["number"] == 1 and second["number"] == 2 and not blocked.get("number")
@@ -242,7 +270,7 @@ def main():
         command = [sys.executable, str(CRATE / "tutorial.py"), str(kit)]
         run(CRATE, *command)
         run(CRATE, *command, status=2)  # No overwrites.
-        special = {"stockroom": stockroom, "audit": audit, "unresolved": manual, "mixed": manual}
+        special = {"journal": journal, "stockroom": stockroom, "audit": audit, "unresolved": manual, "mixed": manual}
         assert {p.name for p in kit.iterdir() if p.is_dir()} == PROGRAMS.keys() | special.keys()
         for name in [*PROGRAMS, *special]:
             special.get(name, program)(kit / name)

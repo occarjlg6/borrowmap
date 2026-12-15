@@ -62,7 +62,7 @@ def main():
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"Wrote {count} practice projects to {target}. Many start with intentional errors.")
-    print("Start in the greeting directory and run cargo borrowmap -- --offline.")
+    print("Start in the greeting directory and run cargo borrowmap --offline.")
 
 
 if __name__ == "__main__":
