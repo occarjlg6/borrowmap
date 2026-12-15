@@ -1,6 +1,8 @@
-//! Translate rustc's structured spans into navigable source evidence.
-//! Pin labels are hints. Preserve the compiler's words, even if a future
-//! release changes them beyond recognition.
+#![doc = include_str!("../README.md")]
+
+// Translate rustc's structured spans into navigable source evidence.
+// Pin labels are hints. Preserve the compiler's words, even if a future
+// release changes them beyond recognition.
 use serde_json::{json, Value};
 use std::path::Path;
 

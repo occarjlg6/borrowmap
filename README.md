@@ -4,6 +4,21 @@
 
 Private preview · `cargo-borrowmap 0.3.0` · stable Rust 1.89+ to build · no account or telemetry. Run only on trusted projects. Cargo can run build scripts and procedural macros. Test verification also runs project tests.
 
+## Learn with a working project
+
+**[Read the complete tutorial](cli/README.md)** or jump straight to [an error code](cli/README.md#find-an-error-code), [comparing fixes](cli/README.md#read-the-report), [a three-crate repair](cli/README.md#follow-a-borrow-across-crates), [a clean-build audit](cli/README.md#audit-a-clean-build) or [limitations](cli/README.md#limits-and-local-data).
+
+The guide includes 26 dependency-free Cargo projects. From the repository root, install the command and use Python 3.10+ to write the examples to a new directory. You can also paste the examples by hand.
+
+```sh
+cargo install --locked --path cli
+python3 cli/tutorial.py ../borrowmap-practice
+cd ../borrowmap-practice/greeting
+cargo borrowmap -- --offline
+```
+
+The first error is intentional. Use `cargo borrowmap show 1 2` to compare borrowing with cloning. In the [first exercise](cli/README.md#repair-a-moved-string), a third choice compiles but prints the log in the wrong order. Read the guide offline with `cargo doc --no-deps --open --manifest-path cli/Cargo.toml` from the repository root.
+
 ## Quick start
 
 ```sh
@@ -51,6 +66,7 @@ If the diff does what you intend, use the `apply` command printed with that repo
 ## Project guide
 
 - [CLI reference and troubleshooting](cli/README.md) · [Local data and security](SECURITY.md)
+- [Maintaining the guide and checking the crate](docs/Documentation.md)
 - [Verification model and JSON schema 4](docs/Protocol.md)
 - [Review findings and engineering decisions](docs/Gemini-review.md) · [Results and reproduction](docs/Results.md)
 - [Executable safety checks](bench/safety/README.md) · [Compiler and behavior cases](bench/real/README.md) · [Performance](bench/scale/README.md)

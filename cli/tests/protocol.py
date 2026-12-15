@@ -44,6 +44,17 @@ def main():
         sp.run(["git","-c","user.name=Test","-c","user.email=test@example.com",
                 "-c","commit.gpgSign=false","commit","-qm","fixture"], cwd=demo, check=True)
         result = report(demo, "--tests")
+        # Check the repository quick start against its actual files. The
+        # packaged Rust ledger test uses an independent temporary workspace.
+        (case,) = result["cases"]
+        assert case["lens"]["defined"] == "store/src/pricing.rs:10:8"
+        assert case["id"] == "app/src/report.rs:6:5:E0502"
+        assert [f["class"] for f in case["fixes"]] == [4, 2, 1]
+        assert len(result["tests"]["failures"]) == 1
+        for fix in case["fixes"]:
+            tests = fix["tests"]
+            assert fix["check"] == "ok" and not tests["incomplete"]
+            assert tests["before_failures"] == tests["after_failures"] == result["tests"]["failures"]
         assert result["git"]["dirty"] is False
         assert "--tests" in result["by"]["command"]
         for damage in ("status", "hash", "source", "tests", "blocked", "scope"):

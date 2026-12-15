@@ -1,0 +1,59 @@
+# Maintaining the BorrowMap guide
+
+[The user guide](../cli/README.md) is the single source for the crate README, Rustdoc landing page and 26 practice projects. [Cargo.toml](../cli/Cargo.toml) selects it with `readme`, and [the library](../cli/src/lib.rs) includes it verbatim. Keep the guide usable in isolation. Registry readers may have neither a repository checkout nor access to repository links.
+
+## Try the documentation from source
+
+Run these commands from the repository root. Start in a trusted working copy. You need Python 3.10+ and Git for the complete replay. The individual projects have no third-party dependencies.
+
+```sh
+cargo build --locked --release --manifest-path cli/Cargo.toml
+cargo doc --locked --no-deps --manifest-path cli/Cargo.toml
+cargo test --locked --doc --manifest-path cli/Cargo.toml
+python3 -B cli/tests/guide.py cli/target/release/cargo-borrowmap
+```
+
+Open `cli/target/doc/cargo_borrowmap/index.html` or add `--open` to `cargo doc`. On Windows append `.exe` to the executable path and use your Python launcher. The [manual verification workflow](../.github/workflows/verify.yml) runs the practice projects on Linux, macOS and Windows. The Linux job also builds the package and treats Rustdoc warnings as errors.
+
+For a personal set of projects run `python3 cli/tutorial.py ../borrowmap-practice` from the repository root. The [extractor](../cli/tutorial.py) requires a new destination. It writes the examples, the guide and the JSON reader. It never runs project code. Each ordinary project has a standalone manifest. The workspace example supplies its own four manifests.
+
+## Keep examples honest
+
+- Introduce the intended behavior before asking the reader to choose. Describe the risk of at least one plausible alternative. A compiler check is evidence for one configuration.
+- Name each source or manifest block using a bold inline-code path such as **`greeting/src/main.rs`**, a blank line and a fenced block. The first path component is the project name. Use `rust,compile_fail,E0382` for an intentionally broken standalone example with a stable diagnostic. Omit the code when rustc only supplies a title. Use `rust,test_harness` when the snippet itself contains a passing test.
+- The checkout and worker snippets use `rust,ignore` in Rustdoc because they need a sibling crate. The [guide replay](../cli/tests/guide.py) builds the actual three-member workspace, checks the selected feature, compares test coverage, applies the public lifetime change and runs both tests. Do not mark standalone examples ignored to work around failures.
+- Update the replay when adding projects. It checks every generated directory, verifies that previews leave source unchanged, exercises accepted and refused edits and runs the repaired programs. Tests for the two manual decisions require a human-specified edit. Check the actual command output again when updating rustc.
+- Keep one Python code block for `inspect_report.py`. The replay exercises it against two errors sharing a single edit and verifies that the old report ID is refused after the analysis.
+- Do not paste a real user report. Use synthetic data and omit local paths, private code and valid apply receipts.
+
+## Inspect the distributable package
+
+Use a clean checkout after committing changes. Cargo omits nested packages, including the two-crate checkout fixture. Native tests include a disposable equivalent. The repository checks the original fixture in [the protocol test](../cli/tests/protocol.py). The archive explicitly includes the guide, generator, practice replay, Rust tests, command sources and report assets.
+
+```sh
+cargo package --locked --manifest-path cli/Cargo.toml --list
+cargo package --locked --manifest-path cli/Cargo.toml
+cd cli/target/package/cargo-borrowmap-0.3.0
+cargo test --locked
+cargo build --locked --release
+python3 -B tests/guide.py target/release/cargo-borrowmap
+```
+
+Adjust the directory for a new version or a custom target directory. Confirm that the extracted README matches the guide and that its section links work in Rustdoc. A successful package build checks compilation. It does not publish anything.
+
+**Release status.** This is a private preview. Publishing is disabled. No license has been chosen, so Cargo reports missing license metadata. Before any public release the owner must decide the license, verify registry ownership and public links, and review the [evaluation](Results.md), [field evidence](Field-study.md) and [security policy](../SECURITY.md). Keep the source installation instructions usable independently of the registry.
+
+## Repository development checks
+
+```sh
+cargo fmt --manifest-path cli/Cargo.toml --check
+cargo clippy --locked --manifest-path cli/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path cli/Cargo.toml
+cargo build --locked --release --manifest-path cli/Cargo.toml
+python3 cli/tests/protocol.py cli/target/release/cargo-borrowmap
+python3 cli/tests/native.py cli/target/release/cargo-borrowmap
+python3 cli/tests/progress.py cli/target/release/cargo-borrowmap
+node cli/tests/view.cjs
+```
+
+The protocol test needs Python’s `jsonschema` package. The terminal test uses POSIX pseudo-terminals. The browser test needs Node, Playwright and Chromium. Set `BORROWMAP_PERF=1` on an idle host to enforce a 250 ms budget for six large-report renders. The optional [compiler-corpus check](Results.md) uses upstream sources. See the [workflow](../.github/workflows/verify.yml) for exact dependency versions.

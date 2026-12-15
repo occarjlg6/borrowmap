@@ -1,97 +1,1146 @@
-# Using cargo-borrowmap
+# BorrowMap
 
-Build this private preview with stable Rust 1.89 or later. From the repository root, run `cargo install --locked --path cli` and verify `cargo borrowmap --version`. The package is unpublished. The [quick start](../README.md#quick-start) demonstrates the command in a small workspace.
+**Find out why a borrow lasts, compare fixes, and check the one you want before editing.** Run `cargo borrowmap` where `cargo check` fails. It uses your installed Rust compiler, tries changes in a private copy of the workspace, and shows the diff, the packages checked and the trade-offs. You choose whether to apply anything.
 
-## Inspect a project
+Already have it installed? Save your files. In a **trusted** Cargo project, run
 
-Use a trusted checkout. Save your editor buffers first. BorrowMap reads files on disk and runs the installed compiler with Cargo.
+```sh
+cargo borrowmap --open
+```
 
-| Command | Result |
+Read **Source trace**, choose a **numbered** fix, then check **Tests** and **Checked** before copying a command. Prefer the terminal? Omit `--open`. An ownership error gives exit status `1` even when a proposed fix works.
+
+| I want to… | Start here |
 | --- | --- |
-| `cargo borrowmap` | Trace the compiler error and show ranked changes, including a compact diff for the first available fix. |
-| `cargo borrowmap -- -p api --features tls --all-targets` | Check a package with its usual Cargo options. |
-| `cargo borrowmap --manifest-path path/to/Cargo.toml` | Start at that manifest’s directory. |
-| `cargo borrowmap -- --workspace --locked --offline` | Select the workspace and prevent Cargo downloads and dependency resolution changes. |
-| `cargo borrowmap --format short` | One line per finding. A change that needs review points to its preview. |
-| `cargo borrowmap --json` | Print a [schema 4](../docs/Protocol.md) report on stdout. |
-| `cargo borrowmap --html` | Print the local report path. Use `--open` to launch the system browser. |
-| `cargo borrowmap --verify-tests` | Compare selected package tests before and after each accepted change. This runs project code. |
-| `cargo borrowmap -- --tests` | Pass the test-target selector to `cargo check`. This compiles test targets without running the tests. |
+| Get a first result | [Install](#install) · [Repair a moved string](#repair-a-moved-string) · [Read the report](#read-the-report) |
+| Understand a specific diagnostic | [Find an error code](#find-an-error-code) · [Moves and temporaries](#moves-and-temporaries) · [Mutable borrows and collections](#mutable-borrows-and-collections) · [Lifetimes](#lifetimes) · [Threads and async](#threads-and-async) |
+| Fix a real project | [Run tests](#test-the-behavior) · [Combine fixes](#combine-independent-fixes) · [Three-crate workspace](#follow-a-borrow-across-crates) |
+| Review working code or integrate with other tools | [Audit](#audit-a-clean-build) · [Cargo options](#match-your-cargo-check) · [JSON and exit codes](#use-the-json-report) |
+| Decide when to take over | [Two counterexamples](#when-to-fix-it-yourself) · [Limits](#limits-and-local-data) · [Troubleshooting](#troubleshooting) |
 
-The separator forwards check flags. `-p`, `--workspace`, `--offline`, `--locked` and common target and feature options also work before it. BorrowMap handles the manifest, JSON message format and trial build directory and adds `--keep-going`. Use the same toolchain and flags as the failure. Slow interactive checks print progress on stderr. Captured streams, short format and JSON omit progress. Use `NO_COLOR=1` to disable colored terminal output and links.
+## Install
 
-**Exit status for analysis** is `0` for a clean compiler check, `1` for any ownership error, `2` for invocation or tool failure, and `3` for other compiler errors alone. A mix of error types returns `1` and lists the other errors separately. An audit is advisory. Preview and apply return `0` for success or `2` for failure. Inspect test results separately. An analysis exit code describes the original compiler check, even when a candidate resolves the error.
+Build with stable Rust **1.89 or newer** and Cargo. The project you inspect uses its own selected toolchain. Git is useful for reviewing edits and required for `audit --diff`.
 
-## Read and compare
+From a checkout of the BorrowMap repository, run
 
-1. Follow the numbered code locations in the terminal or **Source trace**. In the HTML, click a step to focus it, or use the left and right arrows. **Context** expands the nearby lines. Open the original compiler message for the complete wording.
-2. Select an option under **Checked fixes**. The first diff names the changed file. **Checked** names packages that were part of the trial. A library change can trigger additional checks of callers outside your package selection.
-3. Choose **Compare 2** for the effects, API changes, allocation risks, test outcomes and two diffs. Escape returns to the choices. Use `?` for all shortcuts. On small screens the two diffs stack.
-4. Review the diff, warnings and scope. Tests can pass without covering your change. The visible timestamp and optional Git revision give context for the saved snapshot. A star indicates tracked Git changes at analysis time. Save and rerun after editing.
+```sh
+cargo install --locked --path cli
+cargo borrowmap --version
+```
 
-A successful trial removes the target diagnostic without a new observed error in its checked scope. `resolved` can coexist with unrelated errors. A batch groups independent function bodies. Its remaining count refers to the other baseline diagnostics outside that function. Applying a member of a batch triggers a separate check.
+From an unpacked crate directory containing BorrowMap’s `Cargo.toml`, use `cargo install --locked --path .` instead. If installing a published release from crates.io, verify the publisher and version first, then use `cargo install --locked cargo-borrowmap`. The package and executable are called `cargo-borrowmap`. The command has a space, `cargo borrowmap`.
 
-- **Local changes** come first. Review any copy, drop or evaluation behavior before choosing.
-- **Review behavior or API changes** includes changes to public signatures, execution order, panic conditions or locking. When only these are available, the CLI directs you to inspect the diff.
-- **Review only** includes test regressions, incomplete comparisons and advisory API decisions. These have no apply number. **Other attempts** explains partial, rejected or unverified proposals.
-- **No local fix found** means this bounded search found no eligible edit. Follow the advice at the diagnostic or inspect the compiler’s own suggestions. The [verification model](../docs/Protocol.md) explains the limits.
+**Trust the checkout before running it.** Cargo can execute build scripts and procedural macros. Test verification runs your tests, sometimes repeatedly. A private copy isolates proposed source edits. It does not sandbox project code. Reports can include private source.
 
-## Preview and apply
+## Repair a moved string
 
-**After upgrading from 0.2, run `cargo borrowmap` again in the project.** Discard any copied apply command from the old report. New checks can change which edit is first. A report from another version can still be read as HTML, but its numbers cannot be reused with a different receipt format.
+**Have the practice kit?** Enter its `greeting` directory and skip the creation step. Otherwise, start outside any existing workspace. This exercise needs no dependencies.
+
+```sh
+cargo new --edition 2021 --vcs none greeting
+cd greeting
+```
+
+Use this program in `src/main.rs`. The kit already has it. The goal is to print **logging first, done second**, without copying the name.
+
+**`greeting/src/main.rs`**
+
+```rust,compile_fail,E0382
+fn log_name(name: String) {
+    println!("logging: {name}");
+}
+
+fn main() {
+    let user = String::from("Ada");
+    log_name(user);
+    println!("done: {user}");
+}
+```
+
+Run each command separately. The first two intentionally report an error.
+
+```sh
+cargo check --offline
+cargo borrowmap -- --offline
+```
+
+`log_name(user)` transfers ownership of the `String`. The next line still needs it. Here is an excerpt from BorrowMap 0.3.0 with rustc 1.100.1. The source markers `(2)` and `(3)` show where the move happened and why it matters.
+
+```text
+error[E0382]: borrow of moved value: `user`
+  --> src/main.rs:8:22
+  7 │     log_name(user);
+    │              ^^^^ (2) value moved here
+  8 │     println!("done: {user}");
+    │                      ^^^^ (3) value borrowed here after move
+```
+
+Under **Checked changes**, look for a separate list of **fix numbers**. In this run all three choices passed the compiler check. Only two preserve the required output order.
+
+| Fix | What changes | How to decide |
+| --- | --- | --- |
+| 1 · Let `log_name` borrow | Change both the private helper and its caller. | The helper only reads text. This keeps the original order and avoids a second string. |
+| 2 · Clone | Give the helper a copy. | A separate owned value costs a copy here. Useful if the helper really must keep it. |
+| 3 · Use the value earlier | Move the last print before the call. | This compiles and prints the lines backwards. Reject it for this task. |
+
+Inspect the alternatives. `show` reads the saved result without re-running Cargo. `diff` is an alias.
 
 ```sh
 cargo borrowmap show 1 2
-cargo borrowmap diff 1
-cargo borrowmap apply --dry-run 1
+cargo borrowmap diff 3
 ```
 
-`show` and its alias `diff` read the latest local report. They can display mutually exclusive alternatives. The dry run checks that your selection can be staged together. All three are read-only and skip compilation. A dry run of multiple choices prints individual edits. Combined compiler checks happen during actual application.
+The two important changes in the first diff are
 
-Use the command shown in your report, including `--report` and its ID when copying between terminals. For two **independent** changes, an example is `cargo borrowmap apply 1 3`. Repeated numbers, alternatives for one error and overlapping edits are refused. One patch that resolves multiple diagnostics has one number. Select it once.
+```diff
+-fn log_name(name: String) {
++fn log_name(name: &str) {
+     println!("logging: {name}");
+ }
+@@
+-    log_name(user);
++    log_name(&user);
+```
 
-The tool checks a combination in the private copy and repeats test verification if the original analysis requested it. It then verifies the report and inputs again, stages every file and replaces each by rename. A successful apply consumes the authorization for that report. Always inspect `git diff` and rerun the original `cargo check` and relevant tests.
+Check the **number in your own report**. Numbers can change with the code, toolchain and flags. If `1` is the two-part edit above, preview and apply it in this practice project.
 
-## What test verification covers
+```sh
+cargo borrowmap apply --dry-run 1
+cargo borrowmap apply 1
+cargo check --offline
+cargo run --quiet --offline
+```
 
-`--tests` before the separator is a compatibility alias for `--verify-tests`. The latter is clearer. The test runner keeps the selected package scope even when a public change requires additional compiler checks. It records skipped baseline packages, existing failures and new failures. If a previously unbuildable package has a failing test after a change, there is no passing baseline for it. BorrowMap conservatively withholds the apply number for that failure.
+You should see
 
-Zero executed tests provide no behavioral evidence. An incomplete harness or a newly observed failure blocks the change. Custom runners, flaky tests and services needed by integration tests warrant a separate check. Use exact member names for per-package verification. Running tests can have external effects.
+```text
+logging: Ada
+done: Ada
+```
 
-## Experimental clean-build audit
+On your own code, start from a recoverable working tree. Inspect `git diff` after applying, rerun the original check with its flags and run the relevant tests. If the change is wrong, undo just that diff with your editor or version control.
+
+## Read the report
+
+Run `cargo borrowmap --open` on the **failing** version to explore it visually. After a successful fix, the same analysis should report a clean check. `--html` prints the path without launching a browser. Every completed analysis saves `target/borrowmap/index.html` and `target/borrowmap/latest.json` at the workspace root, even in terminal mode.
+
+1. **Find the cause.** Follow the numbered locations in **Source trace**. They mark compiler evidence such as a move, a borrow and a later use. Choose **+ Context** for nearby lines or **Original compiler diagnostic** for rustc’s wording. A signature can explain why a returned reference keeps an argument borrowed.
+2. **Choose a change.** Fix numbers in **Checked fixes** are separate from source location numbers. Read the actual changed files and the lines beginning with `-` and `+`. **Compare 2** puts two alternatives side by side, or stacks them on a narrow screen. Each menu selects one alternative. Press `Esc` to return.
+3. **Check the evidence.** Look at the packages checked, tests, possible allocation, effect order, public API, synchronization and panic risk. A checked change can leave unrelated errors. A borrowed value can be cheaper but impose a different API contract.
+4. **Return to your terminal.** Copy a patch to inspect it or copy the apply command. The HTML snapshot cannot edit your files. Check its age and Git revision. A star indicates tracked changes at analysis time. Save and analyze again after editing.
+
+| Key | Action |
+| --- | --- |
+| `j` / `k` | Next / previous diagnostic |
+| `←` / `→` | Previous / next source location |
+| `↑` / `↓` | Previous / next fix in the list |
+| `1` through `9` | Jump to that fix number in the report. Use the list for higher numbers. |
+| `d` / `Esc` | Compare alternatives / return to the fix list |
+| `c` | Copy the selected apply command for a numbered fix |
+| `?` | Show or hide shortcuts |
+
+Use the light or dark mode button to switch themes. Leave a menu or scrollable code pane if it has captured the arrow keys.
+
+### What can I apply?
+
+| Result | What it establishes |
+| --- | --- |
+| Local change | A lower-risk option. Copies, destructors and user-defined methods still deserve review. |
+| Review behavior or API changes | A numbered choice can affect publicly visible types, order, locking or panic conditions. Read the full diff. |
+| Review only | There is no apply number. Examples include an incomplete test comparison, a new failure or an advisory API suggestion. |
+| Other attempts | An edit may have exposed a related error, failed a compiler trial or lacked evidence. Read the reason. |
+| No local fix found | The bounded search did not produce an applicable edit. Use the source evidence and guidance to make a manual change. |
+
+A successful compiler trial means **the targeted diagnostic disappeared without a newly observed error in the checked scope**. This says nothing conclusive about output, performance or callers outside that scope.
+
+### Keep the right report
+
+- Copy the entire suggested command, including `--report` and its 16-character ID, when switching terminals. The ID guards against using the same number from a newer run. `show`, `diff` and `apply` also accept `--manifest-path PATH`.
+- A new analysis invalidates the earlier selection. Applying consumes it. After an edit, an upgrade from 0.2 or a stale-report message, run a new analysis and choose again.
+- `show 1 2` can display competing alternatives. `apply --dry-run 1 2` checks selection and recorded inputs together. It refuses incompatible choices and writes no source. Neither command compiles the combination.
+- Actual application of multiple choices or a member of a batch rechecks that selection in a private copy, including requested test verification. A solo choice already checked individually can use the saved evidence.
+
+If you are scripting a preview, read the ID from the local analysis. In a POSIX shell at the workspace root with Python 3 installed, run
+
+```sh
+id=$(python3 -c 'import json; print(json.load(open("target/borrowmap/latest.json"))["report_id"])')
+cargo borrowmap show 1 --report "$id"
+cargo borrowmap apply --dry-run 1 --report "$id"
+```
+
+An ID mismatch means the report changed. Check the new diff before deciding again.
+
+## How to run the projects
+
+The examples below are **independent projects**. Pick one by [error code](#find-an-error-code) or work through them in order. Their paths start in a common practice directory. Return there before creating the next one. For a name like `titles`, run `cargo new --edition 2021 --vcs none titles`, replace its `src/main.rs` and run the commands inside that project. Skip creation if you already have the kit. The audit uses a library. The workspace supplies its own manifests.
+
+If you have the BorrowMap sources, Python 3.10+ can write all the starting projects to a new directory. This is optional. From the repository root, run
+
+```sh
+python3 cli/tutorial.py ../borrowmap-practice
+cd ../borrowmap-practice/titles
+```
+
+From an unpacked crate, the script is `tutorial.py`. It only creates files. Source distributions include the generator and all the example code. A normal `cargo install` installs just the executable. Most programs **start broken**. For each short example, begin with
+
+```sh
+cargo borrowmap -- --offline
+cargo borrowmap show 1
+```
+
+If the diff does what the example asks, apply **the matching number** and verify with `cargo run --quiet --offline`. Some exercises call for tests or manual edits instead. Rust compiler versions can change the diagnostics, available hints and order. The examples describe observed choices. A similar program may have no suggested fix.
+
+### Find an error code
+
+| Diagnostic | Exercises |
+| --- | --- |
+| `E0382` · moved value | [Helper takes a string](#repair-a-moved-string) · [For loop](#keep-a-vector-after-a-loop) · [Partial move](#avoid-a-partial-move) · [Reborrow](#pass-an-optional-mutable-reference-twice) |
+| `E0716` · dropped temporary | [Owner of a slice](#keep-the-owner-of-a-temporary-alive) |
+| `E0506` · assignment during a borrow | [Old value](#remember-a-value-before-a-write) · [Optional value](#fill-an-empty-option-once) |
+| `E0502` · overlapping read and write | [Fields](#borrow-one-field-after-reading-another) · [Split slices](#split-a-mutable-slice-at-one-boundary) · [Map traversal](#remove-entries-while-traversing-a-map) · [Library signature](#follow-a-borrow-across-crates) |
+| `E0499` · overlapping mutable accesses | [Indices](#check-two-runtime-indices) · [Map entry](#resolve-two-diagnostics-with-one-map-entry) · [Parser](#let-a-parser-advance-while-a-token-is-in-use) |
+| `E0106` or `E0515` · returning a reference | [Choose an input](#return-one-of-two-inputs) · [Return owned text](#return-a-locally-built-string) |
+| `E0373`, `E0277` or `E0505` | [Thread scope](#join-a-thread-while-its-inputs-are-alive) · [Shared ownership](#share-ownership-between-threads) · [Lock guard](#release-a-lock-before-consuming-its-owner) |
+| Message without a code | [Trait object lifetime](#return-a-borrowed-trait-object) · [Non-`Send` future](#keep-a-guard-out-of-a-suspended-future) |
+
+## Moves and temporaries
+
+### Keep a vector after a loop
+
+`E0382` here comes from the loop itself. The implicit call to `into_iter` consumes the vector.
+
+**`titles/src/main.rs`**
+
+```rust,compile_fail,E0382
+fn main() {
+    let titles = vec![String::from("Dune"), String::from("Emma")];
+    for title in titles {
+        println!("{title}");
+    }
+    println!("books: {}", titles.len());
+}
+```
+
+Look for `for title in &titles`. The loop borrows each element. After the loop, the program prints `books: 2`. Cloning the vector would duplicate both strings to get the same output. If the body needs to take ownership of each string, borrowing changes what it receives.
+
+### Avoid a partial move
+
+**`partial/src/main.rs`**
+
+```rust,compile_fail,E0382
+struct Account {
+    email: String,
+    id: u32,
+}
+
+fn print_id(account: &Account) {
+    println!("id: {}", account.id);
+}
+
+fn main() {
+    let account = Account { email: "ada@example.org".into(), id: 7 };
+    let email = account.email;
+    println!("{email}");
+    print_id(&account);
+}
+```
+
+Moving `account.email` prevents borrowing the entire `account` later, even though `print_id` only reads a number. Look for `let email = &account.email;`. The output ends with `id: 7`. When you need to move the field, consider whether the helper could take only the ID.
+
+### Keep the owner of a temporary alive
+
+**`trim/src/main.rs`**
+
+```rust,compile_fail,E0716
+fn main() {
+    let city = String::from("  Lima  ").trim();
+    println!("{city}");
+}
+```
+
+`E0716` points to the temporary `String`. The slice returned by `trim` still needs that string after the statement ends. In the diff, find the new binding for the **owner** and check that `trim()` uses it. Expect `Lima`. Changing a lifetime annotation alone cannot keep a destroyed value alive.
+
+### Remember a value before a write
+
+**`snapshot/src/main.rs`**
+
+```rust,compile_fail,E0506
+fn main() {
+    let mut count = 10;
+    let before = &count;
+    count = 20;
+    println!("{before} -> {count}");
+}
+```
+
+`E0506` protects the reference across the assignment. The desired output is `10 -> 20`. For this `Copy` integer, `let before = count;` keeps the old value without borrowing it. Moving the print above the write would give `10 -> 10`. For a large type, check the cost of a snapshot.
+
+## Mutable borrows and collections
+
+### Pass an optional mutable reference twice
+
+**`reborrow/src/main.rs`**
+
+```rust,compile_fail,E0382
+fn append(out: Option<&mut String>, suffix: &str) {
+    if let Some(text) = out {
+        text.push_str(suffix);
+    }
+}
+
+fn main() {
+    let mut title = String::from("Rust");
+    let out = Some(&mut title);
+    append(out, "!");
+    append(out, "?");
+    println!("{title}");
+}
+```
+
+Passing `out` by value moves the option on the first call. Look for both `let mut out` and `append(out.as_deref_mut(), "!")`. The first call gets a short reborrow. The second can consume the original option. Expect `Rust!?`.
+
+### Borrow one field after reading another
+
+**`fields/src/main.rs`**
+
+```rust,compile_fail,E0502
+struct Inbox {
+    unread: usize,
+    messages: Vec<String>,
+}
+
+impl Inbox {
+    fn count(&self) -> usize {
+        self.unread
+    }
+}
+
+fn main() {
+    let mut inbox = Inbox { unread: 2, messages: vec![] };
+    let messages = &mut inbox.messages;
+    println!("unread: {}", inbox.count());
+    messages.push("Welcome".into());
+}
+```
+
+Although the fields are distinct, `count(&self)` asks to borrow the receiver while `messages` holds a mutable reference into it. Compare the ordering choices with `cargo borrowmap show 1 2`. Taking `&mut inbox.messages` immediately **after** the count keeps the log before the push. Check the effect order when an accessor does more than read a field.
+
+### Split a mutable slice at one boundary
+
+**`halves/src/main.rs`**
+
+```rust,compile_fail,E0502
+fn add_prefix(v: &mut [i32], mid: usize) {
+    let left = &v[..mid];
+    let right = &mut v[mid..];
+    for (x, y) in right.iter_mut().zip(left) {
+        *x += *y;
+    }
+}
+
+fn main() {
+    let mut data = [1, 2, 3, 4];
+    add_prefix(&mut data, 2);
+    println!("{data:?}");
+}
+```
+
+The two ranges do not overlap. Separate indexing expressions still borrow the same slice. Look for
+
+```diff
+-    let left = &v[..mid];
+-    let right = &mut v[mid..];
++    let (left, right) = v.split_at_mut(mid);
+```
+
+`split_at_mut` supplies disjoint slices. Expect `[1, 2, 4, 6]`. Also try a split at zero and at the length. In either case one side is empty. An out-of-bounds split panics.
+
+### Check two runtime indices
+
+**`positions/src/main.rs`**
+
+```rust,compile_fail,E0499
+fn transfer(v: &mut [i32], i: usize, j: usize) {
+    assert_ne!(i, j);
+    let from = &mut v[i];
+    let to = &mut v[j];
+    *from -= 1;
+    *to += 1;
+}
+
+fn main() {
+    let mut data = [5, 7, 9];
+    transfer(&mut data, 2, 0);
+    transfer(&mut data, 0, 1);
+    println!("{data:?}");
+}
+```
+
+`E0499` arises because rustc cannot infer disjoint mutable accesses from the assertion. For a suitable toolchain, one review choice uses `v.get_disjoint_mut([i, j]).expect(...)`. Check the panic path. For untrusted indices, handle the error explicitly. The slice API requires Rust 1.86 or later. Respect the target package’s minimum Rust version. The two transfers should produce `[5, 8, 8]`. It matters that one transfer uses decreasing indices and the other uses increasing indices.
+
+### Resolve two diagnostics with one map entry
+
+**`scores/src/main.rs`**
+
+```rust,compile_fail,E0499
+use std::collections::HashMap;
+
+fn score(map: &mut HashMap<String, u32>, key: String) -> &mut u32 {
+    if let Some(value) = map.get_mut(&key) {
+        return value;
+    }
+    map.insert(key.clone(), 0);
+    map.get_mut(&key).unwrap()
+}
+
+fn main() {
+    let mut map = HashMap::from([("Ada".into(), 5)]);
+    *score(&mut map, "Ada".into()) += 1;
+    *score(&mut map, "Lin".into()) += 1;
+    println!("{} {}", map["Ada"], map["Lin"]);
+}
+```
+
+A returned mutable reference can keep the earlier lookup live across insertion. The same patch can appear under two `E0499` diagnostics. Look for one shared fix number replacing the whole lookup sequence with `map.entry(key).or_insert(0)`. Select it **once**. Check both the hit and miss paths. The expected output is `6 1`.
+
+This function already owns `key`. In a different lookup, constructing an owned key for `entry` could allocate even on hits. If computing the value is expensive or has effects, consider lazy initialization.
+
+### Remove entries while traversing a map
+
+**`prune/src/main.rs`**
+
+```rust,compile_fail,E0502
+use std::collections::HashMap;
+
+fn clean(map: &mut HashMap<String, u32>) {
+    for key in map.keys() {
+        if key.starts_with("tmp-") {
+            map.remove(key);
+        }
+    }
+}
+
+fn main() {
+    let mut map = HashMap::from([("tmp-1".into(), 2), ("keep".into(), 7)]);
+    clean(&mut map);
+    assert_eq!(map.get("keep"), Some(&7));
+    assert!(!map.contains_key("tmp-1"));
+    println!("{} left", map.len());
+}
+```
+
+Calling `map.remove` needs mutable access while the iterator holds a shared borrow. The `retain` predicate says which entries to **keep**. Verify that `tmp-1` disappears and `keep` survives. The output is `1 left`. Counting the entries alone would miss a reversed predicate.
+
+### Fill an empty option once
+
+**`slot/src/main.rs`**
+
+```rust,compile_fail,E0506
+fn hostname(value: &mut Option<String>) -> &str {
+    if let Some(s) = value.as_ref() {
+        return s;
+    }
+    *value = Some("localhost".into());
+    value.as_ref().unwrap()
+}
+
+fn main() {
+    let mut name = None;
+    println!("{}", hostname(&mut name));
+}
+```
+
+Inspect the proposed `value.get_or_insert_with(|| "localhost".into())`. It initializes only the empty case and returns a reference into the slot. The output is `localhost`. Try `Some(String::from("cache"))` as the initial value and verify that the existing name wins.
+
+## Lifetimes
+
+### Return one of two inputs
+
+**`choose/src/main.rs`**
+
+```rust,compile_fail,E0106
+fn longer(first: &str, second: &str) -> &str {
+    if first.len() >= second.len() {
+        first
+    } else {
+        second
+    }
+}
+
+fn main() {
+    println!("{}", longer("map", "borrow"));
+}
+```
+
+`E0106` asks where the result comes from. It can come from either input. Look for
+
+```diff
+-fn longer(first: &str, second: &str) -> &str {
++fn longer<'a>(first: &'a str, second: &'a str) -> &'a str {
+```
+
+Both inputs must be valid for the time the result is used. Their owners may have different lifetimes. The result prints `borrow` here. Try swapping the arguments to exercise the other branch. If the caller must keep the result after both owners are gone, consider returning owned data.
+
+### Return a locally built string
+
+**`badge/src/main.rs`**
+
+```rust,compile_fail,E0515
+fn badge(prefix: &str, id: u32) -> &str {
+    let label = format!("{prefix}-{id}");
+    label.as_str()
+}
+
+fn main() {
+    println!("{}", badge("news", 7));
+}
+```
+
+This is `E0515`. The formatted label belongs to the function and is dropped on return. Compare `cargo borrowmap show 1 2`. Look for `-> String` and returning `label` directly. Reusing the string avoids an extra copy. Expect `news-7`. Changing a public return type would require checking downstream callers.
+
+### Let a parser advance while a token is in use
+
+**`parser/src/main.rs`**
+
+```rust,compile_fail,E0499
+struct Parser<'s> {
+    input: &'s str,
+    at: usize,
+}
+
+impl<'s> Parser<'s> {
+    fn next(&'s mut self) -> &'s str {
+        let i = self.at;
+        self.at += 1;
+        &self.input[i..i + 1]
+    }
+}
+
+fn main() {
+    let mut p = Parser { input: "ab", at: 0 };
+    let a = p.next();
+    let b = p.next();
+    println!("{a}{b}");
+}
+```
+
+The receiver borrow lasts for `'s`, the lifetime of the input. The first token then blocks the second call. Inspect the proposed receiver change.
+
+```diff
+-    fn next(&'s mut self) -> &'s str {
++    fn next(&mut self) -> &'s str {
+```
+
+The token borrows from the original input. The mutable access to the cursor only has to last through the call. The output is `ab`. This tiny parser assumes two ASCII bytes. A production parser needs bounds and UTF-8 boundary checks. If a method returns a reference into a buffer it can later overwrite, the same change may be invalid.
+
+### Return a borrowed trait object
+
+**`boxes/src/main.rs`**
+
+```rust,compile_fail
+fn display<'a>(s: &'a str) -> Box<dyn std::fmt::Display> {
+    Box::new(s)
+}
+
+fn main() {
+    let name = String::from("Ada");
+    println!("{}", display(&name));
+}
+```
+
+The diagnostic may have a title without an error code. This return type defaults to a `'static` object bound. Look for `Box<dyn std::fmt::Display + 'a>`. The box owns its contents, but those contents still include a borrowed string. Expect `Ada`.
+
+## Threads and async
+
+### Join a thread while its inputs are alive
+
+**`threads/src/main.rs`**
+
+```rust,compile_fail,E0373
+use std::thread;
+
+fn main() {
+    let data = vec![1, 2, 3];
+    let task = thread::spawn(|| data.iter().sum::<i32>());
+    let sum = task.join().unwrap();
+    println!("{sum} from {} values", data.len());
+}
+```
+
+An ordinary spawned thread can outlive the stack frame. Forcing a `move` into it would lose the vector needed for `data.len()`. Inspect the change to `thread::scope` and `scope.spawn`. Verify where the join happens and what happens on panic. Expect `6 from 3 values`.
+
+### Share ownership between threads
+
+**`sharing/src/main.rs`**
+
+```rust,compile_fail,E0277
+use std::rc::Rc;
+
+fn main() {
+    let name = Rc::new(String::from("ready"));
+    let worker = Rc::clone(&name);
+    let task = std::thread::spawn(move || worker.len());
+    println!("{} {}", name, task.join().unwrap());
+}
+```
+
+`Rc` uses a non-atomic reference count. BorrowMap can recognize this `E0277` as a thread-safety issue and propose `Arc`. Review **all** changed uses, including the import. Expect `ready 5`. Atomic reference counting has a cost. An `Arc` alone cannot make arbitrary inner data safe to share.
+
+### Release a lock before consuming its owner
+
+**`guard/src/main.rs`**
+
+```rust,compile_fail,E0505
+use std::sync::Mutex;
+
+fn finish(lock: Mutex<Vec<i32>>) -> Vec<i32> {
+    lock.into_inner().unwrap()
+}
+
+fn main() {
+    let lock = Mutex::new(vec![1, 2]);
+    let mut writer = lock.lock().unwrap();
+    writer.push(3);
+    let data = finish(lock);
+    println!("{data:?}");
+}
+```
+
+The guard still borrows `lock` at the move. Compare the explicit `drop(writer)` and the shorter block with `cargo borrowmap show 1 2`. Both can produce `[1, 2, 3]`. Check exactly when unlocking is allowed, especially if other threads can observe intermediate state.
+
+### Keep a guard out of a suspended future
+
+**`suspend/src/main.rs`**
+
+```rust,compile_fail
+use std::sync::Mutex;
+
+async fn update(n: &Mutex<u32>) {
+    let mut guard = n.lock().unwrap();
+    *guard += 1;
+    async {}.await;
+}
+
+fn needs_send(_: impl Send) {}
+
+fn main() {
+    let n = Mutex::new(0);
+    needs_send(update(&n));
+}
+```
+
+`needs_send` forces the compiler to check `Send`. The guard would be stored across `.await`. Look for a block around the lock and increment that ends **before** the await. Try `cargo check --offline` after applying.
+
+This is a compile-time exercise. The program creates and drops a future without polling it. It prints nothing and performs no increment. A real application needs an executor and tests for the concurrency contract. If a later access must hold the same lock, shortening the scope may change correctness.
+
+## Test the behavior
+
+The ticket must close and report its **old** status. Two different edits can compile. Use the test to distinguish them.
+
+**`order/src/main.rs`**
+
+```rust,compile_fail,E0502
+struct Ticket {
+    status: String,
+}
+
+impl Ticket {
+    fn status(&self) -> &str {
+        &self.status
+    }
+
+    fn close(&mut self) {
+        self.status = "closed".into();
+    }
+}
+
+fn close_and_report(ticket: &mut Ticket) -> String {
+    let before = ticket.status();
+    ticket.close();
+    format!("was {before}")
+}
+
+fn main() {
+    let mut t = Ticket { status: "open".into() };
+    println!("{}", close_and_report(&mut t));
+}
+
+#[test]
+fn remembers_old_status() {
+    let mut t = Ticket { status: "open".into() };
+    assert_eq!(close_and_report(&mut t), "was open");
+    assert_eq!(t.status, "closed");
+}
+```
+
+Run these before changing the source. Each analysis produces a fresh report.
+
+```sh
+cargo borrowmap -- --offline
+cargo borrowmap --verify-tests -- --offline
+```
+
+| Proposal | Compiler | `remembers_old_status` | Decision |
+| --- | --- | --- | --- |
+| Own the result with `.to_owned()` before closing | Accepted | Passes with `was open` | Numbered. Decide if the extra allocation is appropriate. |
+| Close before reading the status | Accepted | Fails with `was closed` | Review only. No apply number after verification. |
+
+The initial ticket program cannot compile, so its baseline tests are **skipped**. The first passing test is evidence for the changed program. It is not a before-and-after comparison against a working baseline.
+
+```sh
+cargo borrowmap show 1
+cargo borrowmap apply 1
+cargo test --offline
+cargo run --quiet --offline
+```
+
+Expect one passing test and `was open`. With more tests, look for **new failures**, **existing failures**, **skipped** packages and **incomplete** runs. New failures and incomplete comparisons block application. Existing failures may remain. Zero tests mean zero behavioral coverage. Flaky tests, custom runners and external services need separate review.
+
+## Combine independent fixes
+
+Two functions fail for different reasons. The first moves its vector. The second keeps a slice of a temporary.
+
+**`batch/src/main.rs`**
+
+```rust,compile_fail,E0382,E0716
+fn names(v: Vec<String>) {
+    for name in v {
+        println!("{name}");
+    }
+    println!("names: {}", v.len());
+}
+
+fn city() {
+    let place = String::from("  Lima ").trim();
+    println!("{place}");
+}
+
+fn main() {
+    names(vec!["Ada".into()]);
+    city();
+}
+```
+
+```sh
+cargo borrowmap -- --offline
+cargo borrowmap show 1 2 3
+```
+
+In this run, `1` borrows the vector, `2` clones the same vector, and `3` names the string before trimming. **1 and 2 compete. 1 and 3 address different errors.**
+
+A message like `target resolved in batch · 1 other baseline error` means that independent changes shared a compiler trial. The count describes original errors outside that function. It cannot predict the exact result of applying that change alone.
+
+First try an incompatible selection. This command should refuse it with status `2`, leaving both functions unchanged.
+
+```sh
+cargo borrowmap apply --dry-run 1 2
+```
+
+After confirming the numbers in the report, use
+
+```sh
+cargo borrowmap apply --dry-run 1 3
+cargo borrowmap apply 1 3
+cargo run --quiet --offline
+```
+
+The dry run prints the individual diffs. The actual apply checks the combination before writing. Expect `Ada`, `names: 1` and `Lima` on separate lines. Repeated numbers, overlapping edits and competing fixes for one diagnostic are refused. When the same patch resolves multiple errors, as in [the map entry example](#resolve-two-diagnostics-with-one-map-entry), select its number only once.
+
+## Follow a borrow across crates
+
+**Task.** A warehouse application must print the full SKU on first delivery and a shorter label thereafter. A feature enables the failing code in `checkout`. The label function lives in `stock`. Another package, `worker`, also uses `stock`.
+
+```text
+checkout  ──uses──▶  stock  ◀──uses──  worker
+   │                   │
+   └─ receive()        └─ label()
+```
+
+Use the generated `stockroom` project or create the seven files below. Start in an empty directory outside another Cargo workspace. All dependencies are local.
+
+**`stockroom/Cargo.toml`**
+
+```toml
+[workspace]
+members = ["stock", "checkout", "worker"]
+resolver = "2"
+```
+
+**`stockroom/stock/Cargo.toml`**
+
+```toml
+[package]
+name = "stock"
+version = "0.1.0"
+edition = "2021"
+```
+
+**`stockroom/stock/src/lib.rs`**
+
+```rust
+pub struct Catalog(pub bool);
+
+impl Catalog {
+    pub fn restock(&mut self) {
+        self.0 = true;
+    }
+}
+
+pub fn label<'a>(catalog: &'a Catalog, sku: &'a str) -> &'a str {
+    if catalog.0 {
+        sku.split('-').next().unwrap_or(sku)
+    } else {
+        sku
+    }
+}
+```
+
+**`stockroom/checkout/Cargo.toml`**
+
+```toml
+[package]
+name = "checkout"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+stock = { path = "../stock" }
+
+[features]
+labels = []
+```
+
+**`stockroom/checkout/src/lib.rs`**
+
+```rust,ignore
+#[cfg(feature = "labels")]
+pub fn receive(catalog: &mut stock::Catalog, sku: &str) -> String {
+    let before = stock::label(catalog, sku);
+    catalog.restock();
+    format!("received {before}")
+}
+
+#[cfg(feature = "labels")]
+#[test]
+fn first_delivery() {
+    let mut c = stock::Catalog(false);
+    assert_eq!(receive(&mut c, "PEN-04"), "received PEN-04");
+    assert_eq!(receive(&mut c, "PEN-04"), "received PEN");
+}
+```
+
+**`stockroom/worker/Cargo.toml`**
+
+```toml
+[package]
+name = "worker"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+stock = { path = "../stock" }
+```
+
+**`stockroom/worker/src/lib.rs`**
+
+```rust,ignore
+pub fn short_sku(sku: &str) -> String {
+    stock::label(&stock::Catalog(true), sku).to_owned()
+}
+
+#[test]
+fn known_item() {
+    assert_eq!(short_sku("PEN-04"), "PEN");
+}
+```
+
+### Reproduce the exact build
+
+In `stockroom`, run
+
+```sh
+cargo check --offline -p checkout
+cargo check --offline -p checkout --features labels
+cargo borrowmap --verify-tests -- -p checkout --features labels --offline
+cargo borrowmap show 1 2
+```
+
+The first check succeeds because `receive` is absent. The second fails with `E0502`. With the same feature enabled, BorrowMap follows the call from `checkout/src/lib.rs` into `stock/src/lib.rs`. The signature gives both inputs and the output the same lifetime. As long as `before` is used later, the caller must keep the shared borrow of `catalog` valid. That prevents `restock` from borrowing it mutably.
+
+### Decide which package should change
+
+| Choice | Checked packages in this run | Consequence |
+| --- | --- | --- |
+| 1 · Own the result | `checkout` | A local `.to_owned()` saves the original label. It may allocate. Useful if the library cannot change. |
+| 2 · Loosen the signature | `checkout`, `stock`, `worker` | The label is a slice of `sku`. Removing the unnecessary lifetime tie to the catalog avoids the copy. Review the public contract and any external clients. |
+| Move the operation first | `checkout` | The first delivery now looks like a repeat. `first_delivery` fails. No number when tests are requested. |
+
+The signature change in choice 2 is
+
+```diff
+-pub fn label<'a>(catalog: &'a Catalog, sku: &'a str) -> &'a str {
++pub fn label<'a>(catalog: &Catalog, sku: &'a str) -> &'a str {
+```
+
+The catalog still determines **which** slice to return. The characters always come from `sku`. If a later implementation returns text stored in the catalog, it will have to respect this new contract.
+
+### Check the other consumer
+
+The compiler can check affected callers beyond the packages selected for tests. The `-p checkout` run executed only the checkout test after each accepted change. Ask for the full selection before deciding.
+
+```sh
+cargo borrowmap --verify-tests --html -- --workspace --all-features --offline
+cargo borrowmap show 2
+```
+
+Open the printed file. In this example the baseline has one passing worker test and a skipped checkout. Both numbered options have two passing tests after the change. Inspect **Checked** separately from the test counts. Select the signature edit only if you control that API. With the numbering above, finish with
+
+```sh
+cargo borrowmap apply --dry-run 2
+cargo borrowmap apply 2
+cargo check --workspace --all-features --offline
+cargo test --workspace --all-features --offline
+```
+
+Only `stock/src/lib.rs` should change. Both `first_delivery` and `known_item` should pass. Compile any external users separately. Other target triples and feature combinations remain untested.
+
+## Audit a clean build
+
+`audit` is experimental. It looks for potentially unnecessary copies and opportunities to relax borrowing requirements. Start with a library. Create it with `cargo new --lib --edition 2021 --vcs none audit` or use the generated `audit` directory.
+
+**`audit/src/lib.rs`**
+
+```rust,test_harness
+pub fn label(name: String) -> String {
+    name.clone()
+}
+
+fn width(text: &mut String) -> usize {
+    text.len()
+}
+
+pub fn size(text: &mut String) -> usize {
+    width(text)
+}
+
+pub fn length(text: &mut String) -> usize {
+    text.len()
+}
+
+#[test]
+fn label_round_trip() {
+    assert_eq!(label("Ada".to_owned()), "Ada");
+}
+```
+
+Run these in `audit`. The build already works.
+
+```sh
+cargo check --offline
+cargo borrowmap audit -- --offline
+cargo borrowmap audit --public --verify-tests -- --offline
+cargo borrowmap show 1
+```
+
+- **Copy.** Returning `name` moves the original `String`. The `.clone()` removal has a diff and can be numbered. `label_round_trip` should still pass.
+- **Private signature.** `width` only reads the string. The suggested shared access is advisory.
+- **Public API.** `--public` includes additional decisions such as relaxing `length`. Signature findings have no apply number.
+
+Check the semantics of `Clone` and drop timing. A user-defined clone can run arbitrary work. Approval by the compiler does not establish that removing it leaves effects unchanged.
+
+### Review only a Git change
+
+In a trusted Git checkout with a commit, `audit --diff HEAD` limits the scan to changed lines in **tracked** Rust files relative to `HEAD`. To try it locally, first commit the example with `name` instead of `name.clone()` in `label`. Restore the `.clone()` in your working copy, then run
 
 ```sh
 cargo borrowmap audit --diff HEAD --verify-tests -- --offline
-cargo borrowmap audit --public
 ```
 
-A clean baseline is required. `--diff REV` considers edited lines of tracked files relative to the revision. Copy removals may have a patch. Private signature findings remain advisory. `--public` includes public API decisions for review. Removing a custom `Clone` can change behavior even if a check succeeds. The audit has a 128 MiB source budget charged by unique file.
+The unchanged signatures are outside the diff. Untracked files are excluded. `audit --diff HEAD` selects lines for analysis. `cargo borrowmap diff 1` displays a previously checked patch. If the project fails to compile, first use normal `cargo borrowmap`.
+
+## Match your Cargo check
+
+Run in the same directory with the same toolchain, package selection, features and targets as the failing build. The first `--` separates BorrowMap options from `cargo check` arguments. Common flags such as `-p` (`--package`), `--workspace`, `--locked` and `--offline` can also precede it. BorrowMap handles the manifest, adds `--keep-going` and reserves the build directory and JSON message stream. Do not pass `--target-dir` or `--message-format`.
+
+These commands use the [stockroom workspace](#follow-a-borrow-across-crates) before repair. Pick the row matching the question you want to ask. Every analysis replaces your current selection.
+
+| Question | Command |
+| --- | --- |
+| What does the checkout package see? | `cargo borrowmap -p checkout --features labels` |
+| Start in a member from the workspace root | `cargo borrowmap --manifest-path checkout/Cargo.toml -- --features labels` |
+| Check every package and target | `cargo borrowmap -- --workspace --all-features --all-targets` |
+| Omit a member from the initial check | `cargo borrowmap -- --workspace --exclude worker --all-features` |
+| Check one library with defaults disabled | `cargo borrowmap -- -p stock --lib --no-default-features` |
+| Check an installed cross target | `cargo borrowmap -- -p stock --target wasm32-unknown-unknown` |
+| Use an existing lockfile and cached dependencies | `cargo borrowmap -- --workspace --all-features --locked --offline` |
+| Use Cargo’s frozen mode | `cargo borrowmap -- --workspace --all-features --frozen` |
+| Check test targets without running tests | `cargo borrowmap -- -p checkout --features labels --tests` |
+| Actually execute tests for candidate edits | `cargo borrowmap --verify-tests -- -p checkout --features labels` |
+| Get compact terminal output | `cargo borrowmap --format short -- -p checkout --features labels` |
+| Print the local report path | `cargo borrowmap --html -- -p checkout --features labels` |
+
+Use `cargo generate-lockfile --offline` first in a fresh dependency-free practice project when trying `--locked` or `--frozen`. Install any cross target first. The target option selects the code being checked. BorrowMap itself runs on the host.
+
+**The position of `--tests` matters.** Before the separator, `cargo borrowmap --tests` is a compatibility alias for `--verify-tests`. After the separator, `cargo borrowmap -- --tests` tells Cargo which targets to compile. Use exact member names for test verification. Cargo patterns and version-qualified selectors may be unsuitable for the per-package test runner.
+
+For errors that appear only in examples, integration tests or a release build, forward options such as `--example NAME`, `--test NAME` or `--release` after the separator. Use `--verify-tests` only if the selected flags and test runner also work with `cargo test`. Some targets require a separate runner.
+
+### Terminal and help
+
+Normal interactive runs report slow checks on stderr. Captured streams, short format and JSON omit progress. Set `NO_COLOR=1` to disable terminal colors and links. Use `--format short` for an editor problem list. Use JSON for program logic. `--json` cannot be combined with `--open` or `--format short`.
+
+```sh
+cargo borrowmap --help
+cargo borrowmap show --help
+cargo borrowmap apply --help
+cargo borrowmap audit --help
+cargo borrowmap --version
+```
+
+## Use the JSON report
+
+`cargo borrowmap --json -- --offline` writes one UTF-8 object to stdout on a completed analysis. Read the exit status before parsing. In a shell with `set -e`, handle the expected nonzero status explicitly.
+
+| Exit | Meaning for analysis | What to do |
+| --- | --- | --- |
+| `0` | Clean baseline. An audit can still report opportunities. | Check `cases` in audit mode. |
+| `1` | Ownership findings, possibly alongside other errors. | Inspect both `cases` and `other`. The original code still fails. |
+| `2` | Tool, configuration or invocation failure. | Read stderr. No usable new JSON is guaranteed. |
+| `3` | Only other compiler errors were observed. | Inspect `other`. Resolve those errors and try again. |
+
+`show`, `diff` and `apply` use `0` for success or `2` for refusal or failure. A successful apply does not mean every diagnostic is gone. Test outcomes are separate from exit status.
+
+### A read-only integration
+
+Run this Python script from a practice project before applying a change. With the generated kit, run `python3 ../inspect_report.py` inside `scores`. It analyzes the saved files, lists each applicable patch once and preserves the analysis exit status. It never requests an edit. It expects Cargo and BorrowMap on `PATH`.
+
+```python
+import json
+import subprocess
+import sys
+
+run = subprocess.run(
+    ["cargo", "borrowmap", "--json", "--", "--offline"],
+    stdout=subprocess.PIPE,
+)
+if run.returncode not in (0, 1, 3):
+    sys.exit(run.returncode)
+report = json.loads(run.stdout)
+if report.get("schema") != 4:
+    sys.exit("Unsupported BorrowMap report schema")
+
+print("Report", report["report_id"])
+seen = set()
+for case in report["cases"]:
+    print(case.get("code") or case["kind"], case["title"])
+    for fix in case["fixes"]:
+        n = fix.get("number")
+        if not n or fix["check"] != "ok" or fix["tier"] not in ("local", "review"):
+            continue
+        if n in seen:
+            continue
+        seen.add(n)
+        print(n, fix["tier"], fix["title"], fix["proof"])
+        print("  files", ", ".join(fix["modified_files"]))
+    if case.get("guidance"):
+        print(case["guidance"])
+for error in report["other"]:
+    print(error["title"])
+sys.exit(run.returncode)
+```
+
+Try it on `scores`. You should see two related errors and a single numbered patch. To analyze the feature-enabled workspace, replace the arguments after `"--"` with `"-p", "checkout", "--features", "labels", "--offline"`.
+
+### Fields worth reading
+
+| Field | How to use it |
+| --- | --- |
+| `schema`, `version`, `report_id` | Both numeric fields are 4 for this format. Get the CLI version with `--version`. The ID pins one report. |
+| `by`, `invocation`, `trace` | Inspect the compiler, actual baseline command, selected options and individual checks with durations. A failed trial in the trace can be an intentional probe. |
+| `cases[].pins`, `lens`, `guidance` | Follow the source locations, optional call signature evidence and fallback advice. Locations are one-based. Some compiler messages have no code. |
+| `cases[].fixes[]` | Read `number`, `check`, `tier`, `risks` and `dimensions` together. A compiling fix can be blocked by tests. Unnumbered attempts may be `partial`, `rejected` or `unverified`. |
+| `patch_id`, `addresses`, `patch`, `edits` | A shared choice can address several findings. Edit offsets are zero-based, half-open UTF-8 byte ranges. Prefer the CLI’s preview and apply checks over writing bytes yourself. |
+| `verified_solo`, `batch`, `remaining_basis` | Distinguish an individual trial from a grouped one. `remaining` may include unchecked baseline errors. `batch_remaining` describes the group. |
+| `verified_dependents`, `unchecked_dependents` | Check which affected workspace members had compiler evidence. An absent package is no assurance about it. |
+| `tests`, `cases[].fixes[].tests` | Compare skipped packages, incomplete runs and failures. Candidate test data can be absent or null. |
+
+Treat reports as private data. Never execute commands extracted from untrusted JSON or HTML. The supported integration surface for these examples is the CLI and its versioned JSON. The Rust modules implement the command.
+
+## When to fix it yourself
+
+### A loop that grows its own input
+
+**`unresolved/src/main.rs`**
+
+```rust,compile_fail,E0502
+fn append(rows: &mut Vec<u8>) {
+    for &row in rows.iter() {
+        if row > 0 {
+            rows.push(0);
+        }
+    }
+}
+
+fn main() {
+    let mut data = vec![2, 0, 3];
+    append(&mut data);
+    println!("{data:?}");
+}
+```
+
+Run `cargo borrowmap`. In this example the tool explains `E0502` and offers **no local fix**. It cannot decide whether newly appended rows should be visited in this pass. If the requirement is one zero for each **original** positive row, replace the function body yourself.
+
+```diff
+-    for &row in rows.iter() {
+-        if row > 0 {
+-            rows.push(0);
+-        }
+-    }
++    let extra = rows.iter().filter(|&&row| row > 0).count();
++    rows.extend(std::iter::repeat_n(0, extra));
+```
+
+Rerun `cargo borrowmap` and `cargo run --quiet --offline`. Expect `[2, 0, 3, 0, 0]`. This manual repair assumes the original rows determine the count. It would be wrong for a queue that must process new entries immediately.
+
+### A compiling change that misses the point
+
+**`mixed/src/main.rs`**
+
+```rust,compile_fail,E0382,E0308
+fn main() {
+    let note = String::from("Archive");
+    drop(note);
+    println!("{note}");
+}
+
+fn total() -> u32 {
+    false
+}
+```
+
+Here `cargo borrowmap` exits `1` and reports both `E0382` and `E0308`. In this run the first choice changes `drop(note)` to `drop(&note)`. **Decline it.** Dropping a reference does not destroy the string. The compiler can warn about this even though the move error disappears.
+
+If the intention is to print and let the string be destroyed at the end of the function, delete the explicit `drop(note);` yourself. Rerun BorrowMap. It should now exit `3` because `total` still returns a boolean. Decide what number `total` should return, fix that separately and check again. A repair can remove its target and still leave a broken program.
+
+## Limits and local data
+
+- **Scope.** BorrowMap reads saved files in a Cargo workspace. It does not see unsaved buffers, accept a loose Rust snippet or draw a complete lifetime graph. A clean run means the selected targets passed that check. Try other features, platforms and downstream clients separately.
+- **Search.** It uses structured rustc diagnostics and targeted source transformations. It tries up to six candidates per finding. Independent edits can share a batch of up to 32. Macros, generated code, complex trait bounds, conditional compilation and dependencies outside the workspace can limit the evidence or leave only guidance.
+- **Behavior.** A trial does not prove equivalent output, lock order, drop order, API compatibility, zero allocation or the cheapest repair. Rustc warnings can survive. Test coverage is only as good as the selected tests. Use your normal checks, Clippy, tests and review.
+- **Disk and time.** Cargo may fetch or build dependencies and update its normal cache. A locked clean check can avoid a scratch copy. Analysis of failures can require many compiler calls and extra disk space. Source access for an edit is limited to regular workspace Rust files up to 2 MiB. The source mirror has a 512 MiB budget, separate from compiler outputs. Audit limits unique source data to 128 MiB. Saved reports over 64 MiB cannot be previewed or applied.
+- **Privacy.** BorrowMap has no account, upload service or telemetry. `--offline` restricts Cargo dependency access. Build scripts, macros and tests can still access the network. The HTML works offline with JavaScript enabled. `target/borrowmap/` can contain paths, source, tests, patches and whole files in `scratch/`. Keep it out of version control and public CI artifacts.
+- **Writing files.** The CLI checks a separate local receipt plus recorded inputs such as Rust files, manifests, Cargo locks and configuration. It cannot detect every new file, environment variable or external change. It refuses linked edit paths through symlinks. Replacing a hardlinked file by name leaves its other names pointing to the previous contents. Replacement is atomic per file. A crash or concurrent edit can interrupt a multi-file update. Stop simultaneous saves and keep a backup.
 
 ## Troubleshooting
 
 | Symptom | Next step |
 | --- | --- |
-| No usable report or stale receipt | Save, rerun from the correct workspace and use the fresh number. If using a state directory, keep it outside the project. |
-| Other compiler errors | Fix the earliest syntax, type or configuration error, then check again. It may hide ownership errors. |
-| Missing dependency, target or feature | Reproduce the original Cargo command with the same configuration. Populate the cache before using `--offline`. |
-| Link or generated file in the edit path | Change the owning source or generator. BorrowMap refuses edits through links and generated paths. |
-| Empty or very large scratch copy | Clean locked builds usually skip scratch. Review build scripts, unsupported layouts and the [limits](../SECURITY.md) for a cold or incomplete build. |
-
-Analysis creates `target/borrowmap/index.html` and `latest.json`. They may include private code and paths. Read [local data and trust](../SECURITY.md) before sharing.
-
-## Development
-
-From this repository root run
-
-```sh
-cargo fmt --manifest-path cli/Cargo.toml --check
-cargo clippy --locked --manifest-path cli/Cargo.toml --all-targets -- -D warnings
-cargo test --locked --manifest-path cli/Cargo.toml
-cargo build --locked --release --manifest-path cli/Cargo.toml
-python3 cli/tests/protocol.py cli/target/release/cargo-borrowmap
-python3 cli/tests/native.py cli/target/release/cargo-borrowmap
-python3 cli/tests/progress.py cli/target/release/cargo-borrowmap
-node cli/tests/view.cjs
-```
-
-Protocol tests use Python’s `jsonschema` package. The PTY test uses POSIX. On Windows add `.exe` to the binary path. The browser test needs Node, Playwright and Chromium. Set `BORROWMAP_PERF=1` on an idle host to enforce a 250 ms budget for six large-report renders. An optional [compiler-corpus check](../docs/Results.md) uses upstream sources. See the [native workflow](../.github/workflows/verify.yml) for exact dependency versions.
+| `no such command: borrowmap` | Confirm `cargo-borrowmap` is on `PATH`. Check the Cargo installation directory, typically `$HOME/.cargo/bin` or `%USERPROFILE%\.cargo\bin`. |
+| I see no error in a broken project | Save all files. Match the directory, Rust toolchain, target, features and package selection. Inspect the actual command in `by.check`. |
+| No patch or no number | Read the guidance, trial failures and test result. Edit the owning file or generator if the reported location cannot be changed. |
+| A number was valid a moment ago | Every new analysis, including `--json` or `audit`, replaces the selection. Rerun and use the fresh, pinned command. |
+| Apply or preview is unavailable | Check that the local state directory is writable and outside the workspace. It uses `$XDG_STATE_HOME/borrowmap` or a platform fallback such as `$HOME/.local/state/borrowmap` or `%LOCALAPPDATA%\borrowmap`. |
+| A dependency or cross target is missing | First make the corresponding Cargo command work. Populate the cache before using `--offline`. |
+| No browser on this machine | Use `--html` to locate the snapshot or stay in the terminal with `show`. Open only reports from trusted sources. |
+| I need to clear cached analysis | Stop active runs first. The workspace’s `target/borrowmap/` directory is disposable. Removing it also removes the saved preview and trial cache. Run a fresh analysis before applying anything. |

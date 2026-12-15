@@ -66,12 +66,44 @@ fn cli(root: &Path, args: &[&str]) -> Value {
 
 #[test]
 fn two_crates_signature_three_trials_and_real_test_ledger() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/store-workspace");
+    // Cargo excludes nested packages from .crate archives. Use a disposable
+    // two-member workspace here, including a failure unrelated to the edits.
+    let project = Fixture(support::temp_dir("store"));
+    let root = project.0.clone();
+    for (path, text) in [
+        ("Cargo.toml", "[workspace]\nmembers=['app','store']\nresolver='2'\n"),
+        ("app/Cargo.toml", "[package]\nname='app'\nversion='0.1.0'\nedition='2021'\n[dependencies]\nstore={path='../store'}\n"),
+        ("app/src/lib.rs", "pub mod report;"),
+        ("app/src/report.rs", r#"use store::Catalog;
+
+pub fn receive(catalog: &mut Catalog, sku: &str) -> String {
+    let label = store::pricing::shelf_label(catalog, sku);
+    catalog.restock();
+    format!("received {label}")
+}"#),
+        ("store/Cargo.toml", "[package]\nname='store'\nversion='0.1.0'\nedition='2021'\n"),
+        ("store/src/lib.rs", r#"pub mod pricing;
+pub struct Catalog(bool);
+impl Catalog {
+    pub fn restock(&mut self) { self.0 = true; }
+}
+#[test]
+fn existing_failure() { assert_eq!(1999 / 100 * 85, 1699); }"#),
+        ("store/src/pricing.rs", r#"use super::Catalog;
+
+pub fn shelf_label<'a>(catalog: &'a Catalog, sku: &'a str) -> &'a str {
+    if catalog.0 { sku.split('-').next().unwrap_or(sku) } else { sku }
+}"#),
+    ] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
     let report = cli(&root, &["--tests"]);
     let cases = list(&report["cases"]);
     assert_eq!(cases.len(), 1);
     let lens = &cases[0]["lens"];
-    assert_eq!(lens["defined"], "store/src/pricing.rs:10:8");
+    assert_eq!(lens["defined"], "store/src/pricing.rs:3:8");
     assert_eq!(lens["result_borrows_from"], json!(["catalog", "sku"]));
     assert_eq!(lens["experiment"], "accepted");
     assert!(lens["type"].as_str().unwrap().starts_with("for<"));
@@ -102,7 +134,7 @@ fn two_crates_signature_three_trials_and_real_test_ledger() {
     assert!(fixes.iter().all(|f| f["edits"][0]["original"].is_null()
         && f["edits"][0]["hash"].as_str().unwrap().len() == 64));
     let html = fs::read_to_string(root.join("target/borrowmap/index.html")).unwrap();
-    assert!(html.contains("app/src/report.rs:6:5:E0502"));
+    assert!(html.contains("app/src/report.rs:5:5:E0502"));
     assert!(html.contains("default-src 'none'"));
     assert!(!html.contains("<!--REPORT-->"));
     let store = cli(&root, &["-p", "store"]);

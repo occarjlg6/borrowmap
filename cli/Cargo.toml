@@ -4,7 +4,18 @@ version = "0.3.0"
 edition = "2021"
 rust-version = "1.89"
 publish = false
-description = "Rank compiler-checked ownership repairs in a Cargo workspace"
+description = "Compare compiler-checked fixes for Rust ownership and lifetime errors in a Cargo workspace"
+readme = "README.md"
+repository = "https://github.com/occarjlg6/borrowmap"
+categories = ["development-tools::cargo-plugins", "command-line-utilities"]
+keywords = ["cargo", "borrow-checker", "ownership", "lifetimes", "diagnostics"]
+
+# Cargo skips nested packages, including the repository's workspace fixtures.
+# Keep native tests and the guide replay self-contained in the archive.
+include = [
+    "Cargo.lock", "README.md", "src/**", "web/**", "tutorial.py", "tests/guide.py",
+    "tests/**/*.rs", "tests/programs.json",
+]
 
 [dependencies]
 serde_json = "=1.0.157"

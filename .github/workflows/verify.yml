@@ -37,6 +37,15 @@ jobs:
       - run: cargo clippy --locked --manifest-path cli/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --offline --locked --manifest-path cli/Cargo.toml --no-fail-fast
       - run: cargo build --offline --locked --manifest-path cli/Cargo.toml --release
+      - name: Replay the crate guide in fresh projects
+        run: python -B cli/tests/guide.py cli/target/release/cargo-borrowmap${{ matrix.ext }}
+      - name: Check the package and Rustdoc
+        if: runner.os == 'Linux'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          cargo doc --offline --locked --no-deps --manifest-path cli/Cargo.toml
+          cargo package --offline --locked --manifest-path cli/Cargo.toml
       - run: python -m pip install jsonschema==4.26.0
       - run: python cli/tests/protocol.py cli/target/release/cargo-borrowmap${{ matrix.ext }}
       - run: python cli/tests/native.py cli/target/release/cargo-borrowmap${{ matrix.ext }}

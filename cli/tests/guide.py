@@ -1,0 +1,232 @@
+"""Replay the README with the real CLI and dependency-free Cargo projects."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+CRATE = Path(__file__).resolve().parents[1]
+# A compiler-accepted edit alone is insufficient. Check both the illustrated
+# transformation and the result a reader should see when running each example.
+PROGRAMS = {
+    # project: (diagnostic, first edit contains, stdout after applying)
+    "greeting": ("E0382", "log_name(&user)", "logging: Ada\ndone: Ada"),
+    "titles": ("E0382", "in &titles", "Dune\nEmma\nbooks: 2"),
+    "partial": ("E0382", "&account.email", "ada@example.org\nid: 7"),
+    "trim": ("E0716", ".trim()", "Lima"),
+    "snapshot": ("E0506", "let before = count;", "10 -> 20"),
+    "reborrow": ("E0382", ".as_deref_mut()", "Rust!?"),
+    "fields": ("E0502", "&mut inbox.messages", "unread: 2"),
+    "halves": ("E0502", "split_at_mut(mid)", "[1, 2, 4, 6]"),
+    "positions": ("E0499", "get_disjoint_mut", "[5, 8, 8]"),
+    "scores": ("E0499", "entry(key)", "6 1"),
+    "prune": ("E0502", "map.retain(", "1 left"),
+    "slot": ("E0506", "get_or_insert_with(", "localhost"),
+    "choose": ("E0106", "-> &'a str", "borrow"),
+    "badge": ("E0515", "-> String", "news-7"),
+    "parser": ("E0499", "next(&mut self)", "ab"),
+    "boxes": ("lifetime", "Display + 'a", "Ada"),
+    "threads": ("E0373", "thread::scope", "6 from 3 values"),
+    "sharing": ("E0277", "std::sync::Arc", "ready 5"),
+    "guard": ("E0505", "drop(writer)", "[1, 2, 3]"),
+    "suspend": ("send", "guard", ""),  # Type-checked but never polled.
+    "order": ("E0502", ".to_owned()", "was open"),
+    "batch": ("E0382", "in &v", "Ada\nnames: 1\nLima"),
+}
+
+
+def run(root, *args, status=0):
+    proc = subprocess.run(args, cwd=root, capture_output=True, encoding="utf-8", timeout=120)
+    if proc.returncode != status:
+        raise AssertionError(
+            f"{root.name}: {args} expected {status}, got {proc.returncode}\n"
+            f"{proc.stderr[-1600:]}\n{proc.stdout[-1000:]}"
+        )
+    return proc.stdout
+
+
+def bm(root, *args, status=0):
+    return run(root, "cargo", "borrowmap", *args, status=status)
+
+
+def snapshot(root):
+    return {f.relative_to(root): f.read_bytes() for f in root.rglob("*.rs")
+            if "target" not in f.relative_to(root).parts}
+
+
+def analyze(root, *args, status=1):
+    before = snapshot(root)
+    bm(root, *args, status=status)
+    assert snapshot(root) == before, f"{root.name}: analysis wrote source"
+    data = root / "target/borrowmap"
+    assert (data / "index.html").is_file()
+    report = json.loads((data / "latest.json").read_bytes())
+    assert report["schema"] == 4
+    return report
+
+
+def preview_apply(root, report, *numbers):
+    before = snapshot(root)
+    selection = [*numbers, "--report", report["report_id"]]
+    shown = bm(root, "show", *selection)
+    assert "--- a/" in shown and "+++ b/" in shown
+    bm(root, "apply", "--dry-run", *selection)
+    assert snapshot(root) == before, f"{root.name}: preview wrote source"
+    bm(root, "apply", *selection)
+    after = snapshot(root)
+    assert before.keys() == after.keys()
+    return {p.as_posix() for p in before if before[p] != after[p]}
+
+
+def program(root):
+    name = root.name
+    diagnostic, edit, output = PROGRAMS[name]
+    if name == "greeting":
+        run(root, "cargo", "check", "--offline", status=101)
+        assert "E0382" in bm(root, "--format", "short", status=1)
+    if name == "order":
+        # The two positions of --tests have different meanings.
+        check = analyze(root, "--", "--tests", "--offline")
+        assert check["invocation"]["tests"] is False
+        assert check["cases"][0]["fixes"][1].get("number")
+        alias = analyze(root, "--tests", "--offline")
+        assert alias["invocation"]["tests"] is True
+        assert not alias["cases"][0]["fixes"][1].get("number")
+    args = ["--verify-tests"] if name == "order" else []
+    report = analyze(root, *args, "--", "--offline")
+    cases = report["cases"]
+    case = cases[0]
+    assert diagnostic in (case["code"], case["kind"]), name
+    first = case["fixes"][0]
+    assert first["number"] == 1 and edit in first["patch"], name
+    assert not report["other"]
+    selection = ["1"]
+    if name == "greeting":
+        assert "name: &str" in first["patch"]
+        assert ".clone()" in bm(root, "show", "1", "2")
+        assert "order" in bm(root, "diff", "3")
+    elif name == "scores":
+        assert len(cases) == len(first["addresses"]) == 2
+        assert cases[1]["fixes"][0]["number"] == 1
+        text = run(root, sys.executable, "../inspect_report.py", status=1)
+        assert text.count("E0499") == 2 and text.count("1 local ") == 1
+        bm(root, "show", "1", "--report", report["report_id"], status=2)
+        report = json.loads((root / "target/borrowmap/latest.json").read_bytes())
+    elif name == "order":
+        rejected = next(f for f in case["fixes"] if f["kind"] == "EffectOrder")
+        assert rejected["check"] == "ok" and not rejected.get("number")
+        assert rejected["tests"]["new_failures"] == 1 and first["tests"]["passed"] == 1
+    elif name == "batch":
+        assert cases[1]["code"] == "E0716" and cases[1]["fixes"][0]["number"] == 3
+        assert first["batch"] == 2 and first["remaining"] == 1 and first["batch_remaining"] == 0
+        bm(root, "show", "1", "2", "3")
+        bm(root, "apply", "--dry-run", "1", "2", status=2)
+        selection.append("3")
+    assert preview_apply(root, report, *selection) == {"src/main.rs"}
+    if name == "greeting":
+        bm(root, "apply", "1", status=2)
+        run(root, "cargo", "check", "--offline")
+    if name == "order":
+        run(root, "cargo", "test", "--offline")
+    assert run(root, "cargo", "run", "--quiet", "--offline").strip() == output, name
+
+
+def stockroom(root):
+    run(root, "cargo", "check", "--offline", "-p", "checkout")
+    run(root, "cargo", "check", "--offline", "-p", "checkout", "--features", "labels", status=101)
+    analyze(root, "--manifest-path", "checkout/Cargo.toml", "--", "--features", "labels")
+    report = analyze(root, "--verify-tests", "--", "-p", "checkout", "--features", "labels", "--offline")
+    first, second, blocked = report["cases"][0]["fixes"]
+    assert first["verified_dependents"] == ["checkout"]
+    assert second["verified_dependents"] == ["checkout", "stock", "worker"]
+    assert second["tests"]["passed"] == 1 and blocked["tests"]["new_failures"] == 1
+    assert not blocked.get("number")
+    bm(root, "show", "1", "2")
+    flags = ["--workspace", "--all-features", "--offline"]
+    whole = analyze(root, "--verify-tests", "--html", "--", *flags)
+    assert whole["tests"]["passed"] == 1 and whole["tests"]["skipped"] == ["checkout"]
+    first, second, blocked = whole["cases"][0]["fixes"]
+    assert first["number"] == 1 and second["number"] == 2 and not blocked.get("number")
+    assert first["tests"]["passed"] == second["tests"]["passed"] == 2
+    assert "catalog: &Catalog" in second["patch"]
+    assert preview_apply(root, whole, "2") == {"stock/src/lib.rs"}
+    run(root, "cargo", "check", *flags)
+    run(root, "cargo", "test", *flags)
+
+
+def audit(root):
+    lib = root / "src/lib.rs"
+    after = lib.read_bytes()
+    lib.write_bytes(after.replace(b"name.clone()", b"name"))
+    git = ["git", "-c", "core.hooksPath=.no-hooks", "-c", "user.name=Tutorial",
+           "-c", "user.email=tutorial@example.invalid", "-c", "commit.gpgSign=false"]
+    run(root, *git, "init", "-q")
+    run(root, *git, "add", "src/lib.rs")
+    run(root, *git, "commit", "-qm", "Example before an extra clone")
+    lib.write_bytes(after)
+    for args, kinds in [([], {"copy", "private"}), (["--public"], {"copy", "private", "public"}),
+                        (["--diff", "HEAD"], {"copy"})]:
+        report = analyze(root, "audit", *args, "--verify-tests", "--", "--offline", status=0)
+        assert {c["category"] for c in report["cases"]} == kinds
+        for c in report["cases"]:
+            assert bool(c["fixes"][0].get("number")) == (c["category"] == "copy")
+    assert preview_apply(root, report, "1") == {"src/lib.rs"}
+    run(root, "cargo", "test", "--offline")
+
+
+def manual(root):
+    src = root / "src/main.rs"
+    report = analyze(root)
+    text = src.read_text(encoding="utf-8")
+    if root.name == "unresolved":
+        assert report["cases"][0].get("guidance")
+        assert not any(f.get("number") for c in report["cases"] for f in c["fixes"])
+        text = text[:text.index("    for ")] + (
+            "    let extra = rows.iter().filter(|&&row| row > 0).count();\n"
+            "    rows.extend(std::iter::repeat_n(0, extra));\n"
+        ) + text[text.index("\n}\n") + 1:]
+        src.write_text(text, encoding="utf-8")
+        assert run(root, "cargo", "run", "--quiet", "--offline").strip() == "[2, 0, 3, 0, 0]"
+    else:
+        assert report["other"][0]["code"] == "E0308"
+        assert "drop(&note)" in report["cases"][0]["fixes"][0]["patch"]
+        text = text.replace("    drop(note);\n", "")
+        src.write_text(text, encoding="utf-8")
+        analyze(root, status=3)
+        src.write_text(text.replace("    false", "    0"), encoding="utf-8")
+    analyze(root, status=0)
+
+
+def main():
+    if not __debug__:
+        sys.exit("Run the tutorial checks with Python assertions enabled")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path, help="Path to the cargo-borrowmap executable")
+    binary = parser.parse_args().binary.resolve(strict=True)
+    os.environ["PATH"] = str(binary.parent) + os.pathsep + os.environ["PATH"]
+    located = shutil.which("cargo-borrowmap")
+    if not located or not binary.samefile(located):
+        parser.error("Pass the installed cargo-borrowmap executable")
+    for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR",
+                "GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"]:
+        os.environ.pop(key, None)
+    with tempfile.TemporaryDirectory() as work:
+        kit = Path(work) / "projects"
+        os.environ.update(CARGO_NET_OFFLINE="true", XDG_STATE_HOME=str(Path(work) / "state"))
+        command = [sys.executable, str(CRATE / "tutorial.py"), str(kit)]
+        run(CRATE, *command)
+        run(CRATE, *command, status=2)  # No overwrites.
+        special = {"stockroom": stockroom, "audit": audit, "unresolved": manual, "mixed": manual}
+        assert {p.name for p in kit.iterdir() if p.is_dir()} == PROGRAMS.keys() | special.keys()
+        for name in [*PROGRAMS, *special]:
+            special.get(name, program)(kit / name)
+            print(f"PASS {name}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
