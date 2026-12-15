@@ -71,7 +71,7 @@ The protected regression sample exercised **224 individual changes** in publishe
 
 - **Build and tests.** 174 local Rust checks passed, 4 ignored by the default command. Three require sibling packages, covered by the guide replay. The remaining reader test was run separately on 871 compiler inputs per toolchain. Stable and beta both located 1,555 ownership diagnostics. The local Rust 1.89 compatibility check, Clippy, Rustdoc and Cargo package verification passed. License metadata is intentionally unset.
 - **Real install.** I installed the source archive into a fresh user directory, ran the Cargo help topics, applied a fix to `greeting`, appended an unrelated comment and verified that undo kept it. In `stockroom` the alias `cargo bm-check` ran the saved profile and tests. I checked the requested HTML path with a stand-in launcher. The browser itself was exercised separately.
-- **Offline UI.** The viewer ran at eight widths in both themes. The guide opened 43 recorded reports and verified 44 practice downloads across five widths. The same browser tests checked keyboard navigation, focus, comparison and read-only state. Eight recorded reports and their four embedded source downloads were checked separately with the browser offline.
+- **Offline UI.** The viewer ran at eight widths in both themes. The guide opened 43 recorded reports and verified 44 practice downloads across five widths. The same browser tests checked keyboard navigation, focus, comparison and read-only state. Ten recorded reports and their four embedded source downloads were checked separately with the browser offline.
 - **Production scenarios.** The generated workspace compared counts to Cargo. The two [Tokio retries with bundled SQLite](../bench/production/README.md#try-the-async-repair-by-hand) showed how to keep an owned payload across attempts. No production service was contacted.
 
 ### Checks on each platform
@@ -138,6 +138,12 @@ Each row shows milliseconds. The first diagnosis is the first actual ownership e
 | W6 · tokio-util | 183.3 | 165.7 | 668.5 | 932.3 | 7.6 |
 
 W6 uses the published `tokio-util` 0.7.20 source. A removed sender clone created a deliberate diagnostic. Applying choice one restored all 97 files outside `target` to the original archive hashes. This round trip checks file integrity. The exercise specifically requires a second sender handle.
+
+### One patch under two real feature selections
+
+The [optional published test comparison](../bench/scale/README.md#verify-the-published-test-suite) runs the crate’s own tests. In a disposable copy of `tokio-util` 0.7.20 I induced the same move error as W6. With `--features full --verify-tests`, BorrowMap correctly reported that the broken crate was tested only after the edit. All 32 target summaries agreed with ordinary Cargo on the pristine package and again after applying the repair. The run passed 10 unit, 307 integration and 104 documentation cases, with four ignored. I compared the hashes of all 97 inputs after apply and again after undo.
+
+With `--features rt --verify-tests` the identical library repair compiled, but the integration tests required more features. The unmodified package also failed to build those tests. BorrowMap reported the compiler error and kept the same diff as `r1`. The number disappeared because verification was incomplete. A developer can rerun with `full` and check the newly issued report. This comparison is separate from the 23 measured targets.
 
 ## Method and points of disagreement
 
