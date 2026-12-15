@@ -93,6 +93,7 @@ struct Harness {
     results: Vec<(String, &'static str)>,
     capturing: bool,
     invalid: bool,
+    aborted: bool,
 }
 
 impl Harness {
@@ -207,7 +208,12 @@ impl Suite {
             }
         }
         let custom = t.kind == "custom" && h.summaries == 0 && h.running.is_none();
-        if custom {
+        if h.aborted {
+            self.errors.push(format!(
+                "Test target exited unsuccessfully without a complete result for {} ({})",
+                t.package, t.file
+            ));
+        } else if custom {
             self.custom.insert(format!("{} · {}", t.package, t.file));
         }
         if !custom
@@ -225,7 +231,7 @@ impl Suite {
         }
         // A successful empty libtest target (or only ignored cases) is
         // not evidence that any case exercised this package.
-        if custom || totals.passed > 0 || totals.failed > 0 {
+        if (custom && !h.aborted) || totals.passed > 0 || totals.failed > 0 {
             self.exercised.insert(t.package.clone());
         }
         kind.passed += totals.passed;
@@ -365,7 +371,20 @@ impl Suite {
                 if let Some((t, h)) = active.take() {
                     self.add(t, h)
                 }
-            } else if let Some((_, h)) = &mut active {
+            } else if let Some((t, h)) = &mut active {
+                // In a --no-fail-fast run an earlier libtest failure can
+                // explain Cargo's final status while a second, harness=false
+                // executable failed independently. Check the target footer.
+                if !ok
+                    && (line
+                        .trim_start()
+                        .starts_with("process didn't exit successfully")
+                        || (t.kind == "custom"
+                            && line.starts_with("error: test failed")
+                            && h.counts.failed == 0))
+                {
+                    h.aborted = true;
+                }
                 h.line(line);
             }
         }

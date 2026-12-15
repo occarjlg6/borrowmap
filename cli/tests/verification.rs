@@ -306,6 +306,37 @@ fn custom_harness_and_test_build_errors_never_claim_a_green_suite() {
 }
 
 #[test]
+fn one_old_failure_does_not_mask_a_new_custom_process_failure() {
+    let d = Project::new();
+    d.package(
+        ".",
+        "mixed",
+        "[[test]]\nname='script'\nharness=false",
+        "pub fn f(s:String)->String{s.clone()}\n#[test] fn known_failure(){panic!()}\n",
+    );
+    d.put(
+        "tests/script.rs",
+        r#"fn main() {
+        if !include_str!("../src/lib.rs").contains("s.clone()") {
+            std::process::exit(5)
+        }
+    }"#,
+    );
+    let r = d.run(&["audit"]);
+    assert_eq!(r["tests"]["incomplete"], false, "{r}");
+    assert_eq!(list(&r["tests"]["failures"]).len(), 1);
+    let f = &r["cases"][0]["fixes"][0];
+    assert_eq!(f["tests"]["incomplete"], true, "{f}");
+    assert!(
+        f["tests"]["after_errors"]
+            .to_string()
+            .contains("tests/script.rs"),
+        "{f}"
+    );
+    assert!(f["number"].is_null());
+}
+
+#[test]
 fn a_timeout_withholds_the_patch_and_stops_repeated_execution() {
     let d = Project::new();
     d.package(
