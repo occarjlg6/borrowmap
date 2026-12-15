@@ -1,4 +1,4 @@
-//! Coordinate a private helper signature with direct calls. The compiler note
+//! Coordinate a helper signature with its direct calls. The compiler note
 //! identifies the parameter. Never match an arbitrary same-named function.
 use super::*;
 use syn::{spanned::Spanned, visit::Visit, Expr, FnArg, ItemFn, Pat, Type};
@@ -7,12 +7,23 @@ use syn::{spanned::Spanned, visit::Visit, Expr, FnArg, ItemFn, Pat, Type};
 struct Calls<'a> {
     functions: Vec<&'a ItemFn>,
     calls: Vec<&'a syn::ExprCall>,
+    methods: Vec<&'a syn::ImplItemFn>,
     shadows: BTreeSet<String>,
 }
 impl<'a> Visit<'a> for Calls<'a> {
     fn visit_item_fn(&mut self, f: &'a ItemFn) {
         self.functions.push(f);
         syn::visit::visit_item_fn(self, f);
+    }
+    fn visit_item_impl(&mut self, imp: &'a syn::ItemImpl) {
+        if imp.trait_.is_none() && imp.generics.params.is_empty() {
+            for item in &imp.items {
+                if let syn::ImplItem::Fn(f) = item {
+                    self.methods.push(f);
+                }
+            }
+        }
+        syn::visit::visit_item_impl(self, imp);
     }
     fn visit_expr_call(&mut self, c: &'a syn::ExprCall) {
         self.calls.push(c);
@@ -48,7 +59,192 @@ fn borrowed(ty: &Type, src: &str) -> Option<String> {
     Some(format!("&{}", src.get(ty.span().byte_range())?))
 }
 
-pub(super) fn helper(ctx: &mut Lab<'_>, case: &Value) -> Option<Candidate> {
+/// A public item in a binary can be private to the application. An exported
+/// library signature is always classified as an API change by rank::prepare.
+pub(super) fn helper(ctx: &mut Lab<'_>, case: &mut Value) -> Result<Option<Candidate>> {
+    if case["code"] != "E0382" {
+        return Ok(None);
+    }
+    if let Some(c) = private_helper(ctx, case) {
+        return Ok(Some(c));
+    }
+    let Some((mut c, moved_file, moved, hint)) = interface(ctx, case) else {
+        return Ok(None);
+    };
+    case["borrow_hint"] = hint;
+    // Let rustc resolve module paths, renamed imports and methods for us.
+    // Probe only the type. The original source offsets can then be recovered
+    // by undoing that single length delta, including for uses in other files.
+    let exec = ctx.probe(&c, "Locate calls to the borrowing parameter")?;
+    let signature = &c.edits[0];
+    let pkg = ctx.package(&signature.file).map(str::to_owned);
+    let mut args = BTreeSet::new();
+    let mut hit = false;
+    for mut error in exec.diagnostics() {
+        if error["code"]["code"] != "E0308" {
+            continue;
+        }
+        cargo_borrowmap::normalize_paths(ctx.scratch, &mut error);
+        // Require an explicit note pointing at the edited parameter. A
+        // different argument in the same function can also cause E0308.
+        let children = list(&error["children"]);
+        let defined = children.iter().any(|child| {
+            matches!(
+                name(&child["message"]),
+                "function defined here" | "method defined here"
+            ) && list(&child["spans"]).iter().any(|s| {
+                s["file_name"] == signature.file
+                    && s["byte_start"]
+                        .as_u64()
+                        .is_some_and(|a| a <= signature.range.start as u64)
+                    && s["byte_end"].as_u64().is_some_and(|b| {
+                        b >= (signature.range.start + signature.replacement.len()) as u64
+                    })
+            })
+        });
+        if !defined {
+            continue;
+        }
+        for span in list(&error["spans"])
+            .iter()
+            .filter(|s| s["is_primary"] == true && s["expansion"].is_null())
+        {
+            let file = name(&span["file_name"]);
+            if ctx.package(file) != pkg.as_deref() {
+                continue;
+            }
+            let (Some(a), Some(b)) = (span["byte_start"].as_u64(), span["byte_end"].as_u64())
+            else {
+                continue;
+            };
+            let mut start = a as usize;
+            if file == signature.file && start > signature.range.start {
+                let Some(t) = start
+                    .checked_sub(signature.replacement.len())
+                    .and_then(|v| v.checked_add(signature.before().len()))
+                else {
+                    continue;
+                };
+                start = t;
+            }
+            let end = start.saturating_add(b.saturating_sub(a) as usize);
+            for child in children {
+                let [help] = list(&child["spans"]) else {
+                    continue;
+                };
+                if help["file_name"] != file {
+                    continue;
+                }
+                if help["byte_start"] == a
+                    && help["byte_end"] == a
+                    && help["suggested_replacement"] == "&"
+                {
+                    hit |= file == moved_file && (start..end).contains(&moved);
+                    args.insert((file.to_owned(), start, start, "&"));
+                } else if help["suggested_replacement"] == "" && help["byte_end"] == b {
+                    // A second caller constructing an owned literal is
+                    // better served by the original literal than by &String.
+                    let Some(cut) = help["byte_start"].as_u64().filter(|n| *n > a && *n < b) else {
+                        continue;
+                    };
+                    let cut = start + (cut - a) as usize;
+                    let Some(src) = ctx.original(file) else {
+                        continue;
+                    };
+                    if matches!(src.get(cut..end), Some(".to_owned()" | ".to_string()"))
+                        && src
+                            .get(start..cut)
+                            .is_some_and(|s| syn::parse_str::<syn::LitStr>(s).is_ok())
+                    {
+                        args.insert((file.to_owned(), cut, end, ""));
+                    }
+                }
+            }
+        }
+    }
+    if !hit || args.len() >= 16 {
+        return Ok(None);
+    }
+    for (file, at, end, replacement) in args {
+        let Some(src) = ctx.original(&file) else {
+            return Ok(None);
+        };
+        let Some(mut change) = edit(&file, &src, at..end, replacement) else {
+            return Ok(None);
+        };
+        change.confirmed = true;
+        c.edits.push(change);
+    }
+    Ok(Some(c))
+}
+
+fn interface(ctx: &mut Lab<'_>, case: &Value) -> Option<(Candidate, String, usize, Value)> {
+    let pins = list(&case["pins"]);
+    let param = pins
+        .iter()
+        .find(|p| name(&p["label"]).contains("parameter takes ownership"))?;
+    let moved = pins
+        .iter()
+        .find(|p| name(&p["label"]) == "value moved here")?;
+    let file = param["file"].as_str()?;
+    let caller = moved["file"].as_str()?;
+    if ctx.package(file)? != ctx.package(caller)? {
+        return None;
+    }
+    let at = usize::try_from(param["byte_start"].as_u64()?).ok()?;
+    let src = ctx.original(file)?;
+    let tree = syntax::parse(&src).ok()?;
+    let mut scan = Calls::default();
+    scan.visit_file(&tree);
+    let (sig, body) = scan
+        .functions
+        .iter()
+        .map(|f| (&f.sig, f.block.as_ref()))
+        .chain(scan.methods.iter().map(|f| (&f.sig, &f.block)))
+        .find(|(s, _)| s.span().byte_range().contains(&at))?;
+    if sig.abi.is_some()
+        || sig.unsafety.is_some()
+        || sig.asyncness.is_some()
+        || sig.constness.is_some()
+        || sig.variadic.is_some()
+        || !sig.generics.params.is_empty()
+        || guards::has_release(&src, body.span().byte_range())
+    {
+        return None;
+    }
+    let FnArg::Typed(arg) = sig
+        .inputs
+        .iter()
+        .find(|arg| arg.span().byte_range().contains(&at))?
+    else {
+        return None;
+    };
+    let Pat::Ident(binding) = arg.pat.as_ref() else {
+        return None;
+    };
+    if binding.mutability.is_some() || binding.by_ref.is_some() || binding.subpat.is_some() {
+        return None;
+    }
+    let replacement = borrowed(&arg.ty, &src)?;
+    let mut e = edit(file, &src, arg.ty.span().byte_range(), &replacement)?;
+    if e.before().contains("/*") || e.before().contains("//") {
+        return None;
+    }
+    e.confirmed = true;
+    let title = format!(
+        "Let {} borrow {} as {replacement}",
+        sig.ident, binding.ident
+    );
+    let hint = json!({"function":sig.ident.to_string(),"file":file,"line":param["line"],"type":replacement,"parameter":binding.ident.to_string()});
+    Some((
+        Candidate::one(Kind::Signature, &title, e).family(2),
+        caller.to_owned(),
+        moved["byte_start"].as_u64()? as usize,
+        hint,
+    ))
+}
+
+fn private_helper(ctx: &mut Lab<'_>, case: &Value) -> Option<Candidate> {
     if case["code"] != "E0382" {
         return None;
     }
@@ -71,7 +267,7 @@ pub(super) fn helper(ctx: &mut Lab<'_>, case: &Value) -> Option<Candidate> {
         .iter()
         .find(|f| f.sig.span().byte_range().contains(&at))?;
     let sig = &helper.sig;
-    if matches!(helper.vis, syn::Visibility::Public(_))
+    if !matches!(helper.vis, syn::Visibility::Inherited)
         || sig.abi.is_some()
         || sig.unsafety.is_some()
         || sig.asyncness.is_some()
@@ -103,9 +299,9 @@ pub(super) fn helper(ctx: &mut Lab<'_>, case: &Value) -> Option<Candidate> {
     }
     // An explicit consume/drop is a poor match even if changing the type
     // to a reference would turn the operation into a compiling no-op.
-    if scan.calls.iter().any(|c| helper.block.span().byte_range().contains(&c.span().byte_range().start)
-        && matches!(c.func.as_ref(),Expr::Path(p) if p.path.segments.last().is_some_and(|s|s.ident=="drop"||s.ident=="forget"))
-        && c.args.iter().any(|a|matches!(a,Expr::Path(p) if p.path.is_ident(&binding.ident)))) {return None;}
+    if guards::has_release(&src, helper.block.span().byte_range()) {
+        return None;
+    }
     let replacement = borrowed(&arg.ty, &src)?;
     let mut signature = edit(file, &src, arg.ty.span().byte_range(), &replacement)?;
     if signature.before().contains("/*") || signature.before().contains("//") {

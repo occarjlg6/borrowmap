@@ -1,5 +1,6 @@
 //! Compiler-backed repair search. A candidate is a hypothesis until checked.
 mod audit;
+mod companion;
 mod config;
 mod guards;
 mod idioms;
@@ -651,7 +652,7 @@ impl Lab<'_> {
                 }
                 if self.opt.max >= 2 {
                     lens::inspect(self, case, &mut options)?;
-                    options.extend(parameter::helper(self, case));
+                    options.extend(parameter::helper(self, case)?);
                     options.extend(parameter::callback(self, case));
                 }
                 if self.opt.max >= 1 {
@@ -737,10 +738,23 @@ impl Lab<'_> {
         let checked = self.experiment(&c, &scope, &purpose);
         let mut verdicts = vec![];
         if let Ok((after, extra)) = &checked {
+            let observed = if ids.len() == 1 {
+                self.observe(
+                    report,
+                    &c,
+                    &scope,
+                    cache,
+                    after,
+                    extra.as_ref().and_then(|r| r.as_ref().ok()),
+                )?
+            } else {
+                None
+            };
+            let before = observed.as_ref().map_or(report, |o| &o.comparison);
             let mut configurations = None;
             for &id in ids {
                 let target = &report["cases"][jobs[id].idx];
-                let judge = |a: &Value| proof::judge(report, a, target, &c, cache, ids.len() > 1);
+                let judge = |a: &Value| proof::judge(before, a, target, &c, cache, ids.len() > 1);
                 let mut v = judge(after);
                 // One byte-identical patch can target multiple diagnostics.
                 // Require evidence for each before sharing its apply number.
@@ -752,7 +766,7 @@ impl Lab<'_> {
                     for result in
                         std::iter::once(after).chain(extra.as_ref().and_then(|r| r.as_ref().ok()))
                     {
-                        let other = proof::judge(report, result, sibling, &c, cache, false);
+                        let other = proof::judge(before, result, sibling, &c, cache, false);
                         if other["check"] != "ok" {
                             v = other;
                             break;
@@ -809,6 +823,11 @@ impl Lab<'_> {
                             && !list(&evidence["failed_packages"]).iter().any(|n| n == *p)
                     })
                     .collect();
+                v["failed_dependents"] = json!(scope
+                    .affected
+                    .iter()
+                    .filter(|p| list(&evidence["failed_packages"]).iter().any(|n| n == *p))
+                    .collect::<Vec<_>>());
                 v["verified_dependents"] = json!(verified);
                 v["unchecked_dependents"] = json!(missing);
                 v["scope"] = json!(all.iter().cloned().collect::<Vec<_>>().join(", "));
@@ -849,6 +868,16 @@ impl Lab<'_> {
                     }
                 }
                 if v["check"] == "ok" {
+                    if let Some(obs) = &observed {
+                        v["newly_visible"] = json!(obs.errors);
+                        v["tier"] = json!("review");
+                        v["proof"] = json!(format!(
+                            "resolved here · {} other error{} including {} downstream",
+                            v["remaining"],
+                            if v["remaining"] == 1 { "" } else { "s" },
+                            obs.errors.len()
+                        ));
+                    }
                     if configurations.is_none() {
                         configurations = Some(self.verify_defaults(&c, &scope)?);
                     }
@@ -1001,6 +1030,7 @@ impl Lab<'_> {
             }
             self.execute(&group, &mut work, report, &cache)?;
         }
+        self.companions(&mut work, report, &cache)?;
         let total = list(&report["cases"]).len();
         let mut results = vec![Vec::<(u8, Value)>::new(); total];
         let test_count = work.iter().filter(|j| j.fix["check"] == "ok").count();
@@ -1008,6 +1038,9 @@ impl Lab<'_> {
         for job in work {
             let mut fix = job.fix;
             let accepted = fix["check"] == "ok";
+            if fix["newly_visible"].is_array() {
+                fix["risks"].as_array_mut().unwrap().push(json!("A dependent still fails. The same error appeared with the original function signatures and stub bodies."));
+            }
             for warning in list(&fix["new_warnings"]).to_vec() {
                 // Type checking can hide lints in unrelated, unchanged
                 // code. Preserve their evidence without claiming causality.

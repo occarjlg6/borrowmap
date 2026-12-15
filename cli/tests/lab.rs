@@ -855,3 +855,58 @@ fn scalar_read_does_not_guess_at_application_methods_or_shadowed_bindings() {
         assert!(!list(&r["cases"][0]["fixes"]).iter().any(|f| f["kind"]=="Measure"),"{source}");
     }
 }
+
+#[test]
+fn parameter_note_resolves_methods_modules_and_renamed_calls_without_name_matching() {
+    for (name, src) in [
+        (
+            "other-file",
+            r#"mod log;
+        use log::log_name as record;
+        fn secondary(){record("Other".to_string());}
+        fn f(s:String){log::log_name(s);println!("{s}");}
+        mod other{pub fn log_name(s:String){println!("{s}");}}
+        fn unrelated(s:String){other::log_name(s);}"#,
+        ),
+        (
+            "inline",
+            r#"mod log{pub fn log_name(s:String){println!("{s}");}}
+        fn f(s:String){log::log_name(s);println!("{s}");}"#,
+        ),
+        (
+            "method",
+            r#"struct Log;impl Log{fn log_name(&self,s:String){println!("{s}");}}
+        fn f(s:String){Log.log_name(s);println!("{s}");}"#,
+        ),
+        (
+            "public",
+            r#"pub fn log_name(s:String){println!("{s}");}
+        fn f(s:String){log_name(s);println!("{s}");}"#,
+        ),
+    ] {
+        let d = Fixture::new(name, src);
+        if name == "other-file" {
+            fs::write(
+                d.0.join("src/log.rs"),
+                r#"pub fn log_name(s:String){println!("{s}");}"#,
+            )
+            .unwrap();
+        }
+        let r = cli(&d.0, &[]);
+        let f = list(&r["cases"][0]["fixes"])
+            .iter()
+            .find(|f| f["kind"] == "Signature")
+            .unwrap_or_else(|| panic!("{name}: {r}"));
+        assert!(f["number"].is_number(), "{name}: {f}");
+        let patch = f["patch"].as_str().unwrap();
+        assert!(patch.contains("log_name(&s)"), "{name}: {patch}");
+        assert!(!patch.contains("other::log_name(&s)"));
+        if name == "other-file" {
+            assert!(patch.contains("record(\"Other\")"));
+            assert_eq!(f["modified_files"], json!(["src/lib.rs", "src/log.rs"]));
+        }
+        if name == "public" {
+            assert_eq!(f["tier"], "review");
+        }
+    }
+}

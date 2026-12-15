@@ -103,6 +103,13 @@ impl Guards {
     }
 }
 
+pub(super) fn has_release(src: &str, body: Range<usize>) -> bool {
+    Guards::scan(src)
+        .releases
+        .iter()
+        .any(|call| body.contains(&call.start))
+}
+
 pub(super) fn rejected(
     c: &Candidate,
     cache: &mut BTreeMap<String, Guards>,

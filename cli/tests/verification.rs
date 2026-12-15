@@ -464,3 +464,110 @@ pub fn update_twice(m:&Mutex<i32>)->i32 {
     assert!(f["patch"].as_str().unwrap().contains("let g_value = *g;"));
     assert!(!f["patch"].as_str().unwrap().contains("drop(&"));
 }
+
+#[test]
+fn two_blocking_errors_get_a_single_verified_patch_for_the_consumer() {
+    let d = Project::new();
+    d.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['ledger','consumer']",
+    );
+    d.package(
+        "ledger",
+        "ledger",
+        "",
+        r#"
+pub fn post(entries:&mut Vec<String>,line:String,sink:&dyn Fn(&str)) {
+    entries.push(line);
+    sink(&line);
+}
+pub fn close(m:&std::sync::Mutex<Vec<String>>,sink:&dyn Fn(usize))->usize {
+    let guard=m.lock().unwrap();
+    drop(guard);
+    sink(guard.len());
+    guard.len()
+}
+"#,
+    );
+    d.package(
+        "consumer",
+        "consumer",
+        "[dependencies]\nledger={path='../ledger'}",
+        r#"
+#[test] fn both() {
+    let m=std::sync::Mutex::new(vec![String::from("a")]);
+    let mut entries=Vec::new();
+    ledger::post(&mut entries,"line".into(),&|s|assert_eq!(s,"line"));
+    assert_eq!(ledger::close(&m,&|n|{assert!(m.try_lock().is_ok());assert_eq!(n,1);}),1);
+}
+"#,
+    );
+    let r = d.run(&["--workspace"]);
+    assert_eq!(list(&r["cases"]).len(), 2, "{r}");
+    for case in list(&r["cases"]) {
+        let f = &case["fixes"][0];
+        assert_eq!(f["number"], 1, "{f}");
+        assert_eq!(f["kind"], "Combined");
+        assert_eq!(f["tests"]["passed"], 1);
+        assert_eq!(f["tier"], "review");
+        assert_eq!(list(&f["components"]).len(), 2);
+        assert_eq!(list(&f["addresses"]).len(), 2);
+        assert_eq!(f["verified_dependents"], json!(["consumer", "ledger"]));
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-borrowmap"))
+        .args(["apply", "1", "--report", r["report_id"].as_str().unwrap()])
+        .current_dir(&d.0)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let file = fs::read_to_string(d.0.join("ledger/src/lib.rs")).unwrap();
+    assert!(file.contains("entries.push(line.clone());"));
+    assert!(file.contains("let guard_len = guard.len();\n    drop(guard);"));
+    assert_eq!(file.matches("guard_len").count(), 3);
+}
+
+#[test]
+fn a_previously_uncompiled_consumer_needs_independent_evidence() {
+    let d = Project::new();
+    d.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['base','app']",
+    );
+    d.package(
+        "base",
+        "base",
+        "",
+        r#"
+pub fn push(log:&mut Vec<String>,s:String)->usize { log.push(s);s.len() }
+#[test] fn smoke(){ assert_eq!(push(&mut vec![],String::new()),0); }
+"#,
+    );
+    d.package(
+        "app",
+        "app",
+        "[dependencies]\nbase={path='../base'}",
+        r#"
+pub fn hidden(){let s=String::new().as_str();println!("{s}");}
+"#,
+    );
+    let r = d.run(&["-p", "base"]);
+    let f = &r["cases"][0]["fixes"][0];
+    assert_eq!(f["number"], 1, "{f}");
+    assert_eq!(f["newly_visible"][0]["code"], "E0716");
+    assert_eq!(f["failed_dependents"], json!(["app"]));
+    assert_eq!(f["tier"], "review");
+    assert_eq!(f["remaining"], 1);
+    assert!(!f["proof"].as_str().unwrap().contains("rustc ok"));
+    let all = d.run(&["--workspace"]);
+    assert!(!list(&all["cases"][0]["fixes"])
+        .iter()
+        .any(|f| f["number"].is_number()));
+    d.put(
+        "base/src/lib.rs",
+        "pub async fn push(log:&mut Vec<String>,s:String)->usize {log.push(s);s.len()}",
+    );
+    let opaque = d.run(&["-p", "base"]);
+    assert!(list(&opaque["cases"][0]["fixes"])
+        .iter()
+        .all(|f| f["newly_visible"].is_null() && f["number"].is_null()));
+}

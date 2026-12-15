@@ -300,6 +300,13 @@ pub(super) fn judge(
         ),
         "partial" => "new error in same function".to_string(),
         _ if remains.is_some() => "original error remains".to_string(),
+        _ if fresh.iter().any(|v| {
+            !list(&before["failed_packages"]).contains(&v["package"])
+                && !list(&before["compiled_packages"]).contains(&v["package"])
+        }) =>
+        {
+            "first observed error in a previously unchecked package".to_string()
+        }
         _ => "new error elsewhere".to_string(),
     };
     let error = fresh
