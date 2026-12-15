@@ -387,15 +387,25 @@ fn diff(fix: &Value, compact: bool) -> String {
     out
 }
 
+pub fn patch(value: &str) {
+    emit(&diff(&serde_json::json!({"patch":value}), false));
+}
+
 pub fn show(f: &Value) {
     let mut out = format!(
         "{} · {}\n{} · {}\nChecked packages  {}\n",
-        f["number"],
+        f["number"]
+            .as_u64()
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| format!("{} · review only", text(&f["review_id"]))),
         text(&f["title"]),
         text(&f["cost"]),
         text(&f["proof"]),
         text(&f["scope"])
     );
+    if let Some(reason) = f["advisory"].as_str() {
+        out.push_str(&format!("  {}\n", clean(reason)));
+    }
     for r in list(&f["risks"]) {
         out.push_str(&format!("  {}\n", text(r)));
     }

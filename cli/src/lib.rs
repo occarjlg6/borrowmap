@@ -8,6 +8,7 @@ use std::path::Path;
 
 pub mod apply;
 pub mod html;
+pub mod patch;
 pub mod workspace;
 
 pub fn list(value: &Value) -> &[Value] {

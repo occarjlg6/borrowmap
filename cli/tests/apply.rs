@@ -560,7 +560,10 @@ pub fn second(s:&mut String)->String{*s}
     let out = dir.invoke(&["apply", &a, &b]);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(dir.read("src/lib.rs").matches(".clone()").count(), 2);
-    assert_eq!(dir.invoke(&["show", &b]).status.code(), Some(2));
+    let viewed = dir.invoke(&["show", &b]);
+    assert!(viewed.status.success(), "{viewed:?}");
+    assert!(String::from_utf8_lossy(&viewed.stdout).contains("Applied"));
+    assert_eq!(dir.invoke(&["apply", &b]).status.code(), Some(2));
     assert!(dir.invoke(&["--json", "--offline"]).status.success());
 }
 
@@ -605,4 +608,192 @@ fn cargo_configuration_uses_one_portable_key_and_invalidates_on_change() {
     assert_eq!(workspace::report_path("dir\\sub\\lib.rs"), "dir/sub/lib.rs");
     #[cfg(unix)]
     assert_eq!(workspace::report_path("dir\\name.rs"), "dir\\name.rs");
+}
+
+fn applied_pair() -> Temp {
+    let root = Temp::new();
+    let guard = workspace::lock(&root.0).unwrap();
+    let a = root.edit("src/a.rs", "ν", "hello");
+    let a2 = root.edit("src/a.rs", "abc", "🦀");
+    let b = root.edit("src/b.rs", "second", "changed");
+    root.report(json!([{"number":1,"check":"ok","edits":[a,a2,b]}]));
+    apply::run(&root.0, 1).unwrap();
+    drop(guard);
+    root
+}
+
+#[test]
+fn undo_is_exact_single_use_and_preserves_outside_changes() {
+    let dir = applied_pair();
+    let record = dir.0.join("target/borrowmap/last-apply.json");
+    let patch = dir.0.join("target/borrowmap/last-apply.patch");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [&record, &patch] {
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+    assert!(fs::read_to_string(&patch)
+        .unwrap()
+        .contains("+/* hello */ 🦀"));
+    dir.put("src/a.rs", "/* hello */ 🦀\r\n// unrelated\r\n");
+    dir.put("src/b.rs", "new line\nfirst\nchanged\n");
+    let preview = dir.invoke(&["undo", "--dry-run"]);
+    assert!(preview.status.success(), "{preview:?}");
+    let out = String::from_utf8(preview.stdout).unwrap();
+    assert!(
+        out.contains("+/* ν */ abc") && out.contains("-changed") && out.contains("+second"),
+        "{out}"
+    );
+    assert!(record.is_file());
+    assert_eq!(dir.read("src/b.rs"), "new line\nfirst\nchanged\n");
+    let done = dir.invoke(&["undo"]);
+    assert!(done.status.success(), "{done:?}");
+    assert!(String::from_utf8_lossy(&done.stdout).contains("Preserved"));
+    assert_eq!(dir.read("src/a.rs"), "/* ν */ abc\r\n// unrelated\r\n");
+    assert_eq!(dir.read("src/b.rs"), "new line\nfirst\nsecond\n");
+    assert!(!record.exists() && !patch.exists());
+    assert_eq!(dir.invoke(&["undo"]).status.code(), Some(2));
+    assert_eq!(dir.invoke(&["apply", "1"]).status.code(), Some(2));
+}
+
+#[test]
+fn undo_detects_tampering_ambiguous_and_overlapping_edits_before_writing() {
+    let dir = applied_pair();
+    let record = "target/borrowmap/last-apply.json";
+    let original = dir.read(record);
+    dir.put(record, &original.replace("second", "forged"));
+    assert_eq!(dir.invoke(&["undo"]).status.code(), Some(2));
+    assert_eq!(dir.read("src/b.rs"), "first\nchanged\n");
+    dir.put(record, &original);
+    for b in [
+        "first\nchanged again\n",
+        "first\nchanged\nchanged\n",
+        "first\n // changed\n",
+    ] {
+        dir.put("src/b.rs", b);
+        for args in [&["undo"][..], &["undo", "--dry-run"]] {
+            let out = dir.invoke(args);
+            assert_eq!(out.status.code(), Some(2), "{out:?}");
+            assert!(String::from_utf8_lossy(&out.stderr).contains("last-apply.patch"));
+            assert_eq!(dir.read("src/a.rs"), "/* hello */ 🦀\r\n");
+            assert_eq!(dir.read("src/b.rs"), b);
+        }
+    }
+    fs::remove_file(dir.0.join("src/b.rs")).unwrap();
+    assert_eq!(dir.invoke(&["undo"]).status.code(), Some(2));
+    assert_eq!(dir.read("src/a.rs"), "/* hello */ 🦀\r\n");
+    assert!(dir.invoke(&["undo", "--forget"]).status.success());
+    assert_eq!(dir.read("src/a.rs"), "/* hello */ 🦀\r\n");
+    assert!(!dir.0.join(record).exists());
+}
+
+#[test]
+fn undo_survives_reanalysis_and_cannot_reactivate_an_old_selection() {
+    let dir = Temp::new();
+    dir.put(
+        "Cargo.toml",
+        "[package]\nname='greeting'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    let src="fn log_name(name:String) {println!(\"{name}\");}\nfn main(){\n    let user=String::new();\n    log_name(user);\n    println!(\"{user}\");\n}\n";
+    dir.put("src/main.rs", src);
+    let r: Value = serde_json::from_slice(&dir.invoke(&["--json", "--offline"]).stdout).unwrap();
+    let id = r["report_id"].as_str().unwrap();
+    assert!(dir.invoke(&["apply", "1", "--report", id]).status.success());
+    assert!(dir.read("src/main.rs").contains("log_name(&user)"));
+    let out = dir.invoke(&["show", "1", "--report", id]);
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("Applied"));
+    assert!(dir
+        .read("target/borrowmap/index.html")
+        .contains("\"state\":\"applied\""));
+    dir.put(
+        "src/main.rs",
+        &format!("{}// editor change\n", dir.read("src/main.rs")),
+    );
+    let next: Value = serde_json::from_slice(&dir.invoke(&["--json", "--offline"]).stdout).unwrap();
+    let new_id = next["report_id"].as_str().unwrap();
+    assert_ne!(id, new_id);
+    assert_eq!(
+        dir.invoke(&["undo", "--report", new_id]).status.code(),
+        Some(2)
+    );
+    let out = dir.invoke(&["undo", "--report", id]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(dir.read("src/main.rs"), format!("{src}// editor change\n"));
+    assert_eq!(
+        dir.invoke(&["apply", "1", "--report", new_id])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert!(dir
+        .read("target/borrowmap/index.html")
+        .contains("\"state\":\"stale\""));
+}
+
+#[test]
+fn read_only_and_aliased_recovery_destinations_never_partially_restore_sources() {
+    let dir = applied_pair();
+    let path = dir.0.join("src/b.rs");
+    let original = fs::metadata(&path).unwrap().permissions();
+    let mut ro = original.clone();
+    ro.set_readonly(true);
+    fs::set_permissions(&path, ro).unwrap();
+    assert_eq!(dir.invoke(&["undo"]).status.code(), Some(2));
+    assert_eq!(dir.read("src/a.rs"), "/* hello */ 🦀\r\n");
+    fs::set_permissions(&path, original).unwrap();
+    #[cfg(unix)]
+    {
+        fs::rename(&path, dir.0.join("src/other.rs")).unwrap();
+        std::os::unix::fs::symlink("other.rs", &path).unwrap();
+        assert_eq!(dir.invoke(&["undo"]).status.code(), Some(2));
+        assert_eq!(dir.read("src/a.rs"), "/* hello */ 🦀\r\n");
+        assert_eq!(dir.read("src/other.rs"), "first\nchanged\n");
+    }
+}
+
+#[test]
+fn an_unwritable_recovery_slot_prevents_source_edits() {
+    let dir = Temp::new();
+    let _guard = workspace::lock(&dir.0).unwrap();
+    let e = dir.edit("src/b.rs", "second", "changed");
+    dir.report(json!([{"number":1,"check":"ok","edits":[e]}]));
+    let slot = dir.0.join("target/borrowmap/last-apply.json");
+    fs::create_dir(&slot).unwrap();
+    assert!(apply::run(&dir.0, 1).is_err());
+    assert_eq!(dir.read("src/b.rs"), "first\nsecond\n");
+    fs::remove_dir(&slot).unwrap();
+    apply::run(&dir.0, 1).unwrap();
+    assert_eq!(dir.read("src/b.rs"), "first\nchanged\n");
+}
+
+#[test]
+fn show_can_inspect_an_advisory_diff_but_never_turn_it_into_an_apply() {
+    let dir = Temp::new();
+    dir.put(
+        "Cargo.toml",
+        "[package]\nname='review'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    dir.put("src/lib.rs", "fn inspect(s:&mut String)->usize {s.len()}\n");
+    let r: Value =
+        serde_json::from_slice(&dir.invoke(&["audit", "--json", "--offline"]).stdout).unwrap();
+    let id = r["report_id"].as_str().unwrap();
+    let out = dir.invoke(&["show", "r1", "--report", id]);
+    assert!(out.status.success(), "{out:?}");
+    let rendered = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        rendered.contains("review only") && rendered.contains("+fn inspect(s:&String)"),
+        "{rendered}"
+    );
+    let refused = dir.invoke(&["apply", "r1", "--report", id]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("review-only"));
+    assert_eq!(
+        dir.invoke(&["show", "r1", "--report", "older"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert!(dir.read("src/lib.rs").contains("&mut"));
 }

@@ -103,22 +103,80 @@ fn run() -> Result<i32> {
     if let Some(req) = &opt.request {
         let root = apply::locate(&start)?;
         let _guard = workspace::lock(&root)?;
-        // "show 1 2" can compare alternatives to the same error.
-        // Never create a committable Plan for that combination.
-        if req.compare && req.numbers.len() > 1 {
-            let mut selected = Vec::new();
-            for number in &req.numbers {
-                let plan = apply::load(&root, &[*number], req.token.as_deref())?;
-                selected.extend(plan.choices().cloned());
+        if req.undo {
+            let mode = if req.forget {
+                apply::Undo::Forget
+            } else if req.preview {
+                apply::Undo::Preview
+            } else {
+                apply::Undo::Restore
+            };
+            let result = apply::undo(&root, req.token.as_deref(), mode)?;
+            if req.forget {
+                println!("Forgot the last apply. No sources changed.");
+            } else if req.preview {
+                println!(
+                    "Undo preview · report {}",
+                    terminal::clean(&result.report_id)
+                );
+                terminal::patch(&result.patch);
+                println!("No sources changed.");
+            } else {
+                println!(
+                    "Undid {} in {}.",
+                    terminal::clean(&result.numbers),
+                    terminal::clean(&result.files.join(", "))
+                );
+                if result.preserved {
+                    println!("Preserved edits outside the changed lines.");
+                }
             }
-            println!("Individual previews. Choose one alternative per diagnostic.");
+            return Ok(0);
+        }
+        // A read-only view can include alternatives and consumed reports.
+        // None of these choices construct an applicable Plan.
+        if req.compare {
+            let report = apply::snapshot(&root, req.token.as_deref())?;
+            let mut selected = vec![];
+            for id in &req.handles {
+                let f = list(&report["cases"])
+                    .iter()
+                    .flat_map(|c| list(&c["fixes"]))
+                    .find(|f| {
+                        f["review_id"] == *id
+                            || f["number"].as_u64().is_some_and(|n| n.to_string() == *id)
+                    })
+                    .ok_or_else(|| format!("No change {id} in this report."))?;
+                selected.push(f);
+            }
+            let state = &report["application"];
+            if state.is_object() {
+                let label = match state["state"].as_str() {
+                    Some("applied" | "forgotten") => "Applied",
+                    Some("undone") => "Undone",
+                    _ => "Sources changed after undo",
+                };
+                println!(
+                    "{label} · read-only snapshot. Run cargo borrowmap again before applying."
+                );
+            } else {
+                let inputs =
+                    serde_json::from_value(report["inputs"].clone()).map_err(|e| e.to_string())?;
+                if workspace::verify_inputs(&root, &inputs).is_err() {
+                    println!("Sources changed · read-only snapshot. Run cargo borrowmap again before applying.");
+                }
+            }
+            if selected.len() > 1 {
+                println!("Individual previews. Choose one alternative per diagnostic.");
+            }
             for fix in selected {
-                terminal::show(&fix);
+                terminal::show(fix);
             }
             return Ok(0);
         }
         let plan = apply::load(&root, &req.numbers, req.token.as_deref())?;
         if req.preview {
+            eprintln!("Apply preflight passed. No sources changed. Cargo did not run.");
             for fix in plan.choices() {
                 terminal::show(fix);
             }
@@ -131,6 +189,23 @@ fn run() -> Result<i32> {
                 recheck(&root, &plan)?;
             }
             runner::checkpoint()?;
+            let id = plan.report["report_id"].as_str().unwrap_or_default();
+            if req.token.is_none() {
+                println!(
+                    "Using the latest report {}. Pin a specific analysis with --report ID.",
+                    terminal::clean(id)
+                );
+                for choice in plan.choices() {
+                    println!(
+                        "  {} · {}",
+                        choice["number"],
+                        terminal::clean(choice["title"].as_str().unwrap_or_default())
+                    );
+                }
+            }
+            if plan.report["git"]["dirty"] == true {
+                eprintln!("This workspace had uncommitted changes when analyzed. Undo preserves edits outside the applied lines.");
+            }
             apply::commit(&root, &plan)?;
             let numbers = req
                 .numbers
@@ -139,12 +214,16 @@ fn run() -> Result<i32> {
                 .collect::<Vec<_>>()
                 .join(", ");
             println!(
-                "Applied {} {numbers}. Review the diff and rerun your check.",
+                "Applied {} {numbers}. Review the diff, run cargo fmt --check and rerun your check.",
                 if req.numbers.len() == 1 {
                     "fix"
                 } else {
                     "fixes"
                 }
+            );
+            println!(
+                "Undo with cargo borrowmap undo --report {}",
+                terminal::clean(id)
             );
         }
         return Ok(0);

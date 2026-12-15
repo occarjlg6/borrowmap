@@ -191,73 +191,16 @@ impl Candidate {
             if before == after {
                 continue;
             }
-            // Split on untouched lines between far-apart edits. A signature
-            // and its caller may be thousands of lines apart. Avoid copying
-            // the entire intervening source into the report.
-            let mut edits = self
+            let mut ranges = self
                 .edits
                 .iter()
                 .filter(|e| e.file == file)
+                .map(|e| (e.range.clone(), e.replacement.len()))
                 .collect::<Vec<_>>();
-            edits.sort_by_key(|e| e.range.start);
-            let mut cuts = vec![];
-            let mut delta = 0isize;
-            for pair in edits.windows(2) {
-                let e = pair[0];
-                delta += e.replacement.len() as isize - e.before().len() as isize;
-                let end = e.range.end;
-                let next = pair[1].range.start;
-                let mut breaks = before[end..next].match_indices('\n');
-                if let Some((mid, _)) = breaks.nth(1) {
-                    if breaks.nth(1).is_some() {
-                        let cut = end + mid + 1;
-                        cuts.push((cut, cut.checked_add_signed(delta).unwrap()));
-                    }
-                }
-            }
-            cuts.push((before.len(), after.len()));
-            result.push_str(&format!("--- a/{file}\n+++ b/{file}\n"));
-            let (mut prev, mut new_prev, mut old_start, mut new_start) = (0, 0, 0, 0);
-            for (cut, new_cut) in cuts {
-                let old = before[prev..cut].split_inclusive('\n').collect::<Vec<_>>();
-                let new = after[new_prev..new_cut]
-                    .split_inclusive('\n')
-                    .collect::<Vec<_>>();
-                let prefix = old.iter().zip(&new).take_while(|(l, r)| l == r).count();
-                let suffix = old[prefix..]
-                    .iter()
-                    .rev()
-                    .zip(new[prefix..].iter().rev())
-                    .take_while(|(l, r)| l == r)
-                    .count();
-                let first = prefix.saturating_sub(1);
-                let trailing = suffix.saturating_sub(1);
-                let old_count = old.len() - first - trailing;
-                let new_count = new.len() - first - trailing;
-                result.push_str(&format!(
-                    "@@ -{},{old_count} +{},{new_count} @@\n",
-                    old_start + first + usize::from(old_count > 0),
-                    new_start + first + usize::from(new_count > 0)
-                ));
-                for (marker, rows) in [
-                    (' ', &old[first..prefix]),
-                    ('-', &old[prefix..old.len() - suffix]),
-                    ('+', &new[prefix..new.len() - suffix]),
-                    (' ', &old[old.len() - suffix..old.len() - trailing]),
-                ] {
-                    for s in rows {
-                        result.push(marker);
-                        result.push_str(s);
-                        if !s.ends_with('\n') {
-                            result.push_str("\n\\ No newline at end of file\n");
-                        }
-                    }
-                }
-                old_start += old.len();
-                new_start += new.len();
-                prev = cut;
-                new_prev = new_cut;
-            }
+            ranges.sort_by_key(|(r, _)| r.start);
+            result.push_str(&cargo_borrowmap::patch::unified(
+                &file, before, &after, &ranges,
+            ));
         }
         result
     }

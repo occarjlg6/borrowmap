@@ -1,12 +1,16 @@
 //! Applying an edit is a separate, explicit action. Authenticate the latest
 //! report against a receipt kept outside the project, then check every file
 //! before writing. Neither the report nor its receipt contains whole files.
+mod recovery;
+mod transaction;
 use crate::{list, workspace};
+pub use recovery::{undo, Undo, UndoResult};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use transaction::Update;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -115,11 +119,11 @@ pub fn invalidate(root: &Path) -> Result<()> {
     }
 }
 
-// Schema 3 stored just the digest. Its apply command did not check the
-// manifest, workspace inputs or risk tier. Bind the format in both directions
-// so an older executable cannot consume a current selection either.
+// The v4.1 receipt also binds the new test verification and consumed
+// state contract. Older executables must not replay a consumed report or
+// give an old suggestion approval under the new verification policy.
 fn stamp(bytes: &[u8]) -> String {
-    format!("v4:{}", hash(bytes))
+    format!("v4.1:{}", hash(bytes))
 }
 
 pub fn seal(root: &Path, bytes: &[u8]) -> Result<()> {
@@ -151,9 +155,13 @@ pub fn locate(start: &Path) -> Result<PathBuf> {
         .ancestors()
         .find(|p| {
             p.join("Cargo.toml").is_file()
-                && p.join("target/borrowmap/latest.json")
+                && (p
+                    .join("target/borrowmap/latest.json")
                     .symlink_metadata()
                     .is_ok()
+                    || p.join("target/borrowmap/last-apply.json")
+                        .symlink_metadata()
+                        .is_ok())
         })
         .map(Path::to_owned)
         .ok_or("No usable analysis. Run cargo borrowmap again.".into())
@@ -195,7 +203,15 @@ impl Plan {
                     "Missing input {file:?}. Run cargo borrowmap again."
                 ));
             }
-            validate_file(root, file, edits)?;
+            let (_, after, perms) = validate_file(root, file, edits)?;
+            if after.len() > 2 * 1024 * 1024 {
+                return Err(format!(
+                    "The change would exceed the 2 MiB limit in {file:?}."
+                ));
+            }
+            if perms.readonly() {
+                return Err(format!("Read-only file: {file:?}"));
+            }
         }
         Ok(())
     }
@@ -275,7 +291,7 @@ fn unchanged(root: &Path, file: &str, expected: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan> {
+pub fn snapshot(root: &Path, token: Option<&str>) -> Result<Value> {
     let report = verified_report(root)?;
     let recorded = report["workspace"]
         .as_str()
@@ -288,6 +304,16 @@ pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan>
     if token.is_some_and(|id| report["report_id"] != id) {
         return Err(
             "That report has been replaced. Open the latest analysis before choosing a fix.".into(),
+        );
+    }
+    Ok(report)
+}
+
+pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan> {
+    let report = snapshot(root, token)?;
+    if report["application"].is_object() {
+        return Err(
+            "This report is read-only after an apply or undo. Run cargo borrowmap again.".into(),
         );
     }
     if numbers.is_empty() {
@@ -361,27 +387,6 @@ pub fn commit(root: &Path, plan: &Plan) -> Result<()> {
         .into_iter()
         .map(|(f, e)| prepare(root, f, e))
         .collect::<Result<Vec<_>>>()?;
-    invalidate(root)?;
-    let mut done: Vec<(&str, String, String)> = Vec::new();
-    for Change {
-        file,
-        original,
-        updated,
-        staged,
-    } in pending
-    {
-        let commit = unchanged(root, file, &original).and_then(|path| staged.commit(&path));
-        if let Err(mut msg) = commit {
-            for (file, before, after) in done.into_iter().rev() {
-                if let Err(e) = unchanged(root, file, &after)
-                    .and_then(|_| workspace::replace(root, file, &before))
-                {
-                    msg.push_str(&format!(" Could not roll back {file:?}: {e}"));
-                }
-            }
-            return Err(msg);
-        }
-        done.push((file, original, updated));
-    }
-    Ok(())
+    let updates = recovery::record(root, plan, &pending)?;
+    transaction::install(root, pending, updates)
 }

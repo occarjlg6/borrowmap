@@ -47,6 +47,17 @@ Examples
   cargo borrowmap apply --dry-run 1 3
   cargo borrowmap apply 1 3
 "#;
+const UNDO: &str = r#"cargo borrowmap undo [--dry-run | --forget] [--report ID] [--manifest-path PATH]
+
+Reverse the last apply across all its files. The next apply replaces the
+one recovery record. An analysis leaves it intact. Undo needs no Git.
+  --dry-run   Check all files and print the reverse diff without writing
+  --forget    Discard the recovery record without modifying source
+  --report ID Require the original apply report ID
+
+BorrowMap refuses changed or ambiguous lines. If this happens, inspect
+target/borrowmap/last-apply.patch. No history survives cargo clean.
+"#;
 const SHOW: &str = r#"cargo borrowmap show <NUMBER>... [--report ID] [--manifest-path PATH]
 
 Print full diffs, risks and evidence without running Cargo. Alias: diff.
@@ -57,6 +68,9 @@ Use cargo borrowmap apply <NUMBER> to make the change after review.
 #[derive(Default)]
 pub(super) struct Request {
     pub numbers: Vec<usize>,
+    pub handles: Vec<String>,
+    pub undo: bool,
+    pub forget: bool,
     pub preview: bool,
     pub compare: bool,
     pub token: Option<String>,
@@ -146,6 +160,16 @@ pub(super) fn parse() -> Result<Options> {
                 o.audit = true;
                 help = AUDIT;
             }
+            "undo" if !o.audit && o.request.is_none() => {
+                o.request = Some(Request {
+                    undo: true,
+                    ..Default::default()
+                });
+                help = UNDO;
+            }
+            "--forget" if o.request.as_ref().is_some_and(|r| r.undo) => {
+                o.request.as_mut().unwrap().forget = true
+            }
             "apply" | "show" | "diff" if !o.audit && o.request.is_none() => {
                 let preview = a != "apply";
                 help = if preview { SHOW } else { APPLY };
@@ -156,16 +180,37 @@ pub(super) fn parse() -> Result<Options> {
                 });
             }
             "--dry-run" if o.request.is_some() => o.request.as_mut().unwrap().preview = true,
+            s if s.starts_with("--report=") && o.request.is_some() => {
+                o.request.as_mut().unwrap().token = Some(s["--report=".len()..].to_string())
+            }
             "--report" if o.request.is_some() => {
                 o.request.as_mut().unwrap().token = Some(next(args.next())?)
             }
             _ if o.request.is_some() => {
+                let req = o.request.as_mut().unwrap();
+                if req.undo {
+                    return Err(format!(
+                        "Unexpected undo option {a:?}. See cargo borrowmap undo --help."
+                    ));
+                }
+                if a.strip_prefix('r')
+                    .is_some_and(|s| s.parse::<usize>().is_ok_and(|n| n > 0))
+                {
+                    if !req.compare {
+                        return Err(format!("{a} is review-only and cannot be applied. Use cargo borrowmap show {a}."));
+                    }
+                    if req.handles.contains(&a) {
+                        return Err(format!("{a} was selected twice."));
+                    }
+                    req.handles.push(a);
+                    continue;
+                }
                 let n = a
                     .parse::<usize>()
                     .ok()
                     .filter(|n| *n > 0)
                     .ok_or_else(|| format!("Expected a positive fix number. Got {a:?}."))?;
-                let req = o.request.as_mut().unwrap();
+                req.handles.push(n.to_string());
                 if req.numbers.contains(&n) {
                     return Err(format!("Fix {n} was selected twice."));
                 }
@@ -258,7 +303,10 @@ pub(super) fn parse() -> Result<Options> {
         return Err("Use --diff and --public with audit".into());
     }
     if let Some(req) = &o.request {
-        if req.numbers.is_empty() {
+        if req.undo && req.preview && req.forget {
+            return Err("Use either undo --dry-run or undo --forget.".into());
+        }
+        if !req.undo && req.handles.is_empty() {
             return Err("Select at least one positive fix number.".into());
         }
         if o.audit
