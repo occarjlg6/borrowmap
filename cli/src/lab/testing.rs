@@ -118,7 +118,15 @@ pub(super) fn run(
             }
         }
     }
-    let untested = affected.difference(&suite.ran).cloned().collect::<Vec<_>>();
+    let untested = affected
+        .difference(&suite.exercised)
+        .cloned()
+        .collect::<Vec<_>>();
+    let empty_edited = edited
+        .intersection(&suite.ran)
+        .filter(|pkg| !suite.exercised.contains(*pkg))
+        .cloned()
+        .collect::<Vec<_>>();
     let outside = edited
         .difference(&suite.selected)
         .cloned()
@@ -158,6 +166,7 @@ pub(super) fn run(
     result["outside_selection"] = json!(outside);
     result["untested_dependents"] = json!(untested);
     result["edited"] = json!(edited);
+    result["empty_edited"] = json!(empty_edited);
     Ok(result)
 }
 
@@ -280,7 +289,7 @@ pub(super) fn delta(
         "before_skipped":before["skipped"],"after_skipped":after["skipped"],
         "before_errors":before["errors"],"after_errors":after["errors"],"errors":errors,
         "scope":after["scope"],"by_kind":after["by_kind"],"targets":after["targets"],"custom":after["custom"],
-        "selected":after["selected"],"ran":after["ran"],"protected":after["protected"],"notes":after["notes"],"doc_requested":after["doc_requested"],
+        "selected":after["selected"],"ran":after["ran"],"exercised":after["exercised"],"empty_edited":after["empty_edited"],"protected":after["protected"],"notes":after["notes"],"doc_requested":after["doc_requested"],
         "timed_out":before["timed_out"]==true || after["timed_out"]==true,
         "outside_selection":after["outside_selection"],"untested_dependents":after["untested_dependents"],"edited":after["edited"]})
 }
@@ -299,10 +308,14 @@ pub(super) fn label(delta: &Value) -> String {
         "tests incomplete".into()
     } else if !list(&delta["after_failures"]).is_empty() {
         "existing failures".into()
+    } else if !list(&delta["empty_edited"]).is_empty() && delta["passed"] != 0 {
+        "no test cases ran in an edited package".into()
     } else if !list(&delta["custom"]).is_empty() {
         "custom harness exited successfully · case counts unavailable".into()
     } else if delta["passed"] == 0 {
         "no tests ran".into()
+    } else if delta["scope"] == "affected" {
+        "affected tests passed".into()
     } else if !list(&delta["untested_dependents"]).is_empty() || !list(&delta["notes"]).is_empty() {
         "selected tests passed".into()
     } else {

@@ -174,6 +174,7 @@ pub(super) struct Suite {
     pub(super) skipped: BTreeSet<String>,
     pub(super) selected: BTreeSet<String>,
     pub(super) ran: BTreeSet<String>,
+    pub(super) exercised: BTreeSet<String>,
     pub(super) timed_out: bool,
     pub(super) doc_requested: bool,
 }
@@ -221,6 +222,11 @@ impl Suite {
                 "Incomplete test output for {} ({})",
                 t.package, t.file
             ));
+        }
+        // A successful empty libtest target (or only ignored cases) is
+        // not evidence that any case exercised this package.
+        if custom || totals.passed > 0 || totals.failed > 0 {
+            self.exercised.insert(t.package.clone());
         }
         kind.passed += totals.passed;
         kind.failed += totals.failed;
@@ -437,7 +443,7 @@ impl Suite {
             "failures":self.failures.keys().collect::<Vec<_>>(),"failure_details":self.failures.values().collect::<Vec<_>>(),
             "skipped":self.skipped,"ignored":self.ignored.len(),"ignored_tests":self.ignored,
             "by_kind":by_kind,"targets":self.targets,"custom":self.custom,
-            "selected":self.selected,"ran":self.ran,"notes":self.notes,"timed_out":self.timed_out,"doc_requested":self.doc_requested,
+            "selected":self.selected,"ran":self.ran,"exercised":self.exercised,"notes":self.notes,"timed_out":self.timed_out,"doc_requested":self.doc_requested,
             "errors":self.errors,"incomplete":!self.errors.is_empty(),
             "unsuccessful":!self.errors.is_empty() || !self.failures.is_empty() || !self.skipped.is_empty()})
     }

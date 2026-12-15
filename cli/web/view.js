@@ -402,6 +402,8 @@
     });
     if (t.ignored) counts.push('ignored ' + t.ignored);
     if (counts.length) box.append(div('kinds', counts.join(' · ')));
+    if (t.exercised?.length && (t.exercised.length > 1 || t.untested_dependents?.length))
+      box.append(div('kinds', 'Tested packages · ' + t.exercised.join(', ')));
     if (t.untested_dependents?.length)
       box.append(div('warning', 'Without test coverage here · ' + t.untested_dependents.join(', ')));
     if (t.custom?.length)
@@ -430,8 +432,10 @@
     if (t.incomplete) return 'Tests incomplete';
     if (t.after_failures?.length) return 'Existing failures';
     if (t.after_skipped?.length) return 'Some tests skipped';
+    if (t.empty_edited?.length && t.passed) return 'No test cases in an edited package';
     if (t.custom?.length) return 'Custom harness · limited counts';
     if (!t.passed) return 'No tests ran';
+    if (t.scope === 'affected') return 'Affected tests passed';
     if (t.untested_dependents?.length || t.notes?.length) return 'Selected tests passed';
     return 'Tests passed';
   }

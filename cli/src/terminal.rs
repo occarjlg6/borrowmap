@@ -529,11 +529,11 @@ fn scope_detail(f: &Value, full: bool) {
     if f["scope"].is_string() {
         let names = text(&f["scope"]);
         let desc = if !full && names.width() + 18 > width() {
-            format!("{} packages", names.split(", ").count())
+            format!("Checked {} packages", names.split(", ").count())
         } else {
-            names
+            format!("Checked packages  {names}")
         };
-        line("  ", &format!("Checked packages  {desc}"), "2");
+        line("  ", &desc, "2");
     }
     let cfg = list(&f["configuration_checks"]);
     if !cfg.is_empty() {
@@ -598,7 +598,7 @@ pub fn show(f: &Value) {
             &format!("Tests · {} → {}", text(&t["before"]), text(&t["after"])),
             "",
         );
-        tests_view::coverage(t);
+        tests_view::coverage(t, true);
         tests_view::problems(t, true);
     } else {
         line("  ", "Tests were not requested.", "");
@@ -658,7 +658,11 @@ fn row(f: &Value) {
         _ => ("32", "Can apply"),
     };
     let t = &f["tests"];
-    let proof = if t.is_object() && t["incomplete"] == false && t["new_failures"] == 0 {
+    let proof = if t.is_object()
+        && t["incomplete"] == false
+        && t["new_failures"] == 0
+        && t["passed"] != 0
+    {
         format!("{} · {} passed", text(&f["proof"]), t["passed"])
     } else {
         text(&f["proof"])
@@ -746,7 +750,7 @@ fn diagnose(case: &Value, seen: &mut BTreeSet<String>) {
             line("  ", &text(risk), "33");
         }
         if f["tests"].is_object() {
-            tests_view::coverage(&f["tests"]);
+            tests_view::coverage(&f["tests"], false);
         }
         emit(&diff(f, true));
     }
@@ -905,7 +909,7 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
         let t = &report["tests"];
         tests_view::baseline(t);
         if cases.is_empty() || opt.summary {
-            tests_view::coverage(t);
+            tests_view::coverage(t, true);
         }
         if report["ok"] == true && t["unsuccessful"] == true {
             line(

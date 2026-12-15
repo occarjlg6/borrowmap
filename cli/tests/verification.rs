@@ -685,3 +685,26 @@ pub fn size(s:String)->usize {let _saved=s; s.len()}
         .to_string()
         .contains("flags/express"));
 }
+
+#[test]
+fn empty_and_ignored_harnesses_do_not_borrow_a_green_result_from_another_package() {
+    let dir = Project::new();
+    dir.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['base','app']",
+    );
+    dir.package("base", "base", "", "pub fn length(s:String)->usize {let _saved=s; s.len()}\n#[test] #[ignore] fn later(){ panic!() }");
+    dir.package("app", "app", "", "#[test] fn unit() {}");
+    let r = dir.run(&["--workspace"]);
+    let fix = &r["cases"][0]["fixes"][0];
+    assert_eq!(fix["tests"]["passed"], 1);
+    assert_eq!(fix["tests"]["ignored"], 1);
+    assert_eq!(fix["tests"]["ran"], json!(["app", "base"]));
+    assert_eq!(fix["tests"]["exercised"], json!(["app"]));
+    assert_eq!(fix["tests"]["empty_edited"], json!(["base"]));
+    assert!(fix["proof"]
+        .as_str()
+        .unwrap()
+        .contains("no test cases ran in an edited package"));
+    assert!(!fix["proof"].as_str().unwrap().contains("tests ok"));
+}

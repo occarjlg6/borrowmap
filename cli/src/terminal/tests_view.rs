@@ -84,7 +84,19 @@ pub(super) fn baseline(t: &Value) {
     errors(list(&t["errors"]), false);
 }
 
-pub(super) fn coverage(t: &Value) {
+pub(super) fn coverage(t: &Value, full: bool) {
+    let packages = list(&t["exercised"]);
+    if !packages.is_empty()
+        && (full || packages.len() > 1 || !list(&t["untested_dependents"]).is_empty())
+    {
+        let names = joined(&t["exercised"]);
+        let desc = if !full && names.width() + 22 > width() {
+            format!("Tests ran in {} packages", packages.len())
+        } else {
+            format!("Tested packages · {names}")
+        };
+        line("  ", &desc, "");
+    }
     let mut kinds = vec![];
     for k in ["unit", "integration", "doc", "example", "bench", "custom"] {
         let counts = &t["by_kind"][k];
