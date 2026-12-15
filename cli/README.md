@@ -154,7 +154,7 @@ cargo borrowmap
 
 The last command should find the original `E0382` again. **Undo has one step.** A new analysis keeps the recovery record. Another successful apply replaces it. Use `cargo borrowmap undo --report ID` to specify the analysis that made the edit. Use `cargo borrowmap undo --forget` to discard the record and leave your code as it is.
 
-Undo can preserve an unrelated edit, such as a comment appended to the file. It requires an unambiguous exact match for each changed region. It refuses overlapping or ambiguous edits across the entire selection. If that happens, inspect `target/borrowmap/last-apply.patch` for the forward diff and use your editor or version control. Removing the whole `target/borrowmap` directory, including via `cargo clean` with the normal target directory, removes the local recovery files.
+Undo can preserve an unrelated edit, such as a comment appended to the file. It requires an unambiguous exact match for each changed region. It refuses overlapping or ambiguous edits across the entire selection. When a region conflicts, the error shows its saved reverse edit for manual review. Inspect `target/borrowmap/last-apply.patch` for the forward diff and use your editor or version control. Removing the whole `target/borrowmap` directory, including via `cargo clean` with the normal target directory, removes the local recovery files.
 
 ## Read the report
 

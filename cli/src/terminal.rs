@@ -572,6 +572,35 @@ fn scope_detail(f: &Value, full: bool) {
     }
 }
 
+pub fn latest<'a>(report_id: &str, fixes: impl Iterator<Item = &'a Value>) {
+    line(
+        "",
+        &format!(
+            "Using the latest report {}. Pin a specific analysis with --report ID.",
+            clean(report_id)
+        ),
+        "",
+    );
+    for f in fixes {
+        let label = format!("  {} · ", handle(f));
+        line(&label, &text(&f["title"]), "1");
+        let files = list(&f["edits"])
+            .iter()
+            .filter_map(|e| e["file"].as_str())
+            .collect::<BTreeSet<_>>();
+        let count = list(&f["edits"]).len();
+        let changes = if count == 1 { "change" } else { "changes" };
+        line(
+            "      ",
+            &format!(
+                "{count} {changes} · {}",
+                clean(&files.into_iter().collect::<Vec<_>>().join(", "))
+            ),
+            "",
+        );
+    }
+}
+
 pub fn show(f: &Value) {
     let heading = if f["number"].is_number() {
         handle(f)

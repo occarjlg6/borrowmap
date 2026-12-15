@@ -676,7 +676,15 @@ fn undo_detects_tampering_ambiguous_and_overlapping_edits_before_writing() {
         for args in [&["undo"][..], &["undo", "--dry-run"]] {
             let out = dir.invoke(args);
             assert_eq!(out.status.code(), Some(2), "{out:?}");
-            assert!(String::from_utf8_lossy(&out.stderr).contains("last-apply.patch"));
+            let err = String::from_utf8_lossy(&out.stderr);
+            for expected in [
+                "last-apply.patch",
+                "Saved reverse edit",
+                "-changed",
+                "+second",
+            ] {
+                assert!(err.contains(expected), "{err}");
+            }
             assert_eq!(dir.read("src/a.rs"), "/* hello */ 🦀\r\n");
             assert_eq!(dir.read("src/b.rs"), b);
         }

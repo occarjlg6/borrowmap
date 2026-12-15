@@ -218,17 +218,7 @@ fn run() -> Result<i32> {
             runner::checkpoint()?;
             let id = plan.report["report_id"].as_str().unwrap_or_default();
             if req.token.is_none() {
-                println!(
-                    "Using the latest report {}. Pin a specific analysis with --report ID.",
-                    terminal::clean(id)
-                );
-                for choice in plan.choices() {
-                    println!(
-                        "  {} · {}",
-                        choice["number"],
-                        terminal::clean(choice["title"].as_str().unwrap_or_default())
-                    );
-                }
+                terminal::latest(id, plan.choices());
             }
             if plan.report["git"]["dirty"] == true {
                 eprintln!("This workspace had uncommitted changes when analyzed. Undo preserves edits outside the applied lines.");

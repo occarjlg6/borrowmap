@@ -170,6 +170,29 @@ fn read(root: &Path, token: Option<&str>) -> Result<Value> {
     Ok(data)
 }
 
+/// Show only the conflicting hunk from the authenticated record. The
+/// adjacent patch file may be stale or missing and is never executed.
+fn saved_change(hunk: &Value) -> String {
+    let mut hint = String::from("\nSaved reverse edit for manual review");
+    for (sign, key) in [('-', "after"), ('+', "before")] {
+        let text = hunk[key].as_str().unwrap_or("");
+        for (i, line) in text.lines().enumerate() {
+            if i == 6 {
+                hint.push_str("\n  …");
+                break;
+            }
+            hint.push('\n');
+            hint.push(sign);
+            let mut chars = line.chars();
+            hint.extend(chars.by_ref().take(128));
+            if chars.next().is_some() {
+                hint.push('…');
+            }
+        }
+    }
+    hint
+}
+
 fn reverse<'a>(
     root: &Path,
     entry: &'a Value,
@@ -193,6 +216,7 @@ fn reverse<'a>(
     let mut edits = vec![];
     let mut last = None;
     for h in list(&entry["hunks"]) {
+        let conflict = || format!("{}{}", conflict(), saved_change(h));
         let after = h["after"].as_str().ok_or_else(conflict)?;
         let before = h["before"].as_str().ok_or_else(conflict)?;
         let at = if exact {
