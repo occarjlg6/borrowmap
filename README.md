@@ -8,7 +8,7 @@ Private preview · `cargo-borrowmap 0.3.0` · stable Rust 1.89+ to build · no a
 
 **[Read the complete tutorial](cli/README.md)** or jump straight to [an error code](cli/README.md#find-an-error-code), [comparing fixes](cli/README.md#read-the-report), [a three-crate repair](cli/README.md#follow-a-borrow-across-crates), [a clean-build audit](cli/README.md#audit-a-clean-build) or [limitations](cli/README.md#limits-and-local-data).
 
-The guide includes 26 dependency-free Cargo projects. From the repository root, install the command and use Python 3.10+ to write the examples to a new directory. You can also paste the examples by hand.
+The guide includes 39 dependency-free Cargo projects. From the repository root, install the command and use Python 3.10+ to write the examples to a new directory. You can also paste the examples by hand.
 
 ```sh
 cargo install --locked --path cli
@@ -17,7 +17,7 @@ cd ../borrowmap-practice/greeting
 cargo borrowmap -- --offline
 ```
 
-The first error is intentional. Use `cargo borrowmap show 1 2` to compare borrowing with cloning. In the [first exercise](cli/README.md#repair-a-moved-string), a third choice compiles but prints the log in the wrong order. Read the guide offline with `cargo doc --no-deps --open --manifest-path cli/Cargo.toml` from the repository root.
+The first error is intentional. Use `cargo borrowmap show 1 2` to compare borrowing with cloning. In the [first exercise](cli/README.md#repair-a-moved-string), a third choice compiles but prints the log in the wrong order. Read the guide offline with `cargo doc --no-deps --open --manifest-path cli/Cargo.toml` from the repository root. You can also [build the interactive handbook](docs/Documentation.md#build-the-optional-offline-handbook) with searchable examples and recorded reports.
 
 ## Quick start
 

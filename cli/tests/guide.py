@@ -14,14 +14,20 @@ CRATE = Path(__file__).resolve().parents[1]
 # A compiler-accepted edit alone is insufficient. Check both the illustrated
 # transformation and the result a reader should see when running each example.
 PROGRAMS = {
-    # project: (diagnostic, first edit contains, stdout after applying)
+    # project: (diagnostic, selected edit contains, stdout after applying)
     "greeting": ("E0382", "log_name(&user)", "logging: Ada\ndone: Ada"),
+    "binding": ("E0596", "let mut events", '["start"]'),
+    "fallback": ("E0716", 'let fallback = format!', "ROW 4\nSPARE"),
     "titles": ("E0382", "in &titles", "Dune\nEmma\nbooks: 2"),
     "partial": ("E0382", "&account.email", "ada@example.org\nid: 7"),
     "trim": ("E0716", ".trim()", "Lima"),
     "snapshot": ("E0506", "let before = count;", "10 -> 20"),
     "reborrow": ("E0382", ".as_deref_mut()", "Rust!?"),
     "fields": ("E0502", "&mut inbox.messages", "unread: 2"),
+    "document": ("E0502", "doc.views += 1;", "News · 1"),
+    "parcel": ("E0499", "Some(bytes) = slot.take()", "3\n0"),
+    "nested": ("E0502", "values.get(argument).copied()", "Some(0)\n[8, 0]"),
+    "vacancy": ("E0499", "return &mut slots[pos]", "[Some(3), Some(2)]"),
     "halves": ("E0502", "split_at_mut(mid)", "[1, 2, 4, 6]"),
     "positions": ("E0499", "get_disjoint_mut", "[5, 8, 8]"),
     "scores": ("E0499", "entry(key)", "6 1"),
@@ -31,6 +37,13 @@ PROGRAMS = {
     "badge": ("E0515", "-> String", "news-7"),
     "parser": ("E0499", "next(&mut self)", "ab"),
     "boxes": ("lifetime", "Display + 'a", "Ada"),
+    "boxed": ("E0597", "Box::new(text)", "cache"),
+    "capture": ("E0373", "move |name|", "Hello Ada"),
+    "observer": ("E0502", "current.0", "counter = 7"),
+    "actions": ("E0499", 'let mut stop = || events.push', '["start", "stop"]'),
+    "visitor": ("E0521", "FnMut(&'items u16)", "[3, 5]"),
+    "jobs": ("E0521", "let element = items[0];", "7"),
+    "capacity": ("E0503", "capacity!(buf)", "2"),
     "threads": ("E0373", "thread::scope", "6 from 3 values"),
     "sharing": ("E0277", "std::sync::Arc", "ready 5"),
     "guard": ("E0505", "drop(writer)", "[1, 2, 3]"),
@@ -102,16 +115,22 @@ def program(root):
     cases = report["cases"]
     case = cases[0]
     assert diagnostic in (case["code"], case["kind"]), name
-    first = case["fixes"][0]
-    assert first["number"] == 1 and edit in first["patch"], name
+    number = 3 if name == "document" else 1
+    selected = next((f for f in case["fixes"] if f.get("number") == number), None)
+    assert selected and edit in selected["patch"], name
     assert not report["other"]
-    selection = ["1"]
+    selection = [str(number)]
     if name == "greeting":
-        assert "name: &str" in first["patch"]
+        assert "name: &str" in selected["patch"]
         assert ".clone()" in bm(root, "show", "1", "2")
         assert "order" in bm(root, "diff", "3")
+    elif name == "document":
+        assert ".clone()" in bm(root, "show", "1", "3")
+        assert selected["kind"] == "Field" and selected["tier"] == "review"
+    elif name in ("capacity", "fallback"):
+        assert any(p.get("macro_call") and p["file"] == "src/main.rs" for p in case["pins"])
     elif name == "scores":
-        assert len(cases) == len(first["addresses"]) == 2
+        assert len(cases) == len(selected["addresses"]) == 2
         assert cases[1]["fixes"][0]["number"] == 1
         text = run(root, sys.executable, "../inspect_report.py", status=1)
         assert text.count("E0499") == 2 and text.count("1 local ") == 1
@@ -120,10 +139,10 @@ def program(root):
     elif name == "order":
         rejected = next(f for f in case["fixes"] if f["kind"] == "EffectOrder")
         assert rejected["check"] == "ok" and not rejected.get("number")
-        assert rejected["tests"]["new_failures"] == 1 and first["tests"]["passed"] == 1
+        assert rejected["tests"]["new_failures"] == 1 and selected["tests"]["passed"] == 1
     elif name == "batch":
         assert cases[1]["code"] == "E0716" and cases[1]["fixes"][0]["number"] == 3
-        assert first["batch"] == 2 and first["remaining"] == 1 and first["batch_remaining"] == 0
+        assert selected["batch"] == 2 and selected["remaining"] == 1 and selected["batch_remaining"] == 0
         bm(root, "show", "1", "2", "3")
         bm(root, "apply", "--dry-run", "1", "2", status=2)
         selection.append("3")

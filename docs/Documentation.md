@@ -1,6 +1,6 @@
 # Maintaining the BorrowMap guide
 
-[The user guide](../cli/README.md) is the single source for the crate README, Rustdoc landing page and 26 practice projects. [Cargo.toml](../cli/Cargo.toml) selects it with `readme`, and [the library](../cli/src/lib.rs) includes it verbatim. Keep the guide usable in isolation. Registry readers may have neither a repository checkout nor access to repository links.
+[The user guide](../cli/README.md) is the single source for the crate README, Rustdoc landing page and 39 practice projects. [Cargo.toml](../cli/Cargo.toml) selects it with `readme`, and [the library](../cli/src/lib.rs) includes it verbatim. Keep the guide usable in isolation. Registry readers may have neither a repository checkout nor access to repository links.
 
 ## Try the documentation from source
 
@@ -25,6 +25,22 @@ For a personal set of projects run `python3 cli/tutorial.py ../borrowmap-practic
 - Update the replay when adding projects. It checks every generated directory, verifies that previews leave source unchanged, exercises accepted and refused edits and runs the repaired programs. Tests for the two manual decisions require a human-specified edit. Check the actual command output again when updating rustc.
 - Keep one Python code block for `inspect_report.py`. The replay exercises it against two errors sharing a single edit and verifies that the old report ID is refused after the analysis.
 - Do not paste a real user report. Use synthetic data and omit local paths, private code and valid apply receipts.
+
+## Build the optional offline handbook
+
+The [reader builder](handbook/build.py) makes a standalone HTML file and a practice ZIP from the same Markdown. The CLI, registry page and Rustdoc do not depend on these extra tools. Use a trusted build machine with Pandoc 3 on `PATH` and a Python environment with `lxml` and `Pygments`. The browser check uses the repository’s Playwright and Chromium setup.
+
+Run from the root after building the release executable. Give the builder a **new output directory**. It refuses to overwrite an existing one.
+
+```sh
+python3 -B docs/handbook/build.py cli/target/release/cargo-borrowmap target/handbook
+node docs/handbook/test.cjs target/handbook
+```
+
+- `BorrowMap-Handbook.html` opens locally. Search by error, project or topic with `/`. Choose **Open report** to explore a recorded case, then **Back to guide** to return. The reader uses preview commands in place of the real report’s apply commands. It never runs Cargo in the browser.
+- `borrowmap-practice.zip` contains untouched starting projects, this edition of the guide and the example JSON consumer. Extract into a fresh directory, enter `borrowmap-practice/greeting` and start the tutorial. Individual project downloads have their own manifests. Use the complete kit for the shared Python script.
+- The builder runs the CLI against new temporary projects, records compiler results and runs all three first-example fixes separately. It creates the archives before running Cargo. It does not import user reports. Review generated files for local paths and sensitive information before distributing any edition.
+- The browser check runs offline. It verifies all sample reports, checks coverage against the command’s repair categories, tests keyboard search and comparison, checks for broken links and exercises downloads. Run it after changes to the report template, command output, tutorial headings or examples. Keep generated files out of the crate.
 
 ## Inspect the distributable package
 

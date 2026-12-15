@@ -13,7 +13,7 @@ Read **Source trace**, choose a **numbered** fix, then check **Tests** and **Che
 | I want to… | Start here |
 | --- | --- |
 | Get a first result | [Install](#install) · [Repair a moved string](#repair-a-moved-string) · [Read the report](#read-the-report) |
-| Understand a specific diagnostic | [Find an error code](#find-an-error-code) · [Moves and temporaries](#moves-and-temporaries) · [Mutable borrows and collections](#mutable-borrows-and-collections) · [Lifetimes](#lifetimes) · [Threads and async](#threads-and-async) |
+| Understand a specific diagnostic | [Find an error code](#find-an-error-code) · [Moves and temporaries](#moves-and-temporaries) · [Mutable borrows and collections](#mutable-borrows-and-collections) · [Lifetimes](#lifetimes) · [Closures](#closures-and-callbacks) · [Threads and async](#threads-and-async) |
 | Fix a real project | [Run tests](#test-the-behavior) · [Combine fixes](#combine-independent-fixes) · [Three-crate workspace](#follow-a-borrow-across-crates) |
 | Review working code or integrate with other tools | [Audit](#audit-a-clean-build) · [Cargo options](#match-your-cargo-check) · [JSON and exit codes](#use-the-json-report) |
 | Decide when to take over | [Two counterexamples](#when-to-fix-it-yourself) · [Limits](#limits-and-local-data) · [Troubleshooting](#troubleshooting) |
@@ -150,7 +150,7 @@ Use the light or dark mode button to switch themes. Leave a menu or scrollable c
 | Review behavior or API changes | A numbered choice can affect publicly visible types, order, locking or panic conditions. Read the full diff. |
 | Review only | There is no apply number. Examples include an incomplete test comparison, a new failure or an advisory API suggestion. |
 | Other attempts | An edit may have exposed a related error, failed a compiler trial or lacked evidence. Read the reason. |
-| No local fix found | The bounded search did not produce an applicable edit. Use the source evidence and guidance to make a manual change. |
+| No local fix found (terminal) or No verified repair (HTML) | The bounded search did not produce an applicable edit. Use the source evidence and guidance to make a manual change. |
 
 A successful compiler trial means **the targeted diagnostic disappeared without a newly observed error in the checked scope**. This says nothing conclusive about output, performance or callers outside that scope.
 
@@ -195,16 +195,34 @@ If the diff does what the example asks, apply **the matching number** and verify
 
 | Diagnostic | Exercises |
 | --- | --- |
+| `E0596` · immutable binding | [Add a vector entry](#start-with-an-immutable-binding) |
 | `E0382` · moved value | [Helper takes a string](#repair-a-moved-string) · [For loop](#keep-a-vector-after-a-loop) · [Partial move](#avoid-a-partial-move) · [Reborrow](#pass-an-optional-mutable-reference-twice) |
-| `E0716` · dropped temporary | [Owner of a slice](#keep-the-owner-of-a-temporary-alive) |
+| `E0716` · dropped temporary | [Owner of a slice](#keep-the-owner-of-a-temporary-alive) · [Formatted fallback](#keep-a-formatted-fallback-alive) |
 | `E0506` · assignment during a borrow | [Old value](#remember-a-value-before-a-write) · [Optional value](#fill-an-empty-option-once) |
-| `E0502` · overlapping read and write | [Fields](#borrow-one-field-after-reading-another) · [Split slices](#split-a-mutable-slice-at-one-boundary) · [Map traversal](#remove-entries-while-traversing-a-map) · [Library signature](#follow-a-borrow-across-crates) |
-| `E0499` · overlapping mutable accesses | [Indices](#check-two-runtime-indices) · [Map entry](#resolve-two-diagnostics-with-one-map-entry) · [Parser](#let-a-parser-advance-while-a-token-is-in-use) |
+| `E0502` · overlapping read and write | [Fields](#borrow-one-field-after-reading-another) · [Split slices](#split-a-mutable-slice-at-one-boundary) · [Map traversal](#remove-entries-while-traversing-a-map) · [Library signature](#follow-a-borrow-across-crates) · [Disjoint access](#update-a-disjoint-field) · [Argument order](#separate-a-side-effect-from-an-argument) · [Callback](#use-the-callback-argument) |
+| `E0499` · overlapping mutable accesses | [Indices](#check-two-runtime-indices) · [Map entry](#resolve-two-diagnostics-with-one-map-entry) · [Parser](#let-a-parser-advance-while-a-token-is-in-use) · [Take an option](#take-a-value-out-of-an-option) · [Two closures](#create-a-second-closure-after-the-first-call) |
+| `E0503` · using a mutably borrowed value | [Mutable lookup](#find-a-slot-and-return-a-mutable-reference) · [Macro call](#follow-an-error-into-a-macro-call) |
+| `E0521` · escaping reference | [Deferred job](#read-a-value-before-building-a-deferred-job) · [Visitor](#keep-references-passed-through-a-visitor) |
+| `E0597` · owner drops too early | [Box a value](#move-the-value-into-a-trait-object) |
 | `E0106` or `E0515` · returning a reference | [Choose an input](#return-one-of-two-inputs) · [Return owned text](#return-a-locally-built-string) |
-| `E0373`, `E0277` or `E0505` | [Thread scope](#join-a-thread-while-its-inputs-are-alive) · [Shared ownership](#share-ownership-between-threads) · [Lock guard](#release-a-lock-before-consuming-its-owner) |
+| `E0373`, `E0277` or `E0505` | [Return a closure](#return-a-closure-that-owns-its-input) · [Thread scope](#join-a-thread-while-its-inputs-are-alive) · [Shared ownership](#share-ownership-between-threads) · [Lock guard](#release-a-lock-before-consuming-its-owner) |
 | Message without a code | [Trait object lifetime](#return-a-borrowed-trait-object) · [Non-`Send` future](#keep-a-guard-out-of-a-suspended-future) |
 
 ## Moves and temporaries
+
+### Start with an immutable binding
+
+**`binding/src/main.rs`**
+
+```rust,compile_fail,E0596
+fn main() {
+    let events = Vec::new();
+    events.push("start");
+    println!("{events:?}");
+}
+```
+
+`push` takes mutable access to the vector. `E0596` points to the call, but the edit belongs at the binding. Look for `let mut events`. The output should be `["start"]`. This changes what the owner may do. It cannot remove a competing live borrow or make an immutable reference writable.
 
 ### Keep a vector after a loop
 
@@ -260,6 +278,26 @@ fn main() {
 ```
 
 `E0716` points to the temporary `String`. The slice returned by `trim` still needs that string after the statement ends. In the diff, find the new binding for the **owner** and check that `trim()` uses it. Expect `Lima`. Changing a lifetime annotation alone cannot keep a destroyed value alive.
+
+### Keep a formatted fallback alive
+
+**`fallback/src/main.rs`**
+
+```rust,compile_fail,E0716
+fn label(id: u32, cached: &Option<String>) -> String {
+    let text = cached.as_ref().unwrap_or(&format!("row {id}"));
+    text.to_uppercase()
+}
+
+fn main() {
+    println!("{}", label(4, &None));
+    println!("{}", label(4, &Some("spare".into())));
+}
+```
+
+Even on a cache hit, `unwrap_or` evaluates the fallback. The reference returned on a miss must point to a string that survives until `to_uppercase`. Follow the call to `format!` if the compiler starts in the macro. Look for `let fallback = format!("row {id}");` followed by `unwrap_or(&fallback)`. Expect `ROW 4` and `SPARE`.
+
+This repair keeps eager formatting on every call. If hits are frequent and constructing the fallback is expensive, a branch computing the final result only when needed may suit the application better.
 
 ### Remember a value before a write
 
@@ -326,6 +364,40 @@ fn main() {
 
 Although the fields are distinct, `count(&self)` asks to borrow the receiver while `messages` holds a mutable reference into it. Compare the ordering choices with `cargo borrowmap show 1 2`. Taking `&mut inbox.messages` immediately **after** the count keeps the log before the push. Check the effect order when an accessor does more than read a field.
 
+### Update a disjoint field
+
+**`document/src/main.rs`**
+
+```rust,compile_fail,E0502
+struct Document {
+    title: String,
+    views: u32,
+}
+
+impl Document {
+    fn visit(&mut self) {
+        self.views += 1;
+    }
+}
+
+fn show(doc: &mut Document) {
+    let title = &doc.title;
+    doc.visit();
+    println!("{title} · {}", doc.views);
+}
+
+fn main() {
+    let mut doc = Document { title: "News".into(), views: 0 };
+    show(&mut doc);
+}
+```
+
+`visit` takes the whole document mutably while `title` is still borrowed. In this example, **inspect option 3** with `cargo borrowmap show 1 3`. The first choice copies the title. The third uses `doc.views += 1;` directly. The title and view count are separate fields.
+
+Read the full method. This particular method only increments the count. If it also enforced permissions, updated a timestamp or notified listeners, bypassing it would lose that behavior. Even here, two copies of the increment could drift as the program changes. Consider a narrower helper if multiple callers need the same policy.
+
+After confirming the edit in this practice project, use `cargo borrowmap apply --dry-run 3`, then `cargo borrowmap apply 3` and `cargo run --quiet --offline`. Expect `News · 1`. A warning about the now unused private method is a reminder to review the design.
+
 ### Split a mutable slice at one boundary
 
 **`halves/src/main.rs`**
@@ -378,6 +450,54 @@ fn main() {
 ```
 
 `E0499` arises because rustc cannot infer disjoint mutable accesses from the assertion. For a suitable toolchain, one review choice uses `v.get_disjoint_mut([i, j]).expect(...)`. Check the panic path. For untrusted indices, handle the error explicitly. The slice API requires Rust 1.86 or later. Respect the target package’s minimum Rust version. The two transfers should produce `[5, 8, 8]`. It matters that one transfer uses decreasing indices and the other uses increasing indices.
+
+### Separate a side effect from an argument
+
+**`nested/src/main.rs`**
+
+```rust,compile_fail,E0502
+fn grow(values: &mut Vec<u8>) -> Option<u8> {
+    values.get({
+        values.push(0);
+        1
+    }).copied()
+}
+
+fn main() {
+    let mut values = vec![8];
+    println!("{:?}", grow(&mut values));
+    println!("{values:?}");
+}
+```
+
+`values.get(…)` starts a shared borrow before its argument pushes a new element. Look for an edit that evaluates the argument block once in a local variable, then calls `values.get(argument).copied()`. The output is `Some(0)` followed by `[8, 0]`.
+
+Count the writes. The example must push exactly once before the lookup. Pulling an argument out of a conditional, a short-circuited expression or a call with another effectful argument can change whether it runs and in what order.
+
+### Find a slot and return a mutable reference
+
+**`vacancy/src/main.rs`**
+
+```rust,compile_fail,E0499
+fn find(slots: &mut [Option<u16>]) -> &mut Option<u16> {
+    for (pos, item) in slots.iter_mut().enumerate() {
+        let Some(n) = item else { return item };
+        assert!(*n != 0, "Invalid entry at {pos}");
+    }
+    &mut slots[0]
+}
+
+fn main() {
+    let mut slots = [Some(1), None];
+    *find(&mut slots) = Some(2);
+    *find(&mut slots) = Some(3);
+    println!("{slots:?}");
+}
+```
+
+This function returns the first empty slot, or the first slot when full. On this compiler the early return from `iter_mut` can keep the borrow alive across the fallback. You may see both `E0499` and `E0503` with the same numbered fix. Look for `slots.iter()` during the search and `return &mut slots[pos]` only at the return.
+
+The first call fills slot 1. The second replaces slot 0. Expect `[Some(3), Some(2)]`. The fallback indexes `slots[0]`. It still panics for an empty slice. If empty input is legal, decide how to represent failure in the API. A future compiler may accept the original loop directly.
 
 ### Resolve two diagnostics with one map entry
 
@@ -452,6 +572,30 @@ fn main() {
 ```
 
 Inspect the proposed `value.get_or_insert_with(|| "localhost".into())`. It initializes only the empty case and returns a reference into the slot. The output is `localhost`. Try `Some(String::from("cache"))` as the initial value and verify that the existing name wins.
+
+### Take a value out of an option
+
+**`parcel/src/main.rs`**
+
+```rust,compile_fail,E0499
+fn consume(slot: &mut Option<Vec<u8>>) -> usize {
+    if let Some(bytes) = slot {
+        slot.take();
+        bytes.len()
+    } else {
+        0
+    }
+}
+
+fn main() {
+    let mut slot = Some(vec![1, 2, 3]);
+    println!("{}", consume(&mut slot));
+    assert!(slot.is_none());
+    println!("{}", consume(&mut slot));
+}
+```
+
+The pattern borrows the bytes inside `slot`, then `slot.take()` asks to change that same option. Look for `if let Some(bytes) = slot.take()` and removal of the second call. The branch now owns the vector. The first call should print `3` and leave `None`. The second prints `0`. If the bytes must remain available, reject this change and read through a shared reference.
 
 ## Lifetimes
 
@@ -550,6 +694,176 @@ fn main() {
 ```
 
 The diagnostic may have a title without an error code. This return type defaults to a `'static` object bound. Look for `Box<dyn std::fmt::Display + 'a>`. The box owns its contents, but those contents still include a borrowed string. Expect `Ada`.
+
+### Move the value into a trait object
+
+**`boxed/src/main.rs`**
+
+```rust,compile_fail,E0597
+use std::fmt::Display;
+
+fn main() {
+    let label: Box<dyn Display + '_> = {
+        let text = String::from("cache");
+        Box::new(&text)
+    };
+    println!("{label}");
+}
+```
+
+The outer box would hold a reference to a string dropped at the inner brace. Look for `Box::new(text)`. The box now owns the original string and displays `cache`. This works because the inner block has no later use for `text`. Boxing still allocates. The edit avoids cloning the string.
+
+## Closures and callbacks
+
+### Return a closure that owns its input
+
+**`capture/src/main.rs`**
+
+```rust,compile_fail,E0373
+fn make(prefix: String) -> impl Fn(&str) -> String {
+    |name| format!("{prefix} {name}")
+}
+
+fn main() {
+    let greet = make("Hello".into());
+    println!("{}", greet("Ada"));
+}
+```
+
+Adding `move` before `|name|` transfers the owned prefix into the returned closure. It can still implement `Fn` because formatting only reads the prefix. Expect `Hello Ada`. The same keyword on a borrowed prefix would transfer a reference and retain a lifetime constraint.
+
+### Create a second closure after the first call
+
+**`actions/src/main.rs`**
+
+```rust,compile_fail,E0499
+fn main() {
+    let mut events = Vec::new();
+    let mut start = || events.push("start");
+    let mut stop = || events.push("stop");
+    start();
+    stop();
+    println!("{events:?}");
+}
+```
+
+Both closures capture `events` mutably. Move the declaration of `stop` below the last call to `start`. Check that the **calls** still occur in their original order. Expect `["start", "stop"]`. If both callbacks must remain available, pass the collection into each callback explicitly instead of storing two mutable captures.
+
+### Use the callback argument
+
+**`observer/src/main.rs`**
+
+```rust,compile_fail,E0502
+struct Counter(u32);
+
+impl Counter {
+    fn edit(&mut self, f: impl FnOnce(&mut Self)) {
+        f(self);
+    }
+
+    fn trace(&mut self) {
+        self.edit(|current| println!("counter = {}", self.0));
+    }
+}
+
+fn main() {
+    Counter(7).trace();
+}
+```
+
+The closure captures `self` at the same time that `edit` needs mutable access to it. In this implementation `edit` passes the very same counter as `current`. Reusing `current.0` inside the closure prints `counter = 7`. Check the callback contract. A method could pass a temporary copy or a different object.
+
+### Read a value before building a deferred job
+
+**`jobs/src/main.rs`**
+
+```rust,compile_fail,E0521
+fn job(f: impl FnOnce() -> usize + 'static) -> Box<dyn FnOnce() -> usize> {
+    Box::new(f)
+}
+
+fn later(items: &[usize]) -> Box<dyn FnOnce() -> usize> {
+    job(move || items[0])
+}
+
+fn main() {
+    let task = {
+        let items = vec![7, 9];
+        later(&items)
+    };
+    println!("{}", task());
+}
+```
+
+The `move` closure still captures a borrowed slice. Moving a reference does not extend the life of its referent. Look for `let element = items[0];` before the closure, then `job(move || element)`. The task owns a `usize` and prints `7` even after the vector has been dropped.
+
+This changes **when** the index is read. An empty slice would panic while creating the job, even if nobody calls it. If that timing matters, validate the input first or let the task own the data it needs.
+
+### Keep references passed through a visitor
+
+**`visitor/src/main.rs`**
+
+```rust,compile_fail,E0521
+fn each(ids: &[u16], mut read: impl FnMut(&u16)) {
+    for id in ids {
+        read(id);
+    }
+}
+
+fn collect(ids: &[u16]) -> Vec<&u16> {
+    let mut out = vec![];
+    each(ids, |id| out.push(id));
+    out
+}
+
+fn main() {
+    println!("{:?}", collect(&[3, 5]));
+}
+```
+
+The original callback must accept a reference of any call duration. That contract gives `collect` no reason to believe a saved reference can outlive the callback. Inspect the proposed change to `each`.
+
+```diff
+-fn each(ids: &[u16], mut read: impl FnMut(&u16)) {
++fn each<'items>(ids: &'items [u16], mut read: impl FnMut(&'items u16)) {
+```
+
+Now the visitor receives references with the lifetime of the input slice. The vector in `collect` stores those references and prints `[3, 5]`. This works because every element comes from `ids`. A visitor implementation that also hands out references to temporary values could not honor the new promise.
+
+### Follow an error into a macro call
+
+**`capacity/src/main.rs`**
+
+```rust,compile_fail,E0503
+macro_rules! capacity {
+    ($buf:expr) => { $buf.limit.max(2) };
+}
+
+struct Buffer {
+    limit: usize,
+}
+
+impl Buffer {
+    fn grow(&mut self, limit: usize) {
+        self.limit = limit;
+    }
+
+    fn prepare(&mut self) {
+        let buf = &mut *self;
+        buf.grow(capacity!(self));
+    }
+}
+
+fn main() {
+    let mut buf = Buffer { limit: 1 };
+    buf.prepare();
+    println!("{}", buf.limit);
+}
+```
+
+A location in the macro definition may be the compiler’s primary evidence. Find the call inside `prepare` as well. The mutable reborrow already exists as `buf`. Look for `buf.grow(capacity!(buf))` at that call site. The limit becomes `2`.
+
+Review the expansion before accepting this kind of change. This macro reads one field once. BorrowMap can sometimes follow a compiler-provided call site. Arbitrary macro expansions and generated files can still produce guidance without a patch.
 
 ## Threads and async
 
@@ -988,7 +1302,17 @@ For errors that appear only in examples, integration tests or a release build, f
 
 ### Terminal and help
 
-Normal interactive runs report slow checks on stderr. Captured streams, short format and JSON omit progress. Set `NO_COLOR=1` to disable terminal colors and links. Use `--format short` for an editor problem list. Use JSON for program logic. `--json` cannot be combined with `--open` or `--format short`.
+Normal interactive runs report slow checks on stderr. Captured streams, short format and JSON omit progress. Set `NO_COLOR=1` to disable terminal colors and links.
+
+Try `cargo borrowmap --format short -- --offline` inside the original `greeting` project. The terminal prints one line per finding. The beginning of this one is
+
+```text
+src/main.rs:8:22: E0382 borrow of moved value: `user`  | Let log_name borrow name as &str
+```
+
+Use the path in your editor to jump to line 8, column 22. Read the rest of the line for the trade-off and a suggested command. A review decision may point to a preview. With no patch, look for guidance instead. Never automatically execute a line of output.
+
+Use JSON for program logic. `--json` cannot be combined with `--open` or `--format short`. For command-specific help run
 
 ```sh
 cargo borrowmap --help
@@ -1050,7 +1374,16 @@ for error in report["other"]:
 sys.exit(run.returncode)
 ```
 
-Try it on `scores`. You should see two related errors and a single numbered patch. To analyze the feature-enabled workspace, replace the arguments after `"--"` with `"-p", "checkout", "--features", "labels", "--offline"`.
+In `scores`, expect a fresh report ID, then two errors and a single numbered patch.
+
+```text
+E0499 cannot borrow `*map` as mutable more than once at a time
+1 local Use one map entry for lookup and insertion rustc ok
+  files src/main.rs
+E0499 cannot borrow `*map` as mutable more than once at a time
+```
+
+The script exits `1` because the original project fails. For the feature-enabled workspace, run it from `stockroom` and replace the arguments after `"--"` with `"-p", "checkout", "--features", "labels", "--offline"`.
 
 ### Fields worth reading
 
