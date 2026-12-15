@@ -67,7 +67,13 @@ fn disabled_element(x: String) { let _ = [#[cfg(any())] x.clone(), x]; }
         .unwrap();
     assert_eq!(private["pins"][0]["line"], 5);
     assert!(private["fixes"][0]["edits"].as_array().unwrap().is_empty());
-    assert_eq!(private["fixes"][0]["patch"], "");
+    assert!(private["fixes"][0]["patch"]
+        .as_str()
+        .unwrap()
+        .contains("fn length(x: &String)"));
+    assert!(private["fixes"][0]["review_id"].is_string());
+    assert!(private["fixes"][0]["advisory"].is_string());
+    assert_eq!(report["audit_counts"]["findings"], 2);
     assert!(private["fixes"][0]["number"].is_null());
     let report = project.audit(&["--public"]);
     let public = report["cases"]
@@ -124,7 +130,11 @@ pub fn next(x: Count) -> Count { x }
     git(&["commit", "--quiet", "-m", "fixture"]);
     let after = before.replace("Count { x }", "Count { x.clone() }");
     fs::write(project.0.join("src/lib.rs"), &after).unwrap();
-    let report = project.audit(&["--diff", "HEAD", "--tests"]);
+    fs::write(project.0.join("src/untracked.rs"), before).unwrap();
+    let report = project.audit(&["--diff", "HEAD", "--verify-tests"]);
+    assert_eq!(report["audit_diff"]["tracked_only"], true);
+    assert_eq!(report["audit_diff"]["untracked_rust"], 1);
+    assert_eq!(report["cases"][0]["fixes"][0]["review_id"], "r1");
     assert_eq!(report["examined"], 1, "{report}");
     assert_eq!(report["cases"][0]["pins"][0]["line"], 4);
     assert_eq!(report["tests"]["passed"], 1);
@@ -137,4 +147,20 @@ pub fn next(x: Count) -> Count { x }
         fs::read_to_string(project.0.join("src/lib.rs")).unwrap(),
         after
     );
+}
+
+#[test]
+fn removing_an_explicit_conversion_is_not_evidence_of_an_allocation_saved() {
+    let source = r#"
+pub fn check(r:Result<(),()>) -> Result<(),String>{
+    r.map_err(|_| "remote dropped reply".to_string())?;
+    Ok(())
+}
+"#;
+    let project = Project::new(source);
+    let r = project.audit(&[]);
+    let f = &r["cases"][0]["fixes"][0];
+    assert_eq!(f["tier"], "review", "{r}");
+    assert!(f["cost"].as_str().unwrap().contains("may still allocate"));
+    assert!(f["number"].is_number());
 }

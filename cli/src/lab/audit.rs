@@ -25,6 +25,28 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
+/// Git diff excludes untracked files. Report the size of that blind spot
+/// without copying their paths into the saved report.
+pub(super) fn untracked(root: &Path) -> Result<usize> {
+    let out = git(
+        root,
+        &[
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            ".",
+        ],
+    )?;
+    Ok(out
+        .split(|b| *b == 0)
+        .filter(|path| {
+            path.ends_with(b".rs") && !path.split(|b| *b == b'/').any(|p| p == b"target")
+        })
+        .count())
+}
+
 // Read only the new side of zero-context hunks. An entirely removed
 // section has zero new lines and cannot contain any finding.
 fn hunk(header: &str) -> Option<Range<usize>> {
@@ -164,7 +186,13 @@ pub(super) fn candidates(
         if !scan.sites.is_empty() {
             budget=budget.checked_sub(src.len()).ok_or_else(||format!("Audit reached 128 MiB of unique files at {file}. Limit the search with --diff REV."))?;
         }
-        for site in scan.sites {
+        for mut site in scan.sites {
+            if site.category != "copy"
+                && src.get(site.range.clone()) == Some("mut")
+                && src[site.range.end..].starts_with(' ')
+            {
+                site.range.end += 1;
+            }
             let at = site.token.start();
             if let Some(lines) = filter.as_ref().and_then(|f| f.get(&file)) {
                 if !lines.iter().any(|r| r.contains(&at.line)) {

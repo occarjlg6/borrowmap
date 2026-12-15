@@ -240,11 +240,25 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
         Borrow => (0, 0, "borrow · no explicit copy"),
         Binding => (0, 1, "binding mutability"),
         Signature => (2, 3, "signature change"),
+        RemoveCopy
+            if c.edits.iter().any(|e| {
+                matches!(
+                    e.before(),
+                    ".to_string()" | ".to_owned()" | ".into_owned()" | ".to_vec()"
+                )
+            }) =>
+        {
+            tier = SafetyTier::Review;
+            d.allocation = "Conversion may still allocate";
+            d.effects = "Conversion or drop timing may change";
+            risks.push("An implicit conversion, including From at a ? operator, may still allocate. Check the concrete types.");
+            (0, 0, "remove explicit conversion · may still allocate")
+        }
         RemoveCopy => {
-            d.allocation = "Removes a copy";
+            d.allocation = "Removes an explicit clone";
             d.effects = "Ownership or drop timing may change";
-            risks.push("Check ownership and destruction timing after removing the copy.");
-            (0, 0, "remove explicit copy")
+            risks.push("Clone may have side effects. Check ownership and destruction timing.");
+            (0, 0, "remove explicit clone")
         }
         Field => {
             tier = SafetyTier::Review;

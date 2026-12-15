@@ -624,6 +624,9 @@ impl Lab<'_> {
             audit_options = opts;
             report["cases"] = Value::Array(cases);
             report["audit"] = json!(true);
+            if let Some(rev) = &self.opt.diff {
+                report["audit_diff"] = json!({"revision":rev,"tracked_only":true,"untracked_rust":audit::untracked(self.root)?});
+            }
         }
         for (idx, case) in report["cases"]
             .as_array_mut()
@@ -1080,7 +1083,7 @@ impl Lab<'_> {
             if self.opt.audit && report["cases"][job.idx]["category"] != "copy" {
                 // Signature audit is deliberately advisory.
                 fix["edits"] = json!([]);
-                fix["patch"] = json!("");
+                fix["advisory"]=json!("Signature audits are suggestions for manual review. Other callers may rely on the current interface.");
                 blocked = true;
             }
             if blocked {
@@ -1096,6 +1099,7 @@ impl Lab<'_> {
             }
         }
         let mut numbers = BTreeMap::new();
+        let mut review_ids = BTreeMap::new();
         let token = name(&report["report_id"]).to_owned();
         for (i, mut fixes) in results.into_iter().enumerate() {
             let case = &mut report["cases"][i];
@@ -1116,6 +1120,12 @@ impl Lab<'_> {
                             seen
                         });
                     f["number"] = json!(*n);
+                } else if f["check"] == "ok" && f["patch"].as_str().is_some_and(|p| !p.is_empty()) {
+                    let next = review_ids.len() + 1;
+                    let id = review_ids
+                        .entry(name(&f["patch_id"]).to_string())
+                        .or_insert(next);
+                    f["review_id"] = json!(format!("r{id}"));
                 }
             }
             let accepted = fixes.iter().take_while(|(_, f)| f["check"] == "ok").count();
@@ -1147,6 +1157,17 @@ impl Lab<'_> {
         }
         if self.opt.audit {
             report["examined"] = json!(total);
+            let inactive = list(&report["cases"])
+                .iter()
+                .filter(|case| {
+                    case["fixes"][0]["proof"] == "could not confirm this site is compiled"
+                })
+                .count();
+            let found = list(&report["cases"])
+                .iter()
+                .filter(|case| case["fixes"][0]["check"] == "ok")
+                .count();
+            report["audit_counts"] = json!({"sites":total,"findings":found,"unconfirmed":inactive,"other":total-found-inactive});
             report["cases"]
                 .as_array_mut()
                 .unwrap()
