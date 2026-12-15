@@ -144,7 +144,7 @@
     const { state, numbers, timestamp } = report.application;
     const changed = (numbers || []).map((n) => '#' + n).join(', ');
     const when = timestamp ? ' · ' + new Date(timestamp * 1000).toLocaleString() : '';
-    const title = state === 'undone' ? 'Undid ' + changed : state === 'stale' ? 'Sources changed after undo' :
+    const title = state === 'unavailable' ? 'Local state directory unavailable' : state === 'undone' ? 'Undid ' + changed : state === 'stale' ? 'Sources changed after undo' :
       'Applied ' + changed + when;
     status.hidden = false;
     status.append(el('strong', '', title), span('', 'Read-only snapshot. Run BorrowMap again before applying.'));

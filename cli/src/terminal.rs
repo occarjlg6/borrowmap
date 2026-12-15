@@ -616,7 +616,9 @@ fn cmd(report: &Value, op: &str, id: &str) -> String {
 
 fn short(case: &Value, report: &Value) {
     let choice = list(&case["fixes"]).iter().find(|f| f["check"] == "ok");
-    let tail = if let Some(f) = choice {
+    let tail = if report["application"].is_object() {
+        " | Read-only report".to_owned()
+    } else if let Some(f) = choice {
         let label = match text(&f["tier"]).as_str() {
             "review" => "Review · ",
             "blocked" => "Review only · ",
@@ -650,9 +652,10 @@ fn short(case: &Value, report: &Value) {
     ));
 }
 
-fn row(f: &Value) {
+fn row(f: &Value, readonly: bool) {
     let id = handle(f);
     let status = match text(&f["tier"]).as_str() {
+        _ if readonly => ("33", "Read only"),
         "blocked" => ("31", "Review only"),
         "review" => ("33", "Read first"),
         _ => ("32", "Can apply"),
@@ -682,7 +685,7 @@ fn row(f: &Value) {
     }
 }
 
-fn diagnose(case: &Value, seen: &mut BTreeSet<String>) {
+fn diagnose(case: &Value, seen: &mut BTreeSet<String>, readonly: bool) {
     let all = list(&case["fixes"]);
     let options = all
         .iter()
@@ -727,7 +730,7 @@ fn diagnose(case: &Value, seen: &mut BTreeSet<String>) {
     for f in &options {
         if seen.insert(handle(f)) {
             top = top.or(Some(*f));
-            row(f);
+            row(f, readonly);
         } else {
             line(
                 "  ",
@@ -756,7 +759,7 @@ fn diagnose(case: &Value, seen: &mut BTreeSet<String>) {
     }
 }
 
-fn table(items: &[&Value]) {
+fn table(items: &[&Value], readonly: bool) {
     let mut groups = BTreeMap::new();
     for &case in items {
         groups
@@ -770,6 +773,7 @@ fn table(items: &[&Value]) {
             let best = list(&case["fixes"]).iter().find(|f| f["check"] == "ok");
             let result = if let Some(f) = best {
                 let tag = match text(&f["tier"]).as_str() {
+                    _ if readonly => "read only",
                     "blocked" => "review only",
                     "review" => "read first",
                     _ => "can apply",
@@ -798,6 +802,9 @@ fn command(s: &str) {
 }
 
 fn next(report: &Value) {
+    if report["application"].is_object() {
+        return;
+    }
     let mut ids = BTreeSet::new();
     let choices = list(&report["cases"])
         .iter()
@@ -835,14 +842,14 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
     }
     let mut seen = BTreeSet::new();
     if opt.summary {
-        table(&items);
+        table(&items, report["application"].is_object());
     } else {
         for (i, c) in cases.iter().enumerate() {
             if i > 0 || opt.audit {
                 cause(root, c);
             }
             relation(c);
-            diagnose(c, &mut seen);
+            diagnose(c, &mut seen, report["application"].is_object());
         }
         for c in other {
             cause(root, c);

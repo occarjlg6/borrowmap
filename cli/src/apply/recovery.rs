@@ -29,23 +29,6 @@ fn stamp_undo(bytes: &[u8]) -> Vec<u8> {
     format!("undo1:{}", hash(bytes)).into_bytes()
 }
 
-fn publish(root: &Path, report: &Value) -> Result<Vec<Update>> {
-    let dir = root.join("target/borrowmap");
-    let bytes = serde_json::to_vec(report).map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > LIMIT {
-        return Err("The updated report exceeds 64 MiB.".into());
-    }
-    let digest = stamp(&bytes);
-    Ok(vec![
-        Update::new(dir.join("latest.json"), Some(bytes))?,
-        Update::new(receipt(root)?, Some(digest.into_bytes()))?,
-        Update::new(
-            dir.join("index.html"),
-            Some(crate::html::render(report).into_bytes()),
-        )?,
-    ])
-}
-
 fn unique(text: &str, needle: &str) -> Option<usize> {
     if needle.is_empty() {
         return None;
@@ -158,7 +141,7 @@ pub(super) fn record(root: &Path, plan: &Plan, pending: &[Change<'_>]) -> Result
     ];
     let mut report = plan.report.clone();
     report["application"] = json!({"state":"applied","numbers":numbers,"timestamp":applied});
-    updates.extend(publish(root, &report)?);
+    updates.extend(stage_report(root, &report, Some(receipt(root)?))?);
     Ok(updates)
 }
 
@@ -299,11 +282,11 @@ pub fn undo(root: &Path, token: Option<&str>, mode: Undo) -> Result<UndoResult> 
             } else {
                 "undone"
             });
-            updates.extend(publish(root, &report)?);
+            updates.extend(stage_report(root, &report, Some(receipt(root)?))?);
         } else if mode == Undo::Restore {
             // The newer analysis describes the pre-undo source.
             report["application"] = json!({"state":"stale","numbers":[]});
-            updates.extend(publish(root, &report)?);
+            updates.extend(stage_report(root, &report, Some(receipt(root)?))?);
         }
     }
     if data != read(root, token)? {

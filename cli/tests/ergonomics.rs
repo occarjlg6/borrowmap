@@ -230,3 +230,54 @@ fn suggested_commands_work_from_outside_and_launcher_failures_preserve_results()
     }
     fs::remove_dir_all(outside).unwrap();
 }
+
+#[test]
+fn report_staging_error_keeps_prior_html_json_and_receipt() {
+    let p = Project::new();
+    p.run(&["--profile", "ci"], 1);
+    let dir = p.0.join("target/borrowmap");
+    let page = fs::read(dir.join("index.html")).unwrap();
+    let data = fs::read(dir.join("latest.json")).unwrap();
+    let snapshot: Value = serde_json::from_slice(&data).unwrap();
+    let id = snapshot["report_id"].as_str().unwrap();
+    // An editor or file sync utility got in the way after the two local
+    // destinations became writable. No partial report may replace them.
+    let state = p.0.with_extension("state").join("borrowmap");
+    let receipt = fs::read_dir(&state)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let temp = state.join("held");
+    fs::rename(&receipt, &temp).unwrap();
+    fs::create_dir(&receipt).unwrap();
+    p.run(&[], 2);
+    assert_eq!(fs::read(dir.join("index.html")).unwrap(), page);
+    assert_eq!(fs::read(dir.join("latest.json")).unwrap(), data);
+    fs::remove_dir(&receipt).unwrap();
+    fs::rename(temp, receipt).unwrap();
+    p.run(&["show", "1", "--report", id], 0);
+}
+
+#[test]
+fn no_external_state_directory_means_a_read_only_report() {
+    let p = Project::new();
+    let output = p
+        .invoke()
+        .env("XDG_STATE_HOME", p.0.join("no-receipts-here"))
+        .args(["--profile", "ci"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let printed = text(output.stdout);
+    assert!(text(output.stderr).contains("Read-only report"));
+    assert!(printed.contains("Read only"));
+    assert!(!printed.contains("cargo borrowmap apply") && !printed.contains("Can apply"));
+    let report: Value =
+        serde_json::from_slice(&fs::read(p.0.join("target/borrowmap/latest.json")).unwrap())
+            .unwrap();
+    assert_eq!(report["application"]["state"], "unavailable");
+    assert!(!p.0.join("no-receipts-here").exists());
+    p.run(&["apply", "1"], 2);
+}

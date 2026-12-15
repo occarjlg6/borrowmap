@@ -5,7 +5,7 @@ mod lab;
 use args::{parse, Options};
 mod runner;
 mod terminal;
-use cargo_borrowmap::{apply, diagnostic, html, list, workspace};
+use cargo_borrowmap::{apply, diagnostic, list, workspace};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -428,13 +428,11 @@ fn run() -> Result<i32> {
     let found = !opt.audit && !list(&report["cases"]).is_empty();
     report["inputs"] = json!(inputs);
     let page = dir.join("index.html");
-    let bytes = serde_json::to_vec(&report).map_err(|e| e.to_string())?;
-    let body = html::render(&report);
-    runner::checkpoint()?;
-    workspace::write_private(&page, body.as_bytes())?;
-    workspace::write_private(&dir.join("latest.json"), &bytes)?;
-    if let Err(e) = apply::seal(root, &bytes) {
-        eprintln!("Apply unavailable: {e}");
+    if let Some(e) = apply::publish(root, &mut report, runner::checkpoint)? {
+        eprintln!(
+            "Read-only report. Show and apply unavailable. {}",
+            terminal::clean(&e)
+        );
     }
     if opt.json {
         println!("{report}");

@@ -82,7 +82,7 @@ Run `cargo borrowmap --json --offline` in a trusted workspace. Stdout carries a 
 | `invocation`, `inputs` | Relative working directory, Cargo flags, optional profile, test scope, unit-only flag and timeout. Recorded relative inputs map to SHA-256 or null for a tracked absence. |
 | `ok`, `baseline`, `seeded_units` | Baseline success, `workspace-locked` or `scratch`, and count of copied registry units. |
 | `retained_units`, `scratch_bytes` | Registry units copied for persistent reuse and estimated retained scratch bytes when available. |
-| `application` | Optional read-only state (`applied`, `undone`, `forgotten` or `stale`) and original applied numbers. A saved number is not sufficient authorization. |
+| `application` | Optional read-only state (`applied`, `undone`, `forgotten`, `stale` or `unavailable` when the state directory is inaccessible) and original applied numbers. A saved number is not sufficient authorization. |
 | `packages`, `compiled_packages`, `failed_packages` | Member names, observed compiler artifacts and package failures in the baseline. |
 | `cases[]`, `other[]` | Ownership findings or audit entries, and separate compiler errors. |
 | `id`, `code`, `title`, `kind`, `package`, `function` | Run-local finding ID, optional compiler code (may be empty), message, category, package and optional function. |

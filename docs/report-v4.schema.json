@@ -31,7 +31,7 @@
       "type": "object",
       "required": ["state", "numbers"],
       "properties": {
-        "state": {"enum": ["applied", "undone", "forgotten", "stale"]},
+        "state": {"enum": ["applied", "undone", "forgotten", "stale", "unavailable"]},
         "numbers": {"type": "array", "items": {"$ref": "#/$defs/position"}},
         "timestamp": {"$ref": "#/$defs/count"}
       }

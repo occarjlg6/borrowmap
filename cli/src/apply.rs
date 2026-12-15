@@ -130,6 +130,45 @@ pub fn seal(root: &Path, bytes: &[u8]) -> Result<()> {
     workspace::write_private(&receipt(root)?, stamp(bytes).as_bytes())
 }
 
+// A newly generated report and an applied snapshot share the same commit
+// boundary. Preparing any file may fail, including the out-of-tree receipt.
+fn stage_report(root: &Path, report: &Value, state: Option<PathBuf>) -> Result<Vec<Update>> {
+    let dir = root.join("target/borrowmap");
+    let bytes = serde_json::to_vec(report).map_err(|e| e.to_string())?;
+    if bytes.len() > 64 * 1024 * 1024 {
+        return Err("The report exceeds 64 MiB. Select fewer packages or targets.".into());
+    }
+    let digest = stamp(&bytes);
+    let mut updates = vec![
+        Update::new(dir.join("latest.json"), Some(bytes))?,
+        Update::new(
+            dir.join("index.html"),
+            Some(crate::html::render(report).into_bytes()),
+        )?,
+    ];
+    if let Some(path) = state {
+        updates.push(Update::new(path, Some(digest.into_bytes()))?);
+    }
+    Ok(updates)
+}
+
+/// Save an analysis after its final cancellation check. Without an external
+/// state directory the evidence is still useful, but cannot authorize writes.
+pub fn publish(
+    root: &Path,
+    report: &mut Value,
+    checkpoint: impl FnOnce() -> Result<()>,
+) -> Result<Option<String>> {
+    let state = receipt(root);
+    if state.is_err() {
+        report["application"] = serde_json::json!({"state":"unavailable","numbers":[]});
+    }
+    let updates = stage_report(root, report, state.as_ref().ok().cloned())?;
+    checkpoint()?;
+    transaction::install(root, vec![], updates)?;
+    Ok(state.err())
+}
+
 fn verified_report(root: &Path) -> Result<Value> {
     let path = root.join("target/borrowmap/latest.json");
     let bytes = workspace::read_private(&path, 64 * 1024 * 1024)?;
