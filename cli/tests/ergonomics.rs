@@ -281,3 +281,20 @@ fn no_external_state_directory_means_a_read_only_report() {
     assert!(!p.0.join("no-receipts-here").exists());
     p.run(&["apply", "1"], 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn an_aliased_state_parent_does_not_create_workspace_inputs() {
+    let p = Project::new();
+    let link = p.0.with_extension("alias");
+    std::os::unix::fs::symlink(&p.0, &link).unwrap();
+    let output = p
+        .invoke()
+        .env("XDG_STATE_HOME", link.join("missing/state"))
+        .output()
+        .unwrap();
+    fs::remove_file(link).unwrap();
+    assert!(output.status.success());
+    assert!(text(output.stderr).contains("Use a state directory outside"));
+    assert!(!p.0.join("missing").exists());
+}

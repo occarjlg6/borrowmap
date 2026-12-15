@@ -97,7 +97,21 @@ fn receipt(root: &Path) -> Result<PathBuf> {
         .filter(|p| p.is_absolute())
         .ok_or("No state directory for the analysis receipt")?;
     let root = root.canonicalize().map_err(|e| e.to_string())?;
-    if dir.starts_with(&root) {
+    // On macOS `/var/…` may resolve through `/private/var/…`. Windows
+    // canonical paths can also use a different prefix from the environment.
+    // Resolve the nearest existing parent before creating even an empty
+    // directory in the project. Recheck after creation below.
+    let mut parent = dir.as_path();
+    let existing = loop {
+        match parent.canonicalize() {
+            Ok(path) => break path,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && parent.file_name().is_some() => {
+                parent = parent.parent().ok_or("No usable state directory")?;
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    if existing.starts_with(&root) {
         return Err("Use a state directory outside the workspace".into());
     }
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
