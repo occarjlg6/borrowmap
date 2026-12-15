@@ -641,3 +641,47 @@ exclude-targets=["client/misspelled"]
     assert!(control.status.success(), "{control:?}");
     assert!(marker.exists());
 }
+
+#[test]
+fn affected_tests_cannot_silently_drop_a_feature_of_an_indirect_dependency() {
+    let dir = Project::new();
+    dir.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['flags','bridge','worker']",
+    );
+    dir.package(
+        "flags",
+        "flags",
+        "[features]\nexpress=[]",
+        r#"pub fn express()->bool { cfg!(feature="express") }"#,
+    );
+    dir.package(
+        "bridge",
+        "bridge",
+        "[dependencies]\nflags={path='../flags'}",
+        "pub use flags::express;",
+    );
+    dir.package(
+        "worker",
+        "worker",
+        "[dependencies]\nbridge={path='../bridge'}",
+        r#"
+pub fn size(s:String)->usize {let _saved=s; s.len()}
+#[test] fn delivery_only_fails_in_requested_configuration(){
+    assert_eq!(size("ok".into()),2);
+    assert!(!bridge::express());
+}
+"#,
+    );
+    let all = dir.run(&["--workspace", "-Fflags/express"]);
+    let broken = &all["cases"][0]["fixes"][0];
+    assert!(broken["number"].is_null());
+    assert_eq!(broken["tests"]["new_failures"], 1, "{broken}");
+    let narrow = dir.run(&["--workspace", "-Fflags/express", "--test-scope", "affected"]);
+    let held = &narrow["cases"][0]["fixes"][0];
+    assert!(held["number"].is_null(), "{held}");
+    assert_eq!(held["tests"]["incomplete"], true);
+    assert!(held["tests"]["errors"]
+        .to_string()
+        .contains("flags/express"));
+}

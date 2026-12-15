@@ -730,6 +730,9 @@ impl Lab<'_> {
                     }
                 }
                 if v["check"] == "ok" {
+                    if self.opt.tests {
+                        v["checked_features"] = after["active_features"].clone();
+                    }
                     let mut warnings = proof::warnings(report, after, &c);
                     if let Some(Ok(expanded)) = extra {
                         for warning in proof::warnings(report, expanded, &c) {
@@ -892,7 +895,12 @@ impl Lab<'_> {
                     "Test combined changes",
                 )
             })?;
-            let result = testing::delta(&plan.report["tests"], &after, &job.c);
+            let result = testing::delta(
+                &plan.report["tests"],
+                &after,
+                &job.c,
+                &job.fix["checked_features"],
+            );
             if result["incomplete"] == true || result["new_failures"].as_u64().unwrap_or(0) > 0 {
                 return Err(format!(
                     "Combined changes failed verification. {}. No sources changed.",
@@ -1016,7 +1024,8 @@ impl Lab<'_> {
                 let after = self.with_edits(&job.c, |ctx| {
                     testing::run(ctx, Some(&job.c), &BTreeSet::new(), None, &phase)
                 })?;
-                let delta = testing::delta(&report["tests"], &after, &job.c);
+                let delta =
+                    testing::delta(&report["tests"], &after, &job.c, &fix["checked_features"]);
                 blocked =
                     delta["new_failures"].as_u64().unwrap_or(0) > 0 || delta["incomplete"] == true;
                 let label = testing::label(&delta);

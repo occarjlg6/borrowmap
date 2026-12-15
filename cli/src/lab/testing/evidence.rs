@@ -162,6 +162,7 @@ impl Harness {
 
 #[derive(Default)]
 pub(super) struct Suite {
+    active_features: BTreeMap<String, BTreeSet<String>>,
     passing: BTreeSet<String>,
     failures: BTreeMap<String, Value>,
     ignored: BTreeSet<String>,
@@ -263,6 +264,23 @@ impl Suite {
                 if let Ok(event) = serde_json::from_str::<Value>(line) {
                     match name(&event["reason"]) {
                         "compiler-artifact" => {
+                            // Include dependencies, including members whose
+                            // test executables are outside this selection.
+                            if event["target"]["kind"][0] != "custom-build" {
+                                if let Some(pkg) = list(&meta["packages"])
+                                    .iter()
+                                    .find(|p| p["id"] == event["package_id"])
+                                {
+                                    self.active_features
+                                        .entry(name(&pkg["name"]).to_owned())
+                                        .or_default()
+                                        .extend(
+                                            list(&event["features"])
+                                                .iter()
+                                                .map(|f| name(f).to_owned()),
+                                        );
+                                }
+                            }
                             if let Some(base) = event["executable"]
                                 .as_str()
                                 .and_then(|p| Path::new(p).file_name())
@@ -415,7 +433,7 @@ impl Suite {
                 )
             })
             .collect::<BTreeMap<_, _>>();
-        json!({"summary":summary,"passed":self.passing.len(),"passing":self.passing,
+        json!({"summary":summary,"active_features":self.active_features,"passed":self.passing.len(),"passing":self.passing,
             "failures":self.failures.keys().collect::<Vec<_>>(),"failure_details":self.failures.values().collect::<Vec<_>>(),
             "skipped":self.skipped,"ignored":self.ignored.len(),"ignored_tests":self.ignored,
             "by_kind":by_kind,"targets":self.targets,"custom":self.custom,

@@ -424,6 +424,7 @@
     const t = f.tests;
     if (!t) return 'Tests not run';
     if (t.timed_out) return 'Tests timed out';
+    if (t.lost_features?.length) return 'Test feature mismatch';
     if (t.outside_selection?.length) return 'Edited package outside test scope';
     if (t.new_failures) return t.new_failures + ' new test failure' + (t.new_failures === 1 ? '' : 's');
     if (t.incomplete) return 'Tests incomplete';

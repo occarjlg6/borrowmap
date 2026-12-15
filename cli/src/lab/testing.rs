@@ -208,7 +208,12 @@ fn translated_id(id: &str, c: &Candidate) -> String {
     format!("{prefix} (line {n}){suffix} [doc {tail}")
 }
 
-pub(super) fn delta(before: &Value, after: &Value, c: &Candidate) -> Value {
+pub(super) fn delta(
+    before: &Value,
+    after: &Value,
+    c: &Candidate,
+    checked_features: &Value,
+) -> Value {
     let previous = list(&before["failures"]);
     let current = list(&after["failures"]);
     let old = previous
@@ -243,6 +248,22 @@ pub(super) fn delta(before: &Value, after: &Value, c: &Candidate) -> Value {
         .chain(list(&after["errors"]))
         .cloned()
         .collect::<Vec<_>>();
+    // A reduced selection may still compile an excluded member as a
+    // dependency without one of its requested features. A passing test
+    // under those conditions does not verify the compiler-checked edit.
+    let mut lost = vec![];
+    if let Some(observed) = after["active_features"].as_object() {
+        for (pkg, enabled) in observed {
+            for feature in list(&checked_features[pkg]) {
+                if !list(enabled).contains(feature) {
+                    lost.push(format!("{pkg}/{}", name(feature)));
+                }
+            }
+        }
+    }
+    if !lost.is_empty() {
+        errors.push(json!(format!("Tests lost compiler features: {}. Rerun with --test-scope selected or enable the features through a selected package.",lost.join(", "))));
+    }
     if !missing.is_empty() && errors.is_empty() {
         errors.push(json!(format!(
             "{} previously executed tests were missing after the edit, including {}",
@@ -253,7 +274,8 @@ pub(super) fn delta(before: &Value, after: &Value, c: &Candidate) -> Value {
     json!({"passed":after["passed"],"ignored":after["ignored"],"before":before["summary"],"after":after["summary"],
         "new_failures":new.len(),"new_failure_details":new,"existing_failure_details":existing,
         "newly_passing":old.iter().filter(|id|passing.contains(id.as_str())).count(),
-        "incomplete":before["incomplete"]==true || after["incomplete"]==true || !missing.is_empty(),
+        "incomplete":before["incomplete"]==true || after["incomplete"]==true || !missing.is_empty() || !lost.is_empty(),
+        "active_features":after["active_features"],"lost_features":lost,
         "missing":missing,"before_failures":previous,"after_failures":current,
         "before_skipped":before["skipped"],"after_skipped":after["skipped"],
         "before_errors":before["errors"],"after_errors":after["errors"],"errors":errors,
@@ -267,6 +289,8 @@ pub(super) fn label(delta: &Value) -> String {
     let n = delta["new_failures"].as_u64().unwrap_or(0);
     if delta["timed_out"] == true {
         "tests timed out".into()
+    } else if !list(&delta["lost_features"]).is_empty() {
+        "test feature mismatch".into()
     } else if !list(&delta["outside_selection"]).is_empty() {
         "edited package outside test scope".into()
     } else if n > 0 {
