@@ -2,11 +2,11 @@
 
 The private CLI emits [JSON Schema 4](report-v4.schema.json). [Schema 3](report-v3.schema.json) remains available for historical data. A version 3 client must update before it reads a version 4 report. Validate the numeric `schema` field before inspecting the other fields. Optional fields can be added within a version. Breaking changes require a new version. [Contract tests](../cli/tests/protocol.py) validate real CLI output against the schema.
 
-The receipt for the current schema contains `v4:` and the SHA-256 of the exact saved JSON. The older client expects a bare 64-byte digest. After switching between these versions, start with `cargo borrowmap`. A local receipt for the wrong format, an incomplete record of inputs or an unknown risk tier cannot authorize an edit. [Upgrade tests](../cli/tests/native.py) exercise both preview and application without changing an incompatible report’s source files.
+BorrowMap 0.4 adds optional evidence to schema 4. Local edit authorization is versioned independently. A current analysis receipt contains `v4.1:` and the SHA-256 of the exact JSON bytes. A 0.3 receipt uses `v4:`. A 0.2 receipt has a bare digest. Generate a fresh analysis after changing versions. This prevents either CLI from replaying a report under incompatible editing or verification rules. The recovery record has its own `undo1:` receipt. [Upgrade tests](../cli/tests/native.py) exercise refusal without changing the source.
 
 ## What a successful check means
 
-**The targeted diagnostic disappeared and the compiler reported no new error in the checked scope.** Other baseline errors can remain. A batch supplies evidence for the group. Only an individual run measures the result of that edit alone. No compiler result guarantees preserved behavior, good performance or compatibility with users outside the workspace.
+**The targeted diagnostic disappeared and no unexplained new error appeared in the checked scope.** Other baseline errors can remain. A batch supplies evidence for the group. Only an individual run measures the result of that edit alone. No compiler result guarantees preserved behavior, good performance or compatibility with users outside the workspace.
 
 1. [Analysis](../cli/src/main.rs) reads the saved Cargo workspace and serializes access to BorrowMap’s files. When a regular lockfile is available and the workspace has no custom build or procedural macro targets, the command tries a locked baseline check against the original Cargo cache. Failure to obtain a usable stream falls back to scratch. A clean locked check normally needs no mirror.
 2. [The workspace mirror](../cli/src/workspace.rs) supplies private trial sources. [Dependency seeding](../cli/src/cache.rs) copies eligible registry build units into the trial cache, within a size budget. Cargo still verifies fingerprints. A missing unit or unfamiliar layout falls back to ordinary compilation. All experimental edits and probes run on private copies.
@@ -15,8 +15,22 @@ The receipt for the current schema contains `v4:` and the SHA-256 of the exact s
 5. [Site verification](../cli/src/lab/proof.rs) reuses the active diagnostic span or statement when possible. Otherwise it inserts a unique unknown macro and looks for the expected error at the corresponding translated byte position. Conditional or ambiguous sites can remain unverified. A clean audit requires its own evidence of activity.
 6. [Package selection](../cli/src/lab/scope.rs) follows the edited packages to their transitive workspace consumers. It uses Cargo metadata for path edges and can resolve ambiguous names and registry redirects from the lockfile. Trial ordering favors leaf crates. It only narrows the original check when its dependency and feature checks permit it. Changes affecting consumers outside the initial selection receive an additional compiler check. Success in a broader configuration cannot override failure under the requested configuration. Features, target triples, optional dependencies and external consumers outside the checks remain open questions.
 7. Up to 32 independent body edits in different functions can share a check. Signature changes, async functions and opaque return types are kept separate. The driver retries ambiguous groups in smaller sets and rechecks apparent successes after removing failed candidates. It matches diagnostics by package, message, code, file, translated primary offset and multiplicity. A matching error moved inside the same function can still refute a proposal.
-8. With `--verify-tests` the [test runner](../cli/src/lab/testing.rs) checks accepted edits individually, using `cargo test --no-fail-fast -p PACKAGE` for selected packages. The extra compiler check of other workspace consumers does **not** expand the test selection. The baseline can skip unbuildable packages. New failures and incomplete comparisons withhold apply numbers. Zero executed tests provide no behavioral evidence.
-9. [Apply](../cli/src/apply.rs) requires the local report, an independent local receipt and matching recorded inputs. `show` can display alternatives. `apply --dry-run` validates a compatible selection without compiling. An actual multi-selection or a single member of a batch triggers a fresh combined or individual check in scratch and repeats requested test verification. The tool stages each file and consumes the receipt before replacing files. See [local data and trust](../SECURITY.md) for rollback and concurrency limits.
+8. [Release and attribute checks](../cli/src/lab/guards.rs) decline changes to explicit `drop` and `forget` arguments and edits that could detach statement attributes. [Small observations](../cli/src/lab/local/measure.rs) can save an available scalar, length or emptiness result before a move. BorrowMap requires compiler evidence for the moved binding and limits supported receiver spellings. A [parameter proposal](../cli/src/lab/parameter.rs) follows the compiler’s definition note and checks direct call sites, including some methods and module boundaries. It does not resolve every trait call.
+9. [Configuration checks](../cli/src/lab/config.rs) compile relevant gated edits and feature-sensitive API changes with independent default settings for affected members. A regression or inconclusive check blocks that choice. Unchanged baseline errors remain visible. Editing a complementary branch also needs a probe inside the active branch. A successful check does not cover every flag combination.
+10. [Blocked dependents](../cli/src/lab/companion.rs) can prompt a joint trial of body changes to separate functions. The result has one patch ID and one number for all components. When a downstream error becomes visible for the first time, BorrowMap can check the original signatures with diverging stub bodies in scratch. It requires the same downstream diagnostic in that control. A matching error is reported as `newly_visible`, with a review tier. The control never runs tests or applies the stubs. It declines opaque returns, signature changes and other ambiguous cases.
+11. [Test verification](../cli/src/lab/testing.rs) is optional. Read the [execution rules](#test-verification) below. A green compiler result can coexist with a blocked test result.
+12. [Apply](../cli/src/apply.rs) requires the local report, an independent local receipt and matching recorded inputs. `show` reads the saved evidence, including stale, applied and review-only diffs. `apply --dry-run` checks selection, recorded input hashes, paths and write eligibility. Both omit compilation. An actual multi-selection or a single member of a batch triggers a fresh combined or individual check in scratch and repeats requested tests. A solo choice already verified on its own can use the saved evidence.
+13. [Recovery](../cli/src/apply/recovery.rs) stages the source changes, last-apply record, forward patch and updated report. A successful apply makes the report read-only. `undo` matches the post-apply file hash or unique, exact changed lines with an unchanged boundary or neighbor. A conflict in any file refuses the operation. Later analysis retains the last undo slot. Undo after reanalysis marks that newer report stale. See [local data and trust](../SECURITY.md) for rollback and concurrency limits.
+
+## Test verification
+
+Use `--verify-tests` only with trusted projects. [Examples and policy](../cli/README.md#decide-which-tests-can-run) explain the execution risk. The [runner](../cli/src/runner.rs) owns a process group or Windows job. It drains output while checking for cancellation and limits each Cargo test command to 300 seconds by default. `--test-timeout` accepts 1 through 86400 seconds. A timeout blocks the comparison and skips remaining test commands. It cannot reverse external effects.
+
+- `selected` is the default. `affected` intersects the chosen members with each candidate’s edited crates and dependents. Its baseline uses the union. `workspace` explicitly expands to the workspace except for excluded members. Workspace metadata can exclude packages and named targets. A protected target normally excludes its containing package. Unit-only execution can still run library and binary units if the excluded target is an integration test, bench or example with no matching unit target.
+- [Selection](../cli/src/lab/testing/selection.rs) runs one unified `cargo test --no-fail-fast --message-format=json` per ordinary phase. The baseline omits the packages that could not build and their transitive workspace consumers. A smaller package set can require projecting qualified features. The report lists omitted features and compares workspace feature evidence from test artifacts with the compiler trial. A lost feature in an observed dependency blocks the result. Cargo target-specific and host-only features may differ. These checks are bounded observations.
+- Explicit `--tests` and `--all-targets` target selectors omit doctests in ordinary Cargo. When verification is requested, BorrowMap includes an extra `--doc` pass for eligible libraries. Workspaces with examples can use `--tests` and `--doc` to avoid building unrelated example binaries. Specific selectors and `--unit-only` restrict coverage and are reported. This changes neither Cargo’s `required-features` nor which tests the project marks ignored.
+- [Test evidence](../cli/src/lab/testing/evidence.rs) connects compiler artifacts to Cargo’s target headers and reads individual libtest results and totals. A doctest includes its package, path, item and translated line through the exact byte edits. This distinguishes examples on the same item. Ambiguous identities, unparseable summaries and incomplete builds block comparison. A successful non-libtest harness can have no individual counts. Human-readable Cargo and libtest headers can change with toolchain versions.
+- New failures, missing previously executed tests within scope, timeouts, an edited crate outside the test selection, affected policy exclusions and incomplete comparisons withhold the number. Previously failing cases remain visible. The first failing test in a formerly unbuildable package is treated conservatively as new. `ran` counts harnesses by package. `exercised` lists packages with executed cases or a custom harness. Empty or ignored-only suites provide no direct passing tests. No test result proves that a particular line executed.
 
 ## How to read an alternative
 
@@ -25,11 +39,15 @@ The receipt for the current schema contains `v4:` and the SHA-256 of the exact s
 | `check` | `ok` resolved the target under the recorded checks. `partial` uncovered a related error. `rejected` failed the trial. `unverified` lacks adequate evidence. |
 | `tier` | `local` is a lower-risk candidate. `review` calls for extra judgment about effects, APIs, synchronization or another hazard. `blocked` cannot be applied, including a compiling change with a new test failure. |
 | `number` | A positive integer grants a selection in **this report**. Missing means preview or advice only. Always check `check` and `tier` as well. |
+| `review_id`, `advisory` | `r1` etc. identify read-only patches for `show`. An advisory signature audit has an inspectable `patch` and empty `edits`. |
 | `verified_solo`, `batch` | Whether this compiler trial ran alone and how many changes shared the run. Absence provides no such evidence. |
 | `remaining_basis = observed` | `remaining` counts other observed errors in this trial. |
 | `remaining_basis = checked_plus_unchecked_baseline` | `remaining` combines the observed count with original errors outside a narrowed check. |
 | `remaining_basis = baseline_outside_function` | `remaining` counts original errors outside the targeted function. `batch_remaining` describes the group result. Neither predicts the exact result of applying this change alone. |
-| `scope`, `verified_dependents`, `unchecked_dependents` | Human-readable trial scope, successfully compiled affected members including the edited package, and affected members lacking compiler evidence. A failed package is distinct from an unobserved one. |
+| `scope`, `verified_dependents`, `failed_dependents`, `unchecked_dependents` | Trial scope, compiled affected members, failing members and members with no evidence. A numbered change cannot have unchecked dependents. |
+| `configuration_checks`, `newly_visible` | Extra default-feature results and downstream failures independently observed with original signatures. |
+| `new_warnings` | Warnings first seen on this trial. High-risk lints including `dropping_references` and `unused_must_use` block a change. Other warnings prompt review. Newly visible `dead_code` is retained in JSON. |
+| `components` | Individual changes represented by one `Combined` patch. Inspect every cost before applying once. |
 | `proof`, `error`, `new_errors` | Display summary and optional details. Use the structured fields for logic. |
 
 A test failure can coexist with `check: "ok"`. The CLI and HTML put numbered local candidates first, then numbered review candidates, then unnumbered attempts. An unnumbered alternative is never the default applicable edit. A patch repeated under multiple diagnostics shares one `patch_id` and one number. `addresses` lists the run-local findings it targets. Do not apply a repeated patch twice.
@@ -42,7 +60,7 @@ A potential public library signature change is a review decision even if all kno
 
 | `class` | Examples |
 | --- | --- |
-| 0 | Borrow, project a reference, adjust binding mutability |
+| 0 | Borrow, project a reference, save a small observation, adjust binding mutability |
 | 1 | Shorten a scope, change ordering, move a capture |
 | 2 | Change a signature, access one field, review an unclassified compiler edit |
 | 3 | Take a value, save an input, split or filter a collection |
@@ -53,25 +71,31 @@ A potential public library signature change is a review decision even if all kno
 
 ## Machine interface
 
-Run `cargo borrowmap --json -- --offline` in a trusted workspace. Stdout carries a single UTF-8 object that matches `target/borrowmap/latest.json`. Exit `0` denotes a clean baseline, `1` ownership errors, `3` other compiler errors alone and `2` an invocation or tool failure. Handle `2` before parsing. A clean audit can return `0` with advisory findings. Test results are separate. `--tests` **before** the separator is a compatibility alias for `--verify-tests`. `-- --tests` selects Cargo test targets for compilation.
+Run `cargo borrowmap --json --offline` in a trusted workspace. Stdout carries a single UTF-8 object that matches `target/borrowmap/latest.json`. Exit `0` denotes a clean baseline, `1` ownership errors, `3` other compiler errors alone and `2` an invocation or tool failure. Analysis interrupted with Ctrl-C returns `130`. Only parse reports from `0`, `1` or `3`. A clean audit can return `0` with advisory findings. A clean check can return `0` with a failing test baseline. Inspect test evidence separately and retain `cargo test` as the CI gate. `--tests` **before** the separator is a deprecated alias for `--verify-tests`. `-- --tests` selects Cargo test targets for compilation.
 
 | JSON path | Meaning |
 | --- | --- |
 | `schema`, `version`, `report_id` | Both numeric fields equal 4. The 16-character report ID pins a selection via `--report ID`. Use `cargo borrowmap --version` for the installed package version. |
 | `workspace`, `timestamp`, `git` | Local absolute root, Unix seconds and optional snapshot of Git HEAD and tracked dirty state. This is a snapshot, with no live editor connection. |
 | `by.judge`, `by.version`, `by.command`, `by.check` | Judge, compiler version, display invocation and actual baseline check. Never execute strings copied from a downloaded report. |
-| `invocation`, `inputs` | Relative working directory, Cargo flags and test preference. Recorded relative inputs map to SHA-256 or null for a tracked absence. |
+| `selection` | Effective Cargo selection, known and inactive features, omitted packages, targets, profile and widening hints. When `exact` is false the member list cannot be resolved precisely. |
+| `invocation`, `inputs` | Relative working directory, Cargo flags, optional profile, test scope, unit-only flag and timeout. Recorded relative inputs map to SHA-256 or null for a tracked absence. |
 | `ok`, `baseline`, `seeded_units` | Baseline success, `workspace-locked` or `scratch`, and count of copied registry units. |
+| `retained_units`, `scratch_bytes` | Registry units copied for persistent reuse and estimated retained scratch bytes when available. |
+| `application` | Optional read-only state (`applied`, `undone`, `forgotten` or `stale`) and original applied numbers. A saved number is not sufficient authorization. |
 | `packages`, `compiled_packages`, `failed_packages` | Member names, observed compiler artifacts and package failures in the baseline. |
 | `cases[]`, `other[]` | Ownership findings or audit entries, and separate compiler errors. |
 | `id`, `code`, `title`, `kind`, `package`, `function` | Run-local finding ID, optional compiler code (may be empty), message, category, package and optional function. |
-| `pins[]`, `suggestions[]`, `rendered`, `lens`, `guidance` | Source evidence, structured replacements, diagnostic, optional signature evidence and fallback advice. Locations are one-based. |
+| `pins[]`, `suggestions[]`, `rendered`, `lens`, `borrow_hint`, `guidance` | Source evidence, structured replacements, diagnostic, optional signature evidence and fallback advice. Locations are one-based. |
 | `fixes[]`, `omitted_candidates` | Ordered alternatives and optional count beyond the candidate budget. |
 | `fixes[].origin`, `kind`, `family`, `class`, `cost` | Proposal source, transformation kind, generator group, edit class and readable description. |
 | `modified_files`, `patch`, `edits[]` | Affected paths, unified diff and exact edits in source order. Each edit includes file, line, column (`col`), original-file SHA-256 (`hash`), `before`, `replacement` and a zero-based half-open UTF-8 byte interval `[start, end)`. |
 | `tests`, `fixes[].tests` | Optional baseline summary, failures and skipped packages, plus per-change evidence including new failures or incomplete runs. |
+| `by_kind`, `targets`, `active_features` | Counts of passed, failed and ignored cases by kind and target, with feature evidence for observed workspace artifacts. |
+| `selected`, `protected`, `ran`, `exercised`, `empty_edited` | Requested test packages, workspace exclusions, observed harnesses, direct case or custom-harness execution and edited packages with empty harnesses. |
+| `new_failure_details`, `existing_failure_details`, `missing`, `lost_features` | Each failure has a package, source, kind, target, name and ID. Missing cases and lost features need investigation. |
 | `trace[]` | Purpose, display command, elapsed milliseconds and exit success for subprocess checks. |
-| `audit`, `examined`, `cases[].category` | Optional clean-build audit marker, attempted site count and category. Signature observations remain advisory. |
+| `audit`, `examined`, `audit_counts`, `audit_diff`, `cases[].category` | Optional audit marker, attempted sites, finding and omission totals, tracked-only Git scope and category. Signature observations remain advisory. |
 
 For a read-only consumer, use a command such as the following in a trusted checkout.
 
@@ -85,6 +109,8 @@ if run.returncode not in (0, 1, 3):
 report = json.loads(run.stdout)
 if report.get("schema") != 4:
     raise SystemExit("Unsupported BorrowMap report")
+if report.get("application"):
+    raise SystemExit("Read-only report")
 for case in report["cases"]:
     best = next((f for f in case["fixes"] if f["check"] == "ok"
                  and f["tier"] in ("local", "review") and f.get("number")), None)

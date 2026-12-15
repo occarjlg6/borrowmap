@@ -7,6 +7,37 @@
     "schema": {"const": 4},
     "baseline": {"enum": ["workspace-locked", "scratch"]},
     "seeded_units": {"$ref": "#/$defs/count"},
+    "retained_units": {"$ref": "#/$defs/count"},
+    "scratch_bytes": {"$ref": "#/$defs/count"},
+    "selection": {
+      "type": "object",
+      "required": ["selected", "exact", "omitted", "features", "effective"],
+      "properties": {
+        "selected": {"$ref": "#/$defs/names"},
+        "exact": {"type": "boolean"},
+        "omitted": {"$ref": "#/$defs/names"},
+        "features": {"type": "string"},
+        "available_features": {"$ref": "#/$defs/names"},
+        "inactive_features": {"$ref": "#/$defs/names"},
+        "targets": {"$ref": "#/$defs/names"},
+        "hints": {"$ref": "#/$defs/names"},
+        "profile": {"type": ["string", "null"]},
+        "manifest_path": {"type": ["string", "null"]},
+        "manifest_suffix": {"type": "string"},
+        "effective": {"type": "string"}
+      }
+    },
+    "application": {
+      "type": "object",
+      "required": ["state", "numbers"],
+      "properties": {
+        "state": {"enum": ["applied", "undone", "forgotten", "stale"]},
+        "numbers": {"type": "array", "items": {"$ref": "#/$defs/position"}},
+        "timestamp": {"$ref": "#/$defs/count"}
+      }
+    },
+    "warnings": {"type": "array", "items": {"type": "object"}},
+    "active_features": {"$ref": "#/$defs/featureSets"},
     "version": {"const": 4},
     "timestamp": {"$ref": "#/$defs/count"},
     "ok": {"type": "boolean"},
@@ -35,14 +66,32 @@
     "other": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
     "audit": {"type": "boolean"},
     "examined": {"$ref": "#/$defs/count"},
+    "audit_counts": {
+      "type": "object",
+      "required": ["sites", "findings", "unconfirmed", "other"],
+      "additionalProperties": {"$ref": "#/$defs/count"}
+    },
+    "audit_diff": {
+      "type": "object",
+      "required": ["revision", "tracked_only", "untracked_rust"],
+      "properties": {
+        "revision": {"type": "string"},
+        "tracked_only": {"const": true},
+        "untracked_rust": {"$ref": "#/$defs/count"}
+      }
+    },
     "tests": {
       "type": "object",
+      "$ref": "#/$defs/suite",
       "required": ["summary", "passed", "failures", "skipped", "incomplete"],
       "properties": {
         "summary": {"type": "string"},
         "passed": {"$ref": "#/$defs/count"},
         "failures": {"$ref": "#/$defs/names"},
         "skipped": {"$ref": "#/$defs/names"},
+        "passing": {"$ref": "#/$defs/names"},
+        "ignored_tests": {"$ref": "#/$defs/names"},
+        "failure_details": {"$ref": "#/$defs/testFailures"},
         "incomplete": {"type": "boolean"}
       }
     },
@@ -55,6 +104,7 @@
           "command": {"type": "string"},
           "purpose": {"type": "string"},
           "ms": {"$ref": "#/$defs/count"},
+          "timed_out": {"type": "boolean"},
           "ok": {"type": "boolean"}
         }
       }
@@ -67,7 +117,15 @@
     "invocation": {
       "type": "object",
       "required": ["cwd", "flags", "tests"],
-      "properties": {"cwd": {"type": "string"}, "flags": {"$ref": "#/$defs/names"}, "tests": {"type": "boolean"}}
+      "properties": {
+        "cwd": {"type": "string"},
+        "flags": {"$ref": "#/$defs/names"},
+        "tests": {"type": "boolean"},
+        "profile": {"type": ["string", "null"]},
+        "test_scope": {"$ref": "#/$defs/testScope"},
+        "unit_only": {"type": "boolean"},
+        "test_timeout": {"type": "integer", "minimum": 1, "maximum": 86400}
+      }
     },
     "compiled_packages": {"$ref": "#/$defs/names"}
   },
@@ -75,6 +133,64 @@
     "count": {"type": "integer", "minimum": 0},
     "position": {"type": "integer", "minimum": 1},
     "names": {"type": "array", "items": {"type": "string"}},
+    "testScope": {"enum": ["selected", "affected", "workspace"]},
+    "featureSets": {"type": "object", "additionalProperties": {"$ref": "#/$defs/names"}},
+    "counts": {
+      "type": "object",
+      "required": ["passed", "failed", "ignored"],
+      "properties": {
+        "passed": {"$ref": "#/$defs/count"},
+        "failed": {"$ref": "#/$defs/count"},
+        "ignored": {"$ref": "#/$defs/count"}
+      }
+    },
+    "testTarget": {
+      "type": "object",
+      "required": ["package", "kind", "file", "target"],
+      "properties": {
+        "package": {"type": "string"},
+        "kind": {"enum": ["unit", "integration", "doc", "custom", "bench", "example"]},
+        "file": {"type": "string"},
+        "target": {"type": "string"}
+      }
+    },
+    "testFailures": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/testTarget",
+        "required": ["id", "name"],
+        "properties": {"id": {"type": "string"}, "name": {"type": "string"}}
+      }
+    },
+    "suite": {
+      "properties": {
+        "scope": {"$ref": "#/$defs/testScope"},
+        "active_features": {"$ref": "#/$defs/featureSets"},
+        "selected": {"$ref": "#/$defs/names"},
+        "protected": {"$ref": "#/$defs/names"},
+        "ran": {"$ref": "#/$defs/names"},
+        "exercised": {"$ref": "#/$defs/names"},
+        "edited": {"$ref": "#/$defs/names"},
+        "empty_edited": {"$ref": "#/$defs/names"},
+        "outside_selection": {"$ref": "#/$defs/names"},
+        "untested_dependents": {"$ref": "#/$defs/names"},
+        "notes": {"$ref": "#/$defs/names"},
+        "errors": {"$ref": "#/$defs/names"},
+        "custom": {"$ref": "#/$defs/names"},
+        "doc_requested": {"type": "boolean"},
+        "timed_out": {"type": "boolean"},
+        "passed": {"$ref": "#/$defs/count"},
+        "ignored": {"$ref": "#/$defs/count"},
+        "by_kind": {"type": "object", "additionalProperties": {"$ref": "#/$defs/counts"}},
+        "targets": {
+          "type": "array",
+          "items": {
+            "allOf": [{"$ref": "#/$defs/testTarget"}, {"$ref": "#/$defs/counts"}],
+            "properties": {"custom_unparsed": {"type": "boolean"}}
+          }
+        }
+      }
+    },
     "finding": {
       "type": "object",
       "required": ["id", "package", "kind", "code", "title", "pins", "fixes", "suggestions"],
@@ -89,6 +205,17 @@
         "rendered": {"type": ["string", "null"]},
         "category": {"enum": ["copy", "private", "public"]},
         "guidance": {"type": "string"},
+        "borrow_hint": {
+          "type": "object",
+          "required": ["file", "line", "function", "parameter", "type"],
+          "properties": {
+            "file": {"type": "string"},
+            "line": {"$ref": "#/$defs/position"},
+            "function": {"type": "string"},
+            "parameter": {"type": "string"},
+            "type": {"type": "string"}
+          }
+        },
         "lens": {
           "type": "object",
           "required": ["callee", "argument", "result_borrows_from", "experiment"],
@@ -172,12 +299,49 @@
         "new_errors": {"type": "array"},
         "error": {"type": ["null", "string"]},
         "number": {"$ref": "#/$defs/position"},
+        "review_id": {"type": "string", "pattern": "^r[1-9][0-9]*$"},
+        "advisory": {"type": "string"},
+        "compiler_proof": {"type": "string"},
+        "checked_features": {"$ref": "#/$defs/featureSets"},
+        "new_warnings": {"type": "array", "items": {"type": "object"}},
+        "failed_dependents": {"$ref": "#/$defs/names"},
+        "newly_visible": {"type": "array", "items": {"type": "object"}},
+        "components": {
+          "type": "array", "minItems": 2,
+          "items": {"type": "object", "required": ["title", "kind", "cost", "diagnostic", "dimensions"]}
+        },
+        "configuration_checks": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["package", "command", "features", "result"],
+            "properties": {
+              "package": {"type": "string"},
+              "command": {"type": "string"},
+              "features": {"const": "default"},
+              "result": {"enum": ["passed", "existing_errors", "regression", "incomplete"]}
+            }
+          }
+        },
         "patch": {"type": "string"},
         "edits": {"type": "array", "items": {"$ref": "#/$defs/edit"}},
         "tests": {
           "type": ["object", "null"],
           "required": ["before", "after", "new_failures", "incomplete"],
-          "properties": {"new_failures": {"$ref": "#/$defs/count"}, "incomplete": {"type": "boolean"}}
+          "$ref": "#/$defs/suite",
+          "properties": {
+            "new_failures": {"$ref": "#/$defs/count"},
+            "new_failure_details": {"$ref": "#/$defs/testFailures"},
+            "existing_failure_details": {"$ref": "#/$defs/testFailures"},
+            "before_failures": {"$ref": "#/$defs/names"},
+            "after_failures": {"$ref": "#/$defs/names"},
+            "before_errors": {"$ref": "#/$defs/names"},
+            "after_errors": {"$ref": "#/$defs/names"},
+            "before_skipped": {"$ref": "#/$defs/names"},
+            "after_skipped": {"$ref": "#/$defs/names"},
+            "lost_features": {"$ref": "#/$defs/names"},
+            "missing": {"$ref": "#/$defs/names"},
+            "incomplete": {"type": "boolean"}
+          }
         },
         "kind": {"type": "string", "minLength": 1},
         "tier": {"enum": ["local", "review", "blocked"]},
@@ -208,13 +372,27 @@
           "check": {"const": "ok"},
           "edits": {"minItems": 1},
           "patch": {"minLength": 1},
-          "tests": {"properties": {"incomplete": {"const": false}, "new_failures": {"const": 0}}},
+          "tests": {"properties": {
+            "incomplete": {"const": false}, "new_failures": {"const": 0},
+            "timed_out": {"const": false}, "outside_selection": {"maxItems": 0},
+            "missing": {"maxItems": 0}, "lost_features": {"maxItems": 0},
+            "new_failure_details": {"maxItems": 0}
+          }},
+          "configuration_checks": {"items": {"properties": {"result": {"enum": ["passed", "existing_errors"]}}}},
           "tier": {"enum": ["local", "review"]},
           "unchecked_dependents": {"maxItems": 0}
         },
         "required": ["scope", "verified_solo", "batch", "verified_dependents", "unchecked_dependents", "remaining_basis", "remaining"]
       },
-      "allOf": [{"if": {"required": ["number", "batch"], "properties": {"batch": {"minimum": 2}}}, "then": {"required": ["batch_remaining"], "properties": {"verified_solo": {"const": false}, "remaining_basis": {"const": "baseline_outside_function"}}}}]
+      "allOf": [
+        {
+          "if": {"required": ["review_id"]},
+          "then": {
+            "not": {"required": ["number"]},
+            "properties": {"tier": {"const": "blocked"}, "check": {"const": "ok"}, "patch": {"minLength": 1}}
+          }
+        },
+        {"if": {"required": ["number", "batch"], "properties": {"batch": {"minimum": 2}}}, "then": {"required": ["batch_remaining"], "properties": {"verified_solo": {"const": false}, "remaining_basis": {"const": "baseline_outside_function"}}}}]
     },
     "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
   }
