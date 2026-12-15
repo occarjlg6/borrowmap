@@ -1,7 +1,9 @@
 //! Optional execution judge. Run one unified Cargo selection per phase.
 //! Keep missing baselines, incomplete verification, and failing tests distinct.
 mod evidence;
+mod policy;
 mod selection;
+pub(super) use policy::announce;
 
 use super::{name, scope::Packages, Candidate, Lab, Result};
 use cargo_borrowmap::list;
@@ -28,8 +30,20 @@ pub(super) fn run(
                 .push("No affected packages in the selection.".into());
         }
     }
+    let protected: Packages = suite
+        .selected
+        .intersection(&policy::excluded(ctx)?)
+        .cloned()
+        .collect();
     suite.skipped = suite.selected.intersection(skipped).cloned().collect();
-    let run: Packages = suite.selected.difference(skipped).cloned().collect();
+    suite.skipped.extend(protected.iter().cloned());
+    let run: Packages = suite.selected.difference(&suite.skipped).cloned().collect();
+    if !protected.is_empty() {
+        suite.notes.push(format!(
+            "Workspace test policy excluded {}.",
+            protected.iter().cloned().collect::<Vec<_>>().join(", ")
+        ));
+    }
     let mut edited = Packages::new();
     let mut affected = Packages::new();
     if let Some(c) = candidate {
@@ -117,6 +131,16 @@ pub(super) fn run(
         .filter(|p| !suite.ran.contains(*p))
         .cloned()
         .collect::<Vec<_>>();
+    let withheld = affected
+        .intersection(&protected)
+        .cloned()
+        .collect::<Vec<_>>();
+    if !withheld.is_empty() {
+        suite.errors.push(format!(
+            "Affected package excluded by workspace test policy: {}.",
+            withheld.join(", ")
+        ));
+    }
     if !absent.is_empty() && suite.errors.is_empty() {
         suite.errors.push(format!(
             "No test target ran for edited package {}. Check the target selectors.",
@@ -129,6 +153,7 @@ pub(super) fn run(
             .push("No matching test harnesses ran in this selection.".into());
     }
     let mut result = suite.finish();
+    result["protected"] = json!(protected);
     result["scope"] = json!(ctx.opt.test_scope.as_str());
     result["outside_selection"] = json!(outside);
     result["untested_dependents"] = json!(untested);
@@ -233,7 +258,7 @@ pub(super) fn delta(before: &Value, after: &Value, c: &Candidate) -> Value {
         "before_skipped":before["skipped"],"after_skipped":after["skipped"],
         "before_errors":before["errors"],"after_errors":after["errors"],"errors":errors,
         "scope":after["scope"],"by_kind":after["by_kind"],"targets":after["targets"],"custom":after["custom"],
-        "selected":after["selected"],"ran":after["ran"],"notes":after["notes"],"doc_requested":after["doc_requested"],
+        "selected":after["selected"],"ran":after["ran"],"protected":after["protected"],"notes":after["notes"],"doc_requested":after["doc_requested"],
         "timed_out":before["timed_out"]==true || after["timed_out"]==true,
         "outside_selection":after["outside_selection"],"untested_dependents":after["untested_dependents"],"edited":after["edited"]})
 }

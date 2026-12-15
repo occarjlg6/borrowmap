@@ -278,6 +278,24 @@ pub fn scope(selection: &Value, opt: &Options) {
     }
 }
 
+pub fn test_policy(passes: usize, count: usize, protected: &BTreeSet<String>) {
+    line("",&format!("Up to {passes} test pass{} across {count} package{}. Tests can change data and contact services.", if passes == 1 { "" } else { "es" }, if count == 1 {""} else {"s"}),"33");
+    if !protected.is_empty() {
+        line(
+            "  ",
+            &format!(
+                "Excluded by workspace test policy · {}",
+                protected
+                    .iter()
+                    .map(|p| clean(p))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            "33",
+        );
+    }
+}
+
 fn external(path: &str) -> bool {
     path.starts_with("/rustc/")
         || Path::new(path).is_absolute()

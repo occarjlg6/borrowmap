@@ -94,6 +94,19 @@ and may run tests repeatedly for the baseline and for each candidate.
   -- --tests               Compile test targets. With --verify-tests, BorrowMap
                            also runs doctests unless you restrict the targets.
 
+To prevent repeated execution of live-service tests, add workspace limits in
+the root Cargo.toml. Use exact package and target names.
+
+  [workspace.metadata.borrowmap.tests]
+  exclude-packages = ["live-payments"]
+  exclude-targets = ["gateway/remote_db"]
+
+A listed target excludes its entire package during verification. With
+--unit-only, a listed integration test, bench or example cannot run and does
+not exclude units. If an affected package is excluded, its fix is held for
+review. This policy limits test selection only. Build scripts, proc macros
+and eligible tests still run with your permissions.
+
 Unit, integration and documentation tests count separately. A failure that
 existed before the edit stays visible. New failures and incomplete comparisons
 withhold the apply number. Use show r1 to read the diff and the reason.

@@ -906,25 +906,6 @@ impl Lab<'_> {
         let mut cache = BTreeMap::new();
         let mut jobs = self.cases(report, &mut cache)?;
         let mut seen = 0;
-        if self.opt.tests {
-            let skipped = list(&report["failed_packages"])
-                .iter()
-                .map(|s| name(s).to_owned())
-                .collect();
-            let skipped = self.dependents(skipped);
-            let affected = (self.opt.test_scope == crate::args::TestScope::Affected).then(|| {
-                jobs.iter()
-                    .flat_map(|job| self.impact(&job.c))
-                    .collect::<scope::Packages>()
-            });
-            report["tests"] = testing::run(
-                self,
-                None,
-                &skipped,
-                affected.as_ref(),
-                "Tests before edits",
-            )?;
-        }
         let active = proof::live(self, &jobs, report, &cache)?;
         let mut unique: BTreeMap<String, usize> = BTreeMap::new();
         let mut work: Vec<Job> = Vec::new();
@@ -978,6 +959,27 @@ impl Lab<'_> {
         let total = list(&report["cases"]).len();
         let mut results = vec![Vec::<(u8, Value)>::new(); total];
         let test_count = work.iter().filter(|j| j.fix["check"] == "ok").count();
+        if self.opt.tests {
+            testing::announce(self, test_count)?;
+            let skipped = list(&report["failed_packages"])
+                .iter()
+                .map(|s| name(s).to_owned())
+                .collect();
+            let skipped = self.dependents(skipped);
+            let affected = (self.opt.test_scope == crate::args::TestScope::Affected).then(|| {
+                work.iter()
+                    .filter(|j| j.fix["check"] == "ok")
+                    .flat_map(|job| self.impact(&job.c))
+                    .collect::<scope::Packages>()
+            });
+            report["tests"] = testing::run(
+                self,
+                None,
+                &skipped,
+                affected.as_ref(),
+                "Tests before edits",
+            )?;
+        }
         let mut tested = 0;
         for job in work {
             let mut fix = job.fix;

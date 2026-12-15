@@ -571,3 +571,73 @@ pub fn hidden(){let s=String::new().as_str();println!("{s}");}
         .iter()
         .all(|f| f["newly_visible"].is_null() && f["number"].is_null()));
 }
+
+#[test]
+fn workspace_policy_prevents_excluded_tests_even_when_workspace_scope_is_requested() {
+    let dir = Project::new();
+    dir.put(
+        "Cargo.toml",
+        r#"[workspace]
+resolver="2"
+members=["base","client","live"]
+[workspace.metadata.borrowmap.tests]
+exclude-packages=["live"]
+exclude-targets=["client/remote_db"]
+"#,
+    );
+    let marker = dir.0.join("target/service-was-called");
+    let contact =
+        format!(r#"#[test] fn contact() {{ std::fs::write({marker:?}, "contact").unwrap(); }}"#);
+    dir.package("live", "live", "", &contact);
+    dir.package(
+        "base",
+        "base",
+        "",
+        r#"pub fn size(s:String)->usize {let _saved=s; s.len()}
+#[test] fn unit(){assert_eq!(size("hey".into()),3);}"#,
+    );
+    dir.package(
+        "client",
+        "client",
+        "[dependencies]\nbase={path='../base'}",
+        "#[test] fn local(){assert_eq!(base::size(String::new()),0);}",
+    );
+    dir.put("client/tests/remote_db.rs", &contact);
+    let r = dir.run(&["-p", "base", "--test-scope", "workspace"]);
+    assert_eq!(r["tests"]["protected"], json!(["client", "live"]));
+    let choice = &r["cases"][0]["fixes"][0];
+    assert!(choice["number"].is_null(), "{choice}");
+    assert!(choice["tests"]["errors"].to_string().contains("policy"));
+    assert!(!marker.exists());
+    let units = dir.run(&["--workspace", "--unit-only"]);
+    assert_eq!(units["tests"]["protected"], json!(["live"]));
+    let choice = &units["cases"][0]["fixes"][0];
+    assert_eq!(choice["number"], 1, "{choice}");
+    assert_eq!(choice["tests"]["ran"], json!(["base", "client"]));
+    assert!(!marker.exists());
+    dir.put(
+        "Cargo.toml",
+        r#"[workspace]
+resolver="2"
+members=["base","client","live"]
+[workspace.metadata.borrowmap.tests]
+exclude-targets=["client/misspelled"]
+"#,
+    );
+    let rejected = Command::new(env!("CARGO_BIN_EXE_cargo-borrowmap"))
+        .args(["--verify-tests", "--workspace", "--offline"])
+        .current_dir(&dir.0)
+        .output()
+        .unwrap();
+    assert_eq!(rejected.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("client/misspelled"));
+    assert!(!marker.exists());
+    // Positive control that the protected test would leave a marker.
+    let control = Command::new("cargo")
+        .args(["test", "--offline", "-p", "live", "--lib"])
+        .current_dir(&dir.0)
+        .output()
+        .unwrap();
+    assert!(control.status.success(), "{control:?}");
+    assert!(marker.exists());
+}
