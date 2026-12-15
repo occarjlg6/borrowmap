@@ -1,0 +1,49 @@
+{
+  "command": "python3 run.py --split all --output ../.cache/live/hard-all.json",
+  "corpus": "53397e0826cf61a3adac42ed3c5820c5c35413e6de2a8661ad4e326f83f20b2b",
+  "packages": 30,
+  "split": "all",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "verified": {
+    "diagnostics": 34,
+    "hints": 11,
+    "hints_passed": 9,
+    "errors_with_passing_hint": 9,
+    "references": 30
+  },
+  "binary": "161f7e7e5fc013502fd2892b3b847aeadbc986bdf9062bed1290780b8258ea7b",
+  "version": "cargo-borrowmap 0.4.0",
+  "runs": {
+    "default": {
+      "alone": {
+        "errors": 34,
+        "read": 34,
+        "offered": 26,
+        "cheapest": 16,
+        "worse": 1,
+        "new": 9,
+        "wait": 0.2147,
+        "accepted": 32,
+        "unrated": 7,
+        "matching_first": 11,
+        "no_offer_unexplained": 0
+      },
+      "together": {
+        "errors": 34,
+        "read": 34,
+        "offered": 26,
+        "cheapest": 16,
+        "worse": 1,
+        "new": 9,
+        "wait": 3.1362,
+        "accepted": 32,
+        "unrated": 7,
+        "matching_first": 11,
+        "no_offer_unexplained": 0
+      },
+      "offered_mismatches": 0
+    }
+  },
+  "rubric": "changed-tokens-v2"
+}

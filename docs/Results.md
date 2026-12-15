@@ -1,6 +1,6 @@
 # BorrowMap 0.3.0 evaluation
 
-See [the 0.4 review and verification](Review-0.4.md) for the next private build. The results below are the original 0.3 evaluation.
+For the current private build, see [the 0.4 measurements and review decisions](Review-0.4.md#checks-on-the-submitted-build) and [the reproducible archive](../bench/results/0.4.0/README.md). The results below are the original 0.3 evaluation.
 
 **Decision for the owner, 14–15 December 2026.** Try the private command on normal work. The strongest improvement was choosing a change that preserved the expected result. On 40 small compiler-derived examples with executable contracts, **37 first choices passed**, up from 18. On 20 separate examples derived from project changes, **18 passed**, up from 12. Neither set is a measure of success on a randomly chosen production workspace.
 

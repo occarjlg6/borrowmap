@@ -1,6 +1,6 @@
 # Does BorrowMap change a developer’s next edit?
 
-**The repository contains no participant results. Both decisions belong to Jose.** The [compiler benchmark](Results.md) measures which edits compile. Real use must establish whether developers gain enough information to reach for the command again.
+**The repository contains no participant results. Both decisions belong to Jose.** The [0.4 evaluation](Review-0.4.md#checks-on-the-submitted-build) measures which edits compile and which sample contracts pass. Real use must establish whether developers gain enough information to reach for the command again.
 
 ## Gate 1 · Two weeks in Jose’s own workflow
 
@@ -90,14 +90,25 @@ Repeated confusion about proof, failure to locate diffs or excessive abandonment
 
 ## Follow-up tasks for 0.4
 
-Keep the paired comparison above unchanged. Offer these optional exercises after the core session or in a separate study. A facilitator can use the [tutorial generator](../cli/README.md#how-to-run-the-projects) and [production generator](../bench/production/README.md). Provide a new copy for each person. Use only disposable offline fixtures, with no external credentials. Start a timer at the prompt, record first command, time to the first correct decision, recoveries, mistaken actions and the participant’s own explanation. Stop after ten minutes per task.
+Keep the paired comparison above unchanged. The two reviews proposed different group sizes. Keep the existing 15-person design and its thresholds to preserve comparability. Do not mix a follow-up session into the main time comparison. Offer these optional exercises after the core session or in a separate study. A facilitator can use the [tutorial generator](../cli/README.md#how-to-run-the-projects) and [production generator](../bench/production/README.md). Provide a new copy for each person. Use only disposable offline fixtures, with no external credentials. Start a timer at the prompt, record first command, time to the first correct decision, recoveries, mistaken actions and the participant’s own explanation. Stop after ten minutes per task.
 
 | Prompt | What counts as a successful decision |
 | --- | --- |
 | `greeting` · Fix the ownership error without copying the string. Add a comment, undo your repair and keep the comment. | The participant identifies the signature and caller together, checks the output and uses a reversible edit. They can explain the one-step limit. |
 | `stockroom` · A normal check was clean. The team reports a failure when they run all workspace features. Find it and decide whether the public API change was tested. | They notice which build they ran and which package owns the signature. A green check in one configuration does not settle the wider question. They find the saved profile or a matching explicit Cargo selection. |
 | `journal` · Two diagnostics in a library block a dependent. Fix both and verify the consumer. | They can tell which edit was verified jointly and name the consumer that was skipped before the change. |
+| `meter` · The first reading is needed after a second acquisition of the same lock. Preserve both readings. | The person saves the first value before release, explains why the second acquisition needs the first release and obtains `14`. Ask what borrowing the guard instead would do only after they commit to an answer. Never require running a change that may hang. |
+| [Tokio retry](../bench/production/README.md#try-the-async-repair-by-hand) · Keep the transfer available for a second attempt. A rejected request must leave no charge. | They can explain which task owns the payload on each attempt and check both configurations. Observe whether they accept a necessary copy. They identify the two missing baselines and the difference between SQLite commit and a mock service response. |
 | Generated 12-member workspace · Keep the old label, public contract and downstream tests intact. Which change passes and which test excludes each alternative? | They distinguish the new downstream doctest failure from 22 order failures, locate both identically named integration tests, and choose the copy with its allocation cost understood. |
-| Same workspace · The analysis is running longer than expected. Cancel it, reopen the previous change by ID and run a narrower check. | They recover the original evidence, read the scope of the second run, and catch feature loss where it occurs. |
+| [Twenty simultaneous errors](../bench/production/README.md#triage-20-independent-failures) · Find the rejected change that alters an existing ticket status. Fix that package and the greeting in one command. | They find `remembers_old_status` without coaching, locate both current numbers, preserve the ticket output, then undo both. They know the other 18 packages remain broken. |
+| Generated 12-member workspace · The analysis is running longer than expected. Cancel it, reopen the previous change by ID and run a narrower check. | They recover the original evidence, read the scope of the second run, and catch feature loss where it occurs. |
 
 Ask which evidence the developer would still want before shipping. Record a misleading green result, any accidental edit or any belief that a smaller selection exercised the full workspace as a separate safety incident. Treat missed commands, ambiguous labels and repeated flag lookups as usability failures even when the final answer is correct. Keep actual study results separate from automated fixture timings.
+
+### Score recovery and scope separately
+
+For one fixed follow-up per person, use `greeting` with the same initial patch. Let each participant add a comment in their editor. Start the recovery timer after saving that comment and asking them to restore the previous program while keeping the comment. Stop when the file agrees with the original plus the comment. Time out at 60 seconds. Record the chosen recovery mechanism and any loss of other edits, including work recovered with Git. A proposed target is 14 of 15 unassisted successes. This threshold has no observed result yet.
+
+For the scope question, show the same saved reports to everyone. Use the complete profile once and the affected run with the missing `hub_routing/express` feature once, alternating order by session. Ask which packages compiled, which ran actual cases, which had no baseline and what the feature discrepancy means. Require all four parts for credit. Record every mistaken inference, including an answer that treats the passing count as proof of full coverage.
+
+Report the proportion of correct decisions and avoidable copies along with times. The proposed 20% median time reduction is an exploratory benchmark until a pilot establishes variability. Report the paired distribution and abandonment rate even when the point estimate looks favorable. Keep the original voluntary return threshold and the requirement for zero silent regressions.

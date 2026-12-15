@@ -1,0 +1,257 @@
+{
+  "command": "python3 bench/everyday/confirm.py --report bench/.cache/dev-0.3.0.json",
+  "binary": "c9bcd02046852c4ce71e1027673d4fc2df7715a9eee038a105372bdc0a484c4d",
+  "rubric": "changed-tokens-v2",
+  "versions": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+  },
+  "split": "dev",
+  "overall": {
+    "all_families": {
+      "offered": 410,
+      "reference": 365,
+      "clean": 409,
+      "clean_cheapest": 405,
+      "clean_new": 61,
+      "compiler_hint": 40,
+      "additional_check": 5,
+      "remaining": 1,
+      "remaining_multi_error": 1
+    },
+    "projected_hints": {
+      "offered": 396,
+      "compiler_hint": 87,
+      "clean": 386,
+      "clean_cheapest": 345,
+      "reference": 309,
+      "remaining": 10,
+      "remaining_multi_error": 10
+    }
+  },
+  "targets": {
+    "just": {
+      "all_families": {
+        "offered": 57,
+        "reference": 53,
+        "clean": 57,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 57,
+        "clean_new": 11,
+        "compiler_hint": 3,
+        "additional_check": 1
+      },
+      "projected_hints": {
+        "offered": 55,
+        "compiler_hint": 12,
+        "clean": 55,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 46,
+        "clean_new": 0,
+        "reference": 43
+      }
+    },
+    "hyperfine": {
+      "all_families": {
+        "offered": 17,
+        "reference": 10,
+        "clean": 17,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 16,
+        "clean_new": 7,
+        "compiler_hint": 7
+      },
+      "projected_hints": {
+        "offered": 15,
+        "compiler_hint": 12,
+        "clean": 15,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 9,
+        "clean_new": 0,
+        "reference": 3
+      }
+    },
+    "syn": {
+      "all_families": {
+        "offered": 109,
+        "reference": 108,
+        "clean": 109,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 109,
+        "clean_new": 2,
+        "compiler_hint": 1
+      },
+      "projected_hints": {
+        "offered": 109,
+        "reference": 106,
+        "clean": 109,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 107,
+        "clean_new": 0,
+        "compiler_hint": 3
+      }
+    },
+    "regex-syntax": {
+      "all_families": {
+        "offered": 6,
+        "reference": 6,
+        "clean": 6,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 6,
+        "clean_new": 3
+      },
+      "projected_hints": {
+        "offered": 6,
+        "reference": 3,
+        "clean": 6,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 3,
+        "clean_new": 0,
+        "compiler_hint": 3
+      }
+    },
+    "regex-automata": {
+      "all_families": {
+        "offered": 46,
+        "compiler_hint": 9,
+        "clean": 46,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 45,
+        "clean_new": 4,
+        "reference": 37
+      },
+      "projected_hints": {
+        "offered": 46,
+        "compiler_hint": 13,
+        "clean": 46,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 41,
+        "clean_new": 0,
+        "reference": 33
+      }
+    },
+    "tokio": {
+      "all_families": {
+        "offered": 48,
+        "reference": 44,
+        "clean": 48,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 48,
+        "clean_new": 2,
+        "compiler_hint": 4
+      },
+      "projected_hints": {
+        "offered": 46,
+        "reference": 42,
+        "clean": 46,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 46,
+        "clean_new": 0,
+        "compiler_hint": 4
+      }
+    },
+    "tower": {
+      "all_families": {
+        "offered": 35,
+        "reference": 32,
+        "clean": 35,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 34,
+        "clean_new": 2,
+        "compiler_hint": 2,
+        "additional_check": 1
+      },
+      "projected_hints": {
+        "offered": 32,
+        "reference": 30,
+        "clean": 32,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 32,
+        "clean_new": 0,
+        "compiler_hint": 2
+      }
+    },
+    "hyper": {
+      "all_families": {
+        "offered": 20,
+        "compiler_hint": 1,
+        "clean": 19,
+        "remaining": 1,
+        "remaining_multi_error": 1,
+        "clean_cheapest": 19,
+        "clean_new": 2,
+        "reference": 19
+      },
+      "projected_hints": {
+        "offered": 19,
+        "compiler_hint": 2,
+        "clean": 18,
+        "remaining": 1,
+        "remaining_multi_error": 1,
+        "clean_cheapest": 17,
+        "clean_new": 0,
+        "reference": 17
+      }
+    },
+    "h2": {
+      "all_families": {
+        "offered": 24,
+        "reference": 20,
+        "clean": 24,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 23,
+        "clean_new": 1,
+        "compiler_hint": 3,
+        "additional_check": 1
+      },
+      "projected_hints": {
+        "offered": 23,
+        "reference": 20,
+        "clean": 23,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 22,
+        "clean_new": 0,
+        "compiler_hint": 3
+      }
+    },
+    "clap_builder": {
+      "all_families": {
+        "offered": 48,
+        "compiler_hint": 10,
+        "clean": 48,
+        "remaining": 0,
+        "remaining_multi_error": 0,
+        "clean_cheapest": 48,
+        "clean_new": 27,
+        "reference": 36,
+        "additional_check": 2
+      },
+      "projected_hints": {
+        "offered": 45,
+        "compiler_hint": 33,
+        "clean": 36,
+        "remaining": 9,
+        "remaining_multi_error": 9,
+        "clean_cheapest": 22,
+        "clean_new": 0,
+        "reference": 12
+      }
+    }
+  }
+}

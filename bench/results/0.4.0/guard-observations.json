@@ -1,0 +1,385 @@
+{
+  "before": "76deb9dac6ee16ebd9ce3cd4230d55029001075d",
+  "after": "25cbf57c393d4a20d2d313728fe699e5667d0038",
+  "cases": {
+    "alias": {
+      "main_rs_sha256": "53e2b914e33ef48b2479e11cbcbdd3586ac66210a10730a511cde2fa563af6df",
+      "before": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ],
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "argument": {
+      "main_rs_sha256": "54b3ddbf1971b52a9cde946477489f5fe84e55aa615512fc064041301fae1024",
+      "before": null,
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "drop_item": {
+      "main_rs_sha256": "30a6e49b591b0e6fbc9a788e6bb1f9ff6b4351a0165ffb67353ecb3652da160d",
+      "before": null,
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "function_variable": {
+      "main_rs_sha256": "840530078573c79a95d976148904cd2895986c3da9228517079cf328f2b9a1f0",
+      "before": [
+        {
+          "number": 1,
+          "kind": "Borrow",
+          "tier": "local",
+          "resource_still_held": true,
+          "passed_when_tested": 0,
+          "failures_when_tested": 1,
+          "offered_when_tested": false
+        },
+        {
+          "number": 2,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ],
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "helper": {
+      "main_rs_sha256": "ec486ac6793784d1d9f5596bd452e616d875cff27f75c860434f26f4b2196a63",
+      "before": [
+        {
+          "number": 1,
+          "kind": "Borrow",
+          "tier": "local",
+          "resource_still_held": true,
+          "passed_when_tested": 0,
+          "failures_when_tested": 1,
+          "offered_when_tested": false
+        },
+        {
+          "number": 2,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ],
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "imported": {
+      "main_rs_sha256": "edf9cb70e0ef8e9dfae4b03deda2a9d8b5ba543f0f9d6b9f84add29dfa10799a",
+      "before": [
+        {
+          "number": 1,
+          "kind": "Borrow",
+          "tier": "local",
+          "resource_still_held": true,
+          "passed_when_tested": 0,
+          "failures_when_tested": 1,
+          "offered_when_tested": false
+        },
+        {
+          "number": 2,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ],
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "local_rename": {
+      "main_rs_sha256": "be874d7bfb2fdb7a93794ca08cf44464ab095751bad6b3626bc4bab14c0bc99e",
+      "before": null,
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "nested": {
+      "main_rs_sha256": "10f442f5f9f59e87159564bd5cd7a66946e6826aef61f159b2efa35af188f668",
+      "before": [
+        {
+          "number": 1,
+          "kind": "Borrow",
+          "tier": "local",
+          "resource_still_held": true,
+          "passed_when_tested": 0,
+          "failures_when_tested": 1,
+          "offered_when_tested": false
+        },
+        {
+          "number": 2,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ],
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "ordinary": {
+      "main_rs_sha256": "4230a298945cde89fb2f850b914b2ac81a929ac6ddbb4c1d014cf544e77c75c1",
+      "before": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ],
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "owned_container": {
+      "main_rs_sha256": "a0b6aadbcf25a0465be199d51b8142314172ae6b55f298973e202dabb57f7449",
+      "before": null,
+      "after": []
+    },
+    "prelude_macro": {
+      "main_rs_sha256": "a49b7652f54faccd8cb05e0f328944026b3e54a85b52f479ebcf8831432430c5",
+      "before": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ],
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "qualified": {
+      "main_rs_sha256": "fdc985e7381de004aa41d757c6c906a4d6e7058c7c433694241053410adeb1f6",
+      "before": [
+        {
+          "number": 1,
+          "kind": "Borrow",
+          "tier": "local",
+          "resource_still_held": true,
+          "passed_when_tested": 0,
+          "failures_when_tested": 1,
+          "offered_when_tested": false
+        },
+        {
+          "number": 2,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ],
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "raw": {
+      "main_rs_sha256": "025241400891c3ccce7600fa7686814cb2d70bc1229d60af4e112b34c8ae000e",
+      "before": [
+        {
+          "number": 1,
+          "kind": "Borrow",
+          "tier": "local",
+          "resource_still_held": true,
+          "passed_when_tested": 0,
+          "failures_when_tested": 1,
+          "offered_when_tested": false
+        },
+        {
+          "number": 2,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ],
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "raw_binding": {
+      "main_rs_sha256": "501a1afc2f2460b6c62b75e85bed69c7c95e56a68c34ba0e5bd3e0214aea3914",
+      "before": null,
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "read_access": {
+      "main_rs_sha256": "3c2804c2afcae62fd02066d3d2ddd5fb05d549cf5c0e49cc31619c79fdb87faa",
+      "before": null,
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    },
+    "tuple_guard": {
+      "main_rs_sha256": "59f6e790d9bc0f1646500257902e83d7a9fc1b853dfe86e32ad63c490ec2caf2",
+      "before": null,
+      "after": []
+    },
+    "write_access": {
+      "main_rs_sha256": "18e1e4023836ec10c1767f6a5d4041fd72ee0391c08a67f378ebc67632ec22e5",
+      "before": null,
+      "after": [
+        {
+          "number": 1,
+          "kind": "Measure",
+          "tier": "review",
+          "resource_still_held": false,
+          "passed_when_tested": 1,
+          "failures_when_tested": 0,
+          "offered_when_tested": true
+        }
+      ]
+    }
+  }
+}

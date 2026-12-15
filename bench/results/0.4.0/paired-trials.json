@@ -1,0 +1,467 @@
+{
+  "old": "76deb9dac6ee16ebd9ce3cd4230d55029001075d",
+  "new": "b713fbee418e7ca6a0b58b41e695eeccae02f58c",
+  "split": "dev",
+  "pairs": [
+    {
+      "name": "syn",
+      "i": 0,
+      "old": {
+        "cargo": 4,
+        "wall": 4.499,
+        "wait": 3.214,
+        "overhead": 0.29,
+        "choices": [
+          [
+            "Clone",
+            "e718ac9e6df250d601b0ef62d01941929ef5fabf6113f34647924aeec4774cde",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 3.7405,
+        "wait": 2.455,
+        "overhead": 0.253,
+        "choices": [
+          [
+            "Clone",
+            "e718ac9e6df250d601b0ef62d01941929ef5fabf6113f34647924aeec4774cde",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "syn",
+      "i": 1,
+      "old": {
+        "cargo": 4,
+        "wall": 3.7126,
+        "wait": 2.895,
+        "overhead": 0.4,
+        "choices": [
+          [
+            "Clone",
+            "55b4a24e8176c8c226089d42d0fa7a81ae9372d8f3ce3358f8e652a049ef230a",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 3.6969,
+        "wait": 2.88,
+        "overhead": 0.232,
+        "choices": [
+          [
+            "Clone",
+            "55b4a24e8176c8c226089d42d0fa7a81ae9372d8f3ce3358f8e652a049ef230a",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "syn",
+      "i": 2,
+      "old": {
+        "cargo": 4,
+        "wall": 3.4311,
+        "wait": 2.673,
+        "overhead": 0.198,
+        "choices": [
+          [
+            "Clone",
+            "7fe0c96bc55f528b9712cce1c9254e9c5c355d7b5a92082925b018533c982c2b",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 2.0898,
+        "wait": 1.331,
+        "overhead": 0.174,
+        "choices": [
+          [
+            "Clone",
+            "7fe0c96bc55f528b9712cce1c9254e9c5c355d7b5a92082925b018533c982c2b",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "syn",
+      "i": 3,
+      "old": {
+        "cargo": 4,
+        "wall": 3.1103,
+        "wait": 2.394,
+        "overhead": 0.17,
+        "choices": [
+          [
+            "Clone",
+            "7136baa77b00b4e8c37ea0cecfce3c318a845f16ac628fa2918f28dfd38b808a",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 2.1018,
+        "wait": 1.386,
+        "overhead": 0.15,
+        "choices": [
+          [
+            "Clone",
+            "7136baa77b00b4e8c37ea0cecfce3c318a845f16ac628fa2918f28dfd38b808a",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "syn",
+      "i": 4,
+      "old": {
+        "cargo": 4,
+        "wall": 3.3572,
+        "wait": 2.669,
+        "overhead": 0.219,
+        "choices": [
+          [
+            "Clone",
+            "e724e2276ca64d1ef1c8440d5c980321b03d8b86c37f6558f29f1a248e2f68a5",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 2.1587,
+        "wait": 1.471,
+        "overhead": 0.154,
+        "choices": [
+          [
+            "Clone",
+            "e724e2276ca64d1ef1c8440d5c980321b03d8b86c37f6558f29f1a248e2f68a5",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "syn",
+      "i": 5,
+      "old": {
+        "cargo": 4,
+        "wall": 3.2691,
+        "wait": 2.62,
+        "overhead": 0.353,
+        "choices": [
+          [
+            "Clone",
+            "d946b45e3ebf97f33a3c6c0555db06b6c09b8c52cae413994333fc8899a5a1d1",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 2.2142,
+        "wait": 1.565,
+        "overhead": 0.258,
+        "choices": [
+          [
+            "Clone",
+            "d946b45e3ebf97f33a3c6c0555db06b6c09b8c52cae413994333fc8899a5a1d1",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tower",
+      "i": 0,
+      "old": {
+        "cargo": 3,
+        "wall": 1.6642,
+        "wait": 1.184,
+        "overhead": 0.337,
+        "choices": [
+          [
+            "Clone",
+            "4f8be2857fd4e6144a771a98c7d0e33ad18454c190d71337c2fe6e3b61a0b9ff",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 2,
+        "wall": 0.8077,
+        "wait": 0.327,
+        "overhead": 0.174,
+        "choices": [
+          [
+            "Clone",
+            "4f8be2857fd4e6144a771a98c7d0e33ad18454c190d71337c2fe6e3b61a0b9ff",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tower",
+      "i": 1,
+      "old": {
+        "cargo": 3,
+        "wall": 1.3877,
+        "wait": 1.011,
+        "overhead": 0.209,
+        "choices": [
+          [
+            "Clone",
+            "0039b200d44e5d4195a5a768d9e5bfd3e80b2d3079526edf887d589db10c01c7",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 1.5043,
+        "wait": 1.128,
+        "overhead": 0.289,
+        "choices": [
+          [
+            "Clone",
+            "0039b200d44e5d4195a5a768d9e5bfd3e80b2d3079526edf887d589db10c01c7",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tower",
+      "i": 2,
+      "old": {
+        "cargo": 3,
+        "wall": 1.3517,
+        "wait": 1.043,
+        "overhead": 0.193,
+        "choices": [
+          [
+            "Clone",
+            "99ce10fc1387de493196c907f93f035f3bc2702fbe3b3819abf41f083ee54af8",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 1.147,
+        "wait": 0.839,
+        "overhead": 0.182,
+        "choices": [
+          [
+            "Clone",
+            "99ce10fc1387de493196c907f93f035f3bc2702fbe3b3819abf41f083ee54af8",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tokio",
+      "i": 0,
+      "old": {
+        "cargo": 3,
+        "wall": 4.9159,
+        "wait": 3.899,
+        "overhead": 0.374,
+        "choices": [
+          [
+            "Clone",
+            "637ecf98ba7d507605fbe724ab947cf34b580a615b2b9d6cbd372a44b787ec83",
+            "local"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 4.2425,
+        "wait": 3.225,
+        "overhead": 0.233,
+        "choices": [
+          [
+            "Clone",
+            "637ecf98ba7d507605fbe724ab947cf34b580a615b2b9d6cbd372a44b787ec83",
+            "local"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tokio",
+      "i": 1,
+      "old": {
+        "cargo": 4,
+        "wall": 4.802,
+        "wait": 3.876,
+        "overhead": 0.232,
+        "choices": [
+          [
+            "Clone",
+            "f9d200b7de943e9a5b08c55ce8929c761d9a186420a2961008e03b15e162e99a",
+            "local"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 4,
+        "wall": 5.0923,
+        "wait": 4.166,
+        "overhead": 0.236,
+        "choices": [
+          [
+            "Clone",
+            "f9d200b7de943e9a5b08c55ce8929c761d9a186420a2961008e03b15e162e99a",
+            "local"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tokio",
+      "i": 2,
+      "old": {
+        "cargo": 3,
+        "wall": 2.5918,
+        "wait": 1.507,
+        "overhead": 0.264,
+        "choices": [
+          [
+            "Clone",
+            "12f0684477b2d02ff79bf039121eeabb1001b97b6e450fb4b295954665c154dc",
+            "local"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 2.7366,
+        "wait": 1.652,
+        "overhead": 0.249,
+        "choices": [
+          [
+            "Clone",
+            "12f0684477b2d02ff79bf039121eeabb1001b97b6e450fb4b295954665c154dc",
+            "local"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "regex-automata",
+      "i": 0,
+      "old": {
+        "cargo": 3,
+        "wall": 2.1749,
+        "wait": 1.586,
+        "overhead": 0.18,
+        "choices": [
+          [
+            "Compiler",
+            "dcd7ebd7d672cfeafa8d1fef2180bdfb25ce0ad81162bbbf8d56972facd12def",
+            "review"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 1.8212,
+        "wait": 1.232,
+        "overhead": 0.125,
+        "choices": [
+          [
+            "Compiler",
+            "dcd7ebd7d672cfeafa8d1fef2180bdfb25ce0ad81162bbbf8d56972facd12def",
+            "review"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "regex-automata",
+      "i": 1,
+      "old": {
+        "cargo": 7,
+        "wall": 4.1613,
+        "wait": 3.697,
+        "overhead": 0.249,
+        "choices": [
+          [
+            "Clone",
+            "31dd8128607b63637f5d1e1a2fb3c5e3c745d705b91e2b69a04b6e0d0b03ac30",
+            "local"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 7,
+        "wall": 4.6016,
+        "wait": 4.137,
+        "overhead": 0.233,
+        "choices": [
+          [
+            "Clone",
+            "31dd8128607b63637f5d1e1a2fb3c5e3c745d705b91e2b69a04b6e0d0b03ac30",
+            "local"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "regex-automata",
+      "i": 2,
+      "old": {
+        "cargo": 3,
+        "wall": 2.1237,
+        "wait": 1.65,
+        "overhead": 0.14,
+        "choices": [
+          [
+            "Borrow",
+            "ac507b0f0aba6a8d21b45e254203df14e0c4d5c33480aa92b3da57457328732f",
+            "local"
+          ],
+          [
+            "Clone",
+            "ffacbf6957f7caa44caea87279599ac9a296ce9893a8527099e66af4c23b8707",
+            "local"
+          ]
+        ]
+      },
+      "new": {
+        "cargo": 3,
+        "wall": 2.3101,
+        "wait": 1.836,
+        "overhead": 0.142,
+        "choices": [
+          [
+            "Borrow",
+            "ac507b0f0aba6a8d21b45e254203df14e0c4d5c33480aa92b3da57457328732f",
+            "local"
+          ],
+          [
+            "Clone",
+            "ffacbf6957f7caa44caea87279599ac9a296ce9893a8527099e66af4c23b8707",
+            "local"
+          ]
+        ]
+      }
+    }
+  ]
+}

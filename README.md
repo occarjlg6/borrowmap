@@ -81,6 +81,8 @@ cargo borrowmap --profile ci --verify-tests --open
 
 The first command checks the whole build. The second runs tests before and after candidate edits and opens an offline comparison. Only run it when you trust the workspace and the services its tests can reach. [Exclude live targets](cli/README.md#decide-which-tests-can-run) or select a smaller set deliberately. `--test-scope affected` can reduce work on large projects. Look for skipped packages and omitted features before acting.
 
+To shorten the second command to `cargo bm-check`, use a [Cargo alias](cli/README.md#save-a-workspace-selection) in a trusted workspace. The profile selects the build. The alias explicitly requests tests and the viewer.
+
 A numbered choice passed the requested checks within their recorded scope. A label such as `r1` means review only. Use `cargo borrowmap show r1` to see the diff and why it was withheld.
 
 **A successful compiler trial is limited evidence.** Other errors can remain. A batch checks several functions together. New test failures and incomplete test comparisons block application. A numbered change still needs your judgment about API compatibility, cost, effects and missing tests.
@@ -90,10 +92,10 @@ A numbered choice passed the requested checks within their recorded scope. A lab
 - [CLI reference and troubleshooting](cli/README.md) · [Local data and security](SECURITY.md)
 - [Maintaining the guide and checking the crate](docs/Documentation.md)
 - [Verification model and JSON schema 4](docs/Protocol.md)
-- [0.4 independent reviews, decisions and measured results](docs/Review-0.4.md)
+- [0.4 review decisions and measurements](docs/Review-0.4.md) · [Replay the 21 of 23 result](bench/results/0.4.0/README.md)
 - [0.3 review decisions](docs/Gemini-review.md) · [Results and reproduction](docs/Results.md)
 - [Executable safety checks](bench/safety/README.md) · [Compiler and behavior cases](bench/real/README.md) · [Performance](bench/scale/README.md)
-- [Multi-crate regression suite and transactional Tokio example](bench/production/README.md)
+- [12-crate workspace](bench/production/README.md) · [20 simultaneous errors](bench/production/README.md#triage-20-independent-failures) · [Try a Tokio and SQLite repair](bench/production/README.md#try-the-async-repair-by-hand)
 - [Everyday benchmark](bench/everyday/README.md) · [Hard benchmark](bench/hard/README.md) · [Field study](docs/Field-study.md)
 
 This command uses the installed Rust compiler. The [earlier browser demo](https://github.com/occarjlg6/iamjose/pull/152) uses a separate research model. The [old extension](archive/README.md) is archived. Publishing is disabled.

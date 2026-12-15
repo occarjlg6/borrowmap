@@ -57,3 +57,42 @@ python3 -B bench/production/ledger.py cli/target/release/cargo-borrowmap
 A second set of controls moves Tokio mutex, read and write guards into a generic helper. A subsequent non-blocking acquisition must succeed. With and without `--verify-tests`, the only numbered change saves the scalar before the transfer. The verified run must execute the five existing tests and the added release contract. Each variant checks apply, plain Cargo and undo.
 
 Tests never contact a live service. The fixture cannot test HTTP delivery, crash recovery, idempotency, multi-connection database contention or migrations. A private source copy provides no execution sandbox for your project. Read the [trust and recovery policy](../../SECURITY.md) before running tests against external systems.
+
+## Try the async repair by hand
+
+Use the repository root in a POSIX shell and choose a new destination. The snippet copies the locked fixture and introduces just the spawned-task ownership error from [the automated exercise](ledger.py). It leaves the original source untouched. Python 3.10+ and a C toolchain for the SQLite build are needed.
+
+```sh
+python3 -B - <<'PY'
+from pathlib import Path
+import shutil
+import sys
+
+sys.path.insert(0, "bench/production")
+from ledger import FIXTURE, variants
+
+dest = Path("../ledger-retry")
+shutil.copytree(FIXTURE, dest, ignore=shutil.ignore_patterns("target"))
+src = dest / "src/lib.rs"
+src.write_text(dict(variants(src.read_text(encoding="utf-8")))["spawn"],
+               encoding="utf-8", newline="\n")
+PY
+cd ../ledger-retry
+cargo fetch --locked
+cargo borrowmap --profile ci --verify-tests
+cargo borrowmap show 1
+```
+
+Run each command separately. Fetching the pinned crates may need network access. The `ci` profile requests an offline check of both members with all features. Expect status 1 from the analysis. The first attempt moves the transfer into a Tokio task. The next iteration needs it again. Look for an owned copy for each attempt, then review the tests for exhausted retries and a zero-attempt request. Both the library and its reporting consumer lack a working baseline. The checked edit passes one unit test, three integration tests and a doctest in the recorded build.
+
+Copy the pinned apply command from your own report after inspecting the change. Verify both schema configurations and the receipt before reversing the edit.
+
+```sh
+cargo test --workspace --locked --offline
+cargo test --workspace --locked --offline --all-features
+cargo run --locked --offline --quiet -p ledger_sync
+cargo borrowmap undo --dry-run
+cargo borrowmap undo
+```
+
+Expect `{"id":7,"attempts":2,"committed":true}`. The mock rejects the first request. The second succeeds and commits one row. The exhaustion test independently checks that SQLite rolls back when the service keeps refusing.
