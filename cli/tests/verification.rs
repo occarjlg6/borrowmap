@@ -468,6 +468,60 @@ pub const F:fn(&mut Store)->usize = Store::count;
 }
 
 #[test]
+fn the_only_feature_gate_can_be_in_a_downstream_caller() {
+    let d = Project::new();
+    d.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['base','app']",
+    );
+    d.package(
+        "base",
+        "base",
+        "",
+        r#"
+pub struct Store { pub label:String, pub count:usize }
+impl Store { pub fn count(&mut self)->usize { self.count } }
+pub fn run(s:&mut Store) {
+    let label=&s.label;
+    let n=s.count();
+    println!("{label}:{n}");
+}
+#[test]
+fn exercise() { run(&mut Store { label: "a".into(), count: 1 }); }
+"#,
+    );
+    d.package(
+        "app",
+        "app",
+        "[features]\nswitch=[]\n[dependencies]\nbase={path='../base'}",
+        r#"
+pub use base::Store;
+#[cfg(not(feature="switch"))]
+pub const F:fn(&mut Store)->usize = Store::count;
+#[test]
+fn exercise() { base::run(&mut Store { label: "a".into(), count: 1 }); }
+"#,
+    );
+    let r = d.run(&["--workspace", "--all-features"]);
+    let fixes = list(&r["cases"][0]["fixes"]);
+    let f = fixes
+        .iter()
+        .find(|f| f["title"] == "Try a shared receiver")
+        .unwrap();
+    // With all features enabled both unit tests passed on this edit, but
+    // changing the receiver invalidates the default caller's function type.
+    assert!(f["number"].is_null(), "{f}");
+    assert!(list(&f["configuration_checks"]).iter().any(|c| {
+        c["package"] == "app"
+            && c["result"] == "regression"
+            && c["error"].as_str().is_some_and(|s| s.contains("E0308"))
+    }));
+    assert!(fixes
+        .iter()
+        .any(|f| f["number"] == 1 && f["tests"]["passed"] == 2));
+}
+
+#[test]
 fn keeps_explicit_release_and_tests_the_scalar_snapshot_instead_of_borrowing_a_guard() {
     let d = Project::new();
     d.package(

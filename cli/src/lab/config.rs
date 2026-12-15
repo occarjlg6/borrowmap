@@ -103,13 +103,15 @@ impl Lab<'_> {
         scope: &scope::Scope,
     ) -> Result<Vec<Value>> {
         let mut results = vec![];
-        // Test cfgs alone do not justify another compiler run. Include API
-        // changes in a feature-bearing package even if the cfg is elsewhere.
+        // A feature switch may exist solely in a caller. The edited
+        // library can have neither cfg attributes nor features of its own.
         let gated = c.edits.iter().any(|e| {
             e.original.contains("cfg") && e.original.contains("feature")
                 || e.signature.is_some()
                     && list(&self.meta["packages"]).iter().any(|p| {
-                        self.package(&e.file) == p["name"].as_str()
+                        let member = name(&p["name"]);
+                        (self.package(&e.file) == Some(member)
+                            || (e.signature == Some(true) && scope.affected.contains(member)))
                             && p["features"].as_object().is_some_and(|f| !f.is_empty())
                     })
         });
