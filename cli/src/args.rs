@@ -73,6 +73,24 @@ pub(super) fn parse() -> Result<Options> {
     if args.peek().is_some_and(|s| s == "borrowmap") {
         args.next();
     }
+    if args.peek().is_some_and(|s| s == "completions") {
+        args.next();
+        let shell = args.next();
+        if args.next().is_some() {
+            return Err("Expected one shell. See cargo borrowmap help completions.".into());
+        }
+        let adapter = match shell.as_deref() {
+            Some("zsh") => include_str!("args/completion/zsh.sh"),
+            Some("bash") => include_str!("args/completion/bash.sh"),
+            Some("--help" | "-h") | None => {
+                help::print("completions")?;
+                std::process::exit(0)
+            }
+            _ => return Err("Choose cargo borrowmap completions zsh or bash.".into()),
+        };
+        print!("{}{}", include_str!("args/completion/common.sh"), adapter);
+        std::process::exit(0)
+    }
     let mut o = Options {
         max: 8,
         ..Default::default()

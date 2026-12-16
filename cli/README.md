@@ -19,6 +19,7 @@ Read the move or borrow in **Source trace**. Compare the numbered fixes. Check *
 | Apply a fix | Use the printed `cargo borrowmap apply 1 --report ID` with its actual ID |
 | Preview the reverse diff | `cargo borrowmap undo --dry-run` |
 | Restore the last change | `cargo borrowmap undo` |
+| Enable Tab in Zsh or Bash | [Shell completion](#shell-completion) · `cargo borrowmap help completions` |
 | Look up a command | `cargo help borrowmap` or `cargo borrowmap help tests` |
 
 | I want to… | Start here |
@@ -43,6 +44,34 @@ cargo borrowmap --version
 From an unpacked crate with BorrowMap’s `Cargo.toml` in the current directory, use `cargo install --locked --path .`. This preview is distributed from source. By default, Cargo installs the executable `cargo-borrowmap` in your user account’s `.cargo/bin`. Keep that directory on `PATH`. You can then run `cargo borrowmap` in any project without adding a dependency. Check the installation with `cargo help borrowmap`. To remove the executable, use `cargo uninstall cargo-borrowmap`.
 
 **Trust the checkout before running it.** Cargo can execute build scripts and procedural macros. Test verification runs your tests, sometimes repeatedly. A private copy isolates proposed source edits. It does not sandbox project code. Reports can include private source.
+
+## Shell completion
+
+The shell handles Tab before the command runs. After installing BorrowMap, enable completion in your **current** terminal with the line for your shell. Run it after any other Cargo completion setup.
+
+```sh
+# Zsh (the default on recent macOS releases)
+source <(cargo borrowmap completions zsh)
+```
+
+```sh
+# Bash, including Git Bash
+source <(cargo borrowmap completions bash)
+```
+
+Type the text in the first column and press Tab. You can try these outside a Rust project. Leave the suggested command on the prompt until you intend to run it.
+
+| Typed | Completed |
+| --- | --- |
+| `cargo borrowmap un` | `cargo borrowmap undo` |
+| `cargo borrowmap apply --dr` | `cargo borrowmap apply --dry-run` |
+| `cargo borrowmap --veri` | `cargo borrowmap --verify-tests` |
+| `cargo borrowmap --verify-tests --test-scope af` | `cargo borrowmap --verify-tests --test-scope affected` |
+| `cargo borrowmap help pro` | `cargo borrowmap help profiles` |
+
+For future terminals, put the matching `source` line at the end of `~/.zshrc` or `~/.bashrc`. To avoid starting Cargo at shell startup, save the script once instead. For Zsh, run `cargo borrowmap completions zsh > ~/.borrowmap.zsh` and add `source ~/.borrowmap.zsh` to `~/.zshrc`. Regenerate the saved file after upgrading. Remove the startup line and start a fresh terminal to disable it.
+
+Completion also works for `cargo-borrowmap` directly. Suggestions cover commands, common flags and fixed values. Tab never analyzes the workspace, runs tests or suggests a particular fix number. Package names, profiles and report IDs still come from your project and report. After `--` the suggestions are common Cargo options. In particular, `-- --tests` compiles test targets, while `--verify-tests` executes tests.
 
 ## Repair a moved string
 

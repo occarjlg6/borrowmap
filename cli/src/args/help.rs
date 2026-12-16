@@ -8,7 +8,8 @@ const TOP: &str = r#"BorrowMap · Diagnose ownership errors and compare compiler
   cargo borrowmap apply 1        Apply a checked fix. Add --dry-run to preview.
   cargo borrowmap undo           Reverse the last apply. Supports --dry-run.
   cargo borrowmap audit          Explore copies and signatures on a clean build.
-  cargo borrowmap help TOPIC    check, show, apply, undo, audit, tests, profiles
+  cargo borrowmap completions SHELL  Print Tab completion for zsh or bash.
+  cargo borrowmap help TOPIC     check, show, apply, undo, audit, tests, profiles
 
   --open / --html                Open the offline report or print its path
   --summary / --format short     Group by crate or print one line per issue
@@ -222,10 +223,24 @@ cargo borrowmap show or undo for saved reports. On a clean build you can
 also run cargo borrowmap audit --profile ci.
 "#;
 
+const COMPLETIONS: &str = r#"cargo borrowmap completions <zsh|bash>
+
+Enable Tab completion in this terminal. Run one of these in your shell.
+
+  source <(cargo borrowmap completions zsh)    # macOS Zsh
+  source <(cargo borrowmap completions bash)   # Bash or Git Bash
+
+Type cargo borrowmap un and press Tab. Try apply --dr or --veri too.
+For future terminals put the matching source line at the end of ~/.zshrc
+or ~/.bashrc, after Cargo completion. Remove that line to uninstall.
+The command prints shell code. It never writes to your startup files.
+"#;
+
 pub(super) fn print(topic: &str) -> Result<()> {
     let output = match topic {
         "" | "help" => TOP,
         "check" => CHECK,
+        "completions" => COMPLETIONS,
         "tests" | "verify-tests" => TESTS,
         "show" | "diff" => SHOW,
         "apply" => APPLY,
@@ -239,7 +254,11 @@ pub(super) fn print(topic: &str) -> Result<()> {
 }
 
 pub(super) fn unexpected(arg: &str) -> String {
+    if matches!(arg.split('=').next(), Some("--report")) {
+        return "Use cargo borrowmap --open for a fresh browser report or --html for its path. --report ID pins a saved report for show, apply or undo.".into();
+    }
     let words = [
+        "completions",
         "apply",
         "show",
         "diff",
@@ -286,7 +305,7 @@ pub(super) fn unexpected(arg: &str) -> String {
             .filter(|w| w.starts_with('-') == key.starts_with('-'))
             .map(|w| (distance(key, w), w))
             .min()
-            .filter(|(d, _)| *d <= 2)
+            .filter(|(d, _)| (1..=2).contains(d))
             .map(|(_, word)| format!(" Did you mean {word}?"))
             .unwrap_or_default()
     } else {

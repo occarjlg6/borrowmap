@@ -90,11 +90,16 @@ fn command_help_needs_no_manifest_and_matches_cargo_dispatch() {
     let top = run(BIN, &["--help"]);
     assert_eq!(top, run(BIN, &["help"]));
     assert_eq!(top, run("cargo", &["help", "borrowmap"]));
-    for cmd in ["check", "show", "apply", "undo", "audit"] {
+    for cmd in ["check", "show", "apply", "undo", "audit", "completions"] {
         assert_eq!(run(BIN, &[cmd, "-h"]), run(BIN, &["help", cmd]));
         assert_eq!(run(BIN, &["--help", cmd]), run(BIN, &["help", cmd]));
     }
     assert!(run(BIN, &["help", "tests"]).contains("doctests"));
+    for shell in ["zsh", "bash"] {
+        let script = run("cargo", &["borrowmap", "completions", shell]);
+        assert!(script.contains("_borrowmap_candidates"));
+        assert_eq!(script, run(BIN, &["completions", shell]));
+    }
     let profiles = run(BIN, &["help", "profiles"]);
     for line in [
         "[workspace.metadata.borrowmap.profiles.ci]",
@@ -104,6 +109,90 @@ fn command_help_needs_no_manifest_and_matches_cargo_dispatch() {
         assert!(include_str!("../README.md").contains(line));
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn completions_and_misplaced_report_do_not_start_analysis() {
+    let p = Project::new();
+    for args in [
+        vec!["completions", "bad"],
+        vec!["completions", "bash", "--open"],
+    ] {
+        assert!(p.run(&args, 2).stdout.is_empty());
+    }
+    for option in ["--report", "--report=abc"] {
+        let message = text(p.run(&[option], 2).stderr);
+        assert!(message.contains("--open") && message.contains("--report ID"));
+        assert!(!message.contains("Did you mean"));
+    }
+    assert!(!p.0.join("target").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn shell_completion_respects_subcommand_context_and_preserves_cargo() {
+    let p = Project::new();
+    for (shell, script) in [
+        (
+            "bash",
+            r#"
+          previous() { COMPREPLY=(build); }
+          complete -F previous cargo
+          source ./completion
+          source ./completion
+          suggest() {
+              COMP_WORDS=(cargo "$@")
+              COMP_CWORD=$(($#))
+              _borrowmap_bash
+              echo "${COMPREPLY[*]}"
+          }
+          [[ $(suggest borrowmap un) == undo ]] || exit 1
+          [[ $(suggest borrowmap apply --dr) == --dry-run ]] || exit 2
+          [[ -z $(suggest borrowmap show --dr) ]] || exit 3
+          [[ $(suggest borrowmap --verify-tests --test-scope af) == affected ]] || exit 4
+          [[ $(suggest borrowmap --veri) == --verify-tests ]] || exit 5
+          [[ $(suggest bu) == build ]] || exit 6
+        "#,
+        ),
+        (
+            "zsh",
+            r#"
+          autoload -Uz compinit
+          compinit -D
+          previous() { echo build; }
+          compdef previous cargo
+          source ./completion
+          source ./completion
+          compadd() { shift; print -l -- "$@"; }
+          suggest() {
+              local -a words=(cargo "$@")
+              local CURRENT=$#words PREFIX=${words[-1]}
+              _borrowmap_cargo
+          }
+          [[ $(suggest borrowmap un) == *undo* ]] || exit 1
+          [[ $(suggest borrowmap undo --fo) == *--forget* ]] || exit 2
+          [[ $(suggest borrowmap apply --fo) != *--forget* ]] || exit 3
+          [[ $(suggest borrowmap --verify-tests --test-scope af) == *affected* ]] || exit 4
+          [[ $(suggest borrowmap --veri) == *--verify-tests* ]] || exit 5
+          [[ $(suggest bu) == build ]] || exit 6
+        "#,
+        ),
+    ] {
+        p.put(
+            "completion",
+            &text(p.run(&["completions", shell], 0).stdout),
+        );
+        let out = Command::new(shell)
+            .current_dir(&p.0)
+            .args(["-c", script])
+            .output();
+        if matches!(&out, Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+            eprintln!("Skipping unavailable {shell}");
+            continue;
+        }
+        let out = out.unwrap();
+        assert!(out.status.success(), "{shell} {out:?}");
+    }
 }
 
 #[test]
