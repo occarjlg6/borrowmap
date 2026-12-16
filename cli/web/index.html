@@ -11,20 +11,21 @@
 <body>
   <header>
     <div class="top">
-      <svg class="brand" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-        <path d="M7 8v16m0-8c11 0 7-9 18-9M7 16c11 0 7 9 18 9"/>
-        <circle cx="7" cy="7" r="3"/><circle cx="7" cy="25" r="3"/><circle cx="25" cy="7" r="3"/><circle cx="25" cy="25" r="3"/>
+      <svg class="brand" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="currentColor"/>
+        <path d="M9 8v16m0-7c7 0 6-9 14-9M9 17c7 0 7 7 14 7" stroke="white" stroke-width="2.2"/>
+        <g fill="white"><circle cx="9" cy="8" r="2.6"/><circle cx="9" cy="24" r="2.6"/><circle cx="23" cy="8" r="2.6"/><circle cx="23" cy="24" r="2.6"/></g>
       </svg>
       <b>BorrowMap</b>
       <div class="identity"><span class="slash">/</span><code id="workspace"></code><code id="revision"></code></div>
-      <span class="meta" id="compiler"></span>
-      <button id="keys" type="button" aria-haspopup="dialog" aria-keyshortcuts="?">Keys <kbd>?</kbd></button>
+      <button id="run" hidden type="button" aria-controls="coverage" aria-expanded="false">Run details</button>
+      <div id="snapshot" title="Saved report. Run BorrowMap again after editing."><time id="age"></time></div>
+      <button id="keys" type="button" aria-haspopup="dialog" aria-keyshortcuts="?" title="Keyboard shortcuts (?)">Shortcuts</button>
       <button id="theme" type="button"></button>
     </div>
   </header>
   <main>
     <div class="status">
-      <div id="snapshot"><time id="age"></time> <span>Run BorrowMap again after editing.</span></div>
       <nav hidden id="switcher" aria-label="Compiler diagnostics"></nav>
     </div>
     <section hidden id="history" aria-label="Report state"></section>
@@ -33,7 +34,7 @@
     <section id="case" aria-label="Selected diagnostic">
       <noscript>Enable JavaScript to inspect this local report.</noscript>
     </section>
-    <footer id="footer"></footer>
+    <footer id="footer"><span class="meta" id="compiler"></span></footer>
   </main>
   <dialog id="help" aria-labelledby="help-title">
     <div class="bar"><h2 id="help-title">Keyboard shortcuts</h2><button id="close" type="button">Close</button></div>

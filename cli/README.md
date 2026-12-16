@@ -189,9 +189,9 @@ Undo can preserve an unrelated edit, such as a comment appended to the file. It 
 
 Run `cargo borrowmap --open` on the **failing** version to explore it visually. After a successful fix, the same analysis should report a clean check. `--html` prints the path without launching a browser. Every completed analysis saves `target/borrowmap/index.html` and `target/borrowmap/latest.json` at the workspace root, even in terminal mode.
 
-1. **Find the cause.** Follow **A**, **B**, **C** in **Source trace**. They mark compiler evidence such as a move, a borrow and a later use. Choose **+ Context** for nearby lines or **Original compiler diagnostic** for rustc’s wording. A signature can explain why a returned reference keeps an argument borrowed.
-2. **Choose a change.** Fixes in **Checked fixes** have numbers. Review-only alternatives have IDs such as `r1`. Read the actual changed files and the lines beginning with `-` and `+`. **Compare alternatives** puts two fixes side by side, or stacks them on a narrow screen. Each menu selects one alternative. Press `Esc` to return.
-3. **Check the evidence.** Look at the packages checked, tests, possible allocation, effect order, public API, synchronization and panic risk. A checked change can leave unrelated errors. A borrowed value can be cheaper but impose a different API contract.
+1. **Find the cause.** In **Source trace**, choose a line below the code to highlight the corresponding token. In `greeting`, follow the move on line 7 and the use on line 8. Choose **More context** for nearby lines or **Original compiler diagnostic** for rustc’s wording. A signature can explain why a returned reference keeps an argument borrowed.
+2. **Choose a change.** Fixes in **Checked fixes** have numbers. Review-only alternatives have IDs such as `r1`. Read the actual changed files and the lines beginning with `-` and `+`. Choose **After edit** to read the changed excerpts without removed lines. **Copy patch** always copies the full diff. **Compare fixes** puts two fixes side by side, or stacks them on a narrow screen. Each menu selects one alternative. Press `Esc` to return.
+3. **Check the evidence.** Open **Run details** for package and feature selection. Check the test results and warnings beside the patch. In `greeting`, choose **#3** to see how swapping two statements changes the order of the printed messages. A checked change can leave unrelated errors. A borrowed value can be cheaper but impose a different API contract.
 4. **Return to your terminal.** Copy a patch to inspect it or copy the apply command. The HTML snapshot cannot edit your files. Check its age and Git revision. A star indicates tracked changes at analysis time. Save and analyze again after editing.
 
 | Key | Action |
@@ -204,7 +204,7 @@ Run `cargo borrowmap --open` on the **failing** version to explore it visually. 
 | `/` | Search when there are at least four findings. Combine with package, error and status filters. |
 | `Enter` / `Esc` while searching | Return to the selected finding and keep or clear the search text, respectively. |
 | `d` / `Esc` | Compare alternatives / return to the fix list |
-| `c` | Copy the apply command for a numbered fix or the preview command for a review ID |
+| `c` | Copy the apply command for a numbered fix or the preview command for a review ID. In comparison mode use the copy button beside the intended patch. |
 | `?` | Show or hide shortcuts |
 
 Use the light or dark mode button to switch themes. The page URL remembers the selected finding, location, fix and comparison for this report. Refresh after an apply or undo to see its current status. Leave a menu or scrollable code pane if it has captured the arrow keys.

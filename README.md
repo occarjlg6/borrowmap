@@ -43,11 +43,11 @@ cargo borrowmap show 1 2
 | 2 · Loosen the signature | The output borrows only from the SKU. | Avoids copying. Review the public contract and downstream callers. |
 | 3 · Move the operation first | The label is read after restocking. | A previously unknown SKU may now print a different label. |
 
-For a visual comparison, run `cargo borrowmap --open` and select **Compare alternatives** or press `d`. The two menus change the fixes shown. In this example, the local edit checks `app`. The public signature edit also checks `store`. Neither command has run your tests.
+See the [report review and screen measurements](docs/report-review/README.md) for the preview. For a visual comparison, run `cargo borrowmap --open` and select **Compare fixes** or press `d`. The two menus change the fixes shown. In this example, the local edit checks `app`. The public signature edit also checks `store`. Neither command has run your tests.
 
 ![Side-by-side report for the inventory workspace. One diff adds .to_owned() in the application. The other removes the catalog lifetime from the public function in the library.](docs/compare.png)
 
-Press `Esc` to return to the source. The numbered steps follow the borrow to the signature, conflict and later use. A report cannot edit files. Its commands refer to your local analysis. Always copy them from your own report.
+Press `Esc` to return to the source. The line references follow the borrow to the signature, conflict and later use. A report cannot edit files. Its commands refer to your local analysis. Always copy them from your own report.
 
 To see the difference between compilation and testing, run `cargo borrowmap --verify-tests`. The sample contains a separate, intentionally failing rounding test. Check which failures were already present. The [three-crate exercise](bench/field/README.md#external-sessions-after-gate-1) also tests the order of inventory operations.
 

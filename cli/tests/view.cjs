@@ -151,6 +151,16 @@ async function main() {
       assert.equal(await page.locator('.option').count(), fixes.length);
       assert.equal(await page.locator('.option[aria-pressed=true] .rank').textContent(), '#' + fixes[0].number);
       assert((await page.locator('#preview .insert').count()) > 0);
+      await page.locator('#run').click();
+      assert(await page.locator('.coverage').isVisible());
+      await page.locator('#run').click();
+      assert(await page.locator('.coverage').isHidden());
+      if (width <= 820) {
+        await page.locator('.jump-fixes').click();
+        assert(await page.locator('.changes h2').evaluate(h => h === document.activeElement));
+        await page.locator('.jump-source').click();
+        assert(await page.locator('.evidence h2').evaluate(h => h === document.activeElement));
+      }
       await page.locator('.option').first().focus();
       await page.keyboard.press('ArrowDown');
       assert.equal(await page.locator('.apply code').innerText(), apply(fixes[1]));
@@ -162,7 +172,12 @@ async function main() {
       );
       await page.locator('.apply .copy').click();
       assert.equal(await page.evaluate(() => window.copied), apply(fixes[0]));
+      await page.locator('#preview .after').click();
+      assert.equal(await page.locator('#preview .remove:visible').count(), 0);
+      assert(await page.locator('#preview .insert').first().isVisible());
       await page.locator('#preview .strip .copy').click();
+      await page.locator('#preview .after').click();
+      assert(await page.locator('#preview .remove').first().isVisible());
       assert.equal(await page.evaluate(() => window.copied), fixes[0].patch);
       await page.locator('.source .copy').first().click();
       assert.equal(await page.evaluate(() => window.copied), 'app/src/report.rs:6:5');
@@ -185,7 +200,14 @@ async function main() {
       assert.equal(await page.evaluate(() => window.copied), apply(fixes[1]));
       await page.keyboard.press('d');
       assert.equal(await page.locator('.pair .patch:visible').count(), 2);
-      assert.equal(await page.locator('.matrix tr').count(), 9);
+      await page.keyboard.press('c');
+      assert.match(await page.locator('#notice').innerText(), /beside the fix/);
+      assert.equal(await page.locator('.matrix tr:not(.matches-row)').count(), 9);
+      assert(await page.locator('.matrix .matches').isVisible());
+      assert.match(await page.locator('.matrix').innerText(), /Compiler/);
+      await page.locator('.matrix .matches').click();
+      assert.equal(await page.locator('.matrix tr.same[hidden]').count(), 0);
+      await page.locator('.matrix .matches').click();
       assert.match(await page.locator('.matrix').innerText(), /API impact/);
       const positions = await page
         .locator('.side')
@@ -438,6 +460,35 @@ async function main() {
       await grid.close();
     }
     if (!process.argv[2]) {
+      // Exercise the first-run report with the actual compiler and the tutorial program.
+      const greeting = fs.mkdtempSync(path.join(os.tmpdir(), 'borrowmap-greeting-'));
+      try {
+        fs.mkdirSync(path.join(greeting, 'src'));
+        fs.writeFileSync(path.join(greeting, 'Cargo.toml'),
+          '[workspace]\n[package]\nname="greeting"\nversion="0.1.0"\nedition="2021"\n');
+        fs.writeFileSync(path.join(greeting, 'src/main.rs'), [
+          'fn log_name(name: String) {', '    println!("logging: {name}");', '}', '',
+          'fn main() {', '    let user = String::from("Ada");', '    log_name(user);',
+          '    println!("done: {user}");', '}', '',
+        ].join('\n'));
+        const proc = spawnSync('cargo', ['run', '--quiet', '--offline', '--locked', '--',
+          '--manifest-path', path.join(greeting, 'Cargo.toml'), '--offline', '--json'],
+          { cwd, encoding:'utf8', timeout:120_000 });
+        assert.equal(proc.status, 1, proc.stderr);
+        const data = JSON.parse(proc.stdout);
+        const page = await open(1366, data);
+        assert.equal(await page.locator('.source .row:visible').count(), 9);
+        assert.match(await page.locator('.cause').innerText(), /log_name takes ownership of user on line 7/);
+        assert.match(await page.locator('.scope').innerText(), /Tests not requested/);
+        assert(await page.locator('.apply .copy').evaluate(b => b.getBoundingClientRect().bottom <= innerHeight));
+        await page.locator('.step').last().click();
+        assert.equal(await page.locator('mark.selected').textContent(), 'String');
+        await page.keyboard.press('3');
+        assert.equal(await page.locator('.reorder').innerText(), 'Runs println!("done: {user}") before log_name(user)');
+        await page.close();
+      } finally {
+        fs.rmSync(greeting, { recursive: true, force: true });
+      }
       const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'borrowmap history-'));
       try {
         const dir = path.join(temp, 'project');
