@@ -47,9 +47,17 @@ Once the archives and update process are reliable, assess demand for WinGet, Sco
 
 **Open · High · Recommended before public release**
 
-Use Lazygit as the interaction reference for an optional Ratatui view. Moving through findings and fixes should update the source, diff and test results together. Highlight the focused pane, show relevant shortcuts and let `Esc` return to the previous view.
+Build BorrowMap’s optional interactive terminal interface in Rust **using [Ratatui](https://ratatui.rs/)**. Use Lazygit solely as a design reference for keyboard navigation, coordinated panes and contextual shortcuts. Do not copy its code, embed it, invoke its executable or depend on it. BorrowMap must work without Lazygit installed.
 
-- [ ] In `greeting`, use the keyboard to compare fixes, see why execution order matters and distinguish zero tests run from passing tests. Preserve plain text and JSON for scripts and CI.
+Use the same interactions across compiler diagnostics, audit findings and saved reports, from a single crate to a multi-package workspace. Drive every pane and action from the current report and BorrowMap’s existing checks. Never assume a particular project, filename, diagnostic, fix number or number of alternatives.
+
+### Acceptance checks
+
+- [ ] Navigate findings, source locations and alternatives entirely by keyboard. Show the focused pane, available actions and shortcuts. Pressing `Esc` returns to the previous view with the selection, filters and scroll position intact.
+- [ ] Search and filter across crates and files. Selecting a finding or fix updates the relevant source, diff, risks and verification results together. On narrow terminals, let users switch panes without losing their place.
+- [ ] Compare alternatives and explain relevant trade-offs such as changed execution order, possible allocations or public API impact. Explain why a change is review-only and what to do when no verified fix exists.
+- [ ] Show the scope of compiler and test checks. Distinguish tests not requested, zero tests run, passing tests, pre-existing failures, new failures and incomplete verification.
+- [ ] Verify the same workflows on unrelated single-crate and multi-crate projects, including clean reports, many findings and edits spanning files. Run with Lazygit absent. Preserve plain text, JSON and exit codes for scripts and CI.
 
 ## BM-005 · Open the saved report in the default browser
 
