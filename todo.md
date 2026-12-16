@@ -36,3 +36,9 @@ Prebuilt binaries remove the need to compile BorrowMap itself. Analyzing a proje
 Once the archives and update process are reliable, assess demand for WinGet, Scoop and Homebrew. Verified downloads would cover the immediate installation need. Each additional channel needs ongoing maintenance.
 
 - [ ] For each adopted channel, verify that install, upgrade and removal work on a clean machine and that Cargo finds the expected version.
+
+## BM-003 · Make terminal warnings clear without opening the guide
+
+**Open · Medium** — Keep results easy to scan. When a fix needs review, use one short line to explain what could change. Put details in `show` and define the status labels in CLI help.
+
+- [ ] In [greeting](cli/README.md#repair-a-moved-string), a user can tell from the terminal alone that fix 3 compiles but prints “done” before “logging”.
