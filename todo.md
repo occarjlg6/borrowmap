@@ -69,3 +69,11 @@ In VS Code, Cmd-clicking the HTML path can open the report as source. Make `carg
 - [ ] Configure hosting, DNS and HTTPS. Verify that `https://borrowmap.sh` loads and `www` redirects to it.
 - [ ] Publish installation instructions at `/install` with links to the docs, Cargo instructions and verified binary downloads from BM-001.
 - [ ] Serve inspectable `/install.sh` and `/install.ps1` scripts. Detect the OS and architecture, verify each download before installing, and test `cargo borrowmap --version` on clean macOS, Linux and Windows machines.
+
+## BM-007 · Evaluate `clap` for the CLI
+
+**Proposed · Medium**
+
+BorrowMap defines argument parsing and help separately, which makes it easy for them to drift as commands grow. Explore using `clap` for parsing, validation and help, and `clap_complete` for Tab suggestions. Shell integration is still needed for `cargo borrowmap un` to complete to `undo`.
+
+- [ ] Weigh clearer errors and simpler maintenance against build time and binary size. Preserve existing commands, Cargo flag forwarding after `--`, exit codes and scripts.
