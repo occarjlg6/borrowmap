@@ -18,6 +18,9 @@ pub(super) struct Plan {
 #[derive(Default)]
 struct Hints {
     single: BTreeSet<String>,
+    positive: BTreeSet<String>,
+    negative: BTreeSet<String>,
+    required_any: BTreeSet<BTreeSet<String>>,
     groups: BTreeSet<BTreeSet<String>>,
     conflicts: BTreeSet<BTreeSet<String>>,
 }
@@ -34,7 +37,10 @@ impl Hints {
                 if let syn::Expr::Lit(expr) = &pair.value {
                     if let syn::Lit::Str(s) = &expr.lit {
                         self.single.insert(s.value());
-                        if !negative {
+                        if negative {
+                            self.negative.insert(s.value());
+                        } else {
+                            self.positive.insert(s.value());
                             names.insert(s.value());
                         }
                     }
@@ -60,6 +66,14 @@ impl Hints {
     }
 }
 impl<'ast> Visit<'ast> for Hints {
+    fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        if m.path.is_ident("cfg") {
+            if let Ok(condition) = m.parse_body::<Meta>() {
+                self.inspect(&condition, false);
+            }
+        }
+    }
+
     fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
         if !item.mac.path.is_ident("compile_error") {
             syn::visit::visit_item_macro(self, item);
@@ -71,7 +85,40 @@ impl<'ast> Visit<'ast> for Hints {
             let Ok(Meta::List(inner)) = attr.parse_args::<Meta>() else {
                 continue;
             };
-            if !attr.path().is_ident("cfg") || !inner.path.is_ident("all") {
+            if !attr.path().is_ident("cfg") {
+                continue;
+            }
+            // A disabled-default row may need at least one named feature.
+            // This is a hint only. Parent modules and dependency forwarding
+            // can make a syntactically guarded compile_error! unreachable.
+            if inner.path.is_ident("not") {
+                let outer = members(&inner);
+                if let Some(Meta::List(any)) = outer.first().filter(|_| outer.len() == 1) {
+                    if any.path.is_ident("any") {
+                        let terms = members(any);
+                        let names: BTreeSet<_> = terms
+                            .iter()
+                            .filter_map(|term| {
+                                let Meta::NameValue(pair) = term else {
+                                    return None;
+                                };
+                                let syn::Expr::Lit(expr) = &pair.value else {
+                                    return None;
+                                };
+                                let syn::Lit::Str(value) = &expr.lit else {
+                                    return None;
+                                };
+                                pair.path.is_ident("feature").then(|| value.value())
+                            })
+                            .collect();
+                        if !names.is_empty() && names.len() == terms.len() {
+                            self.required_any.insert(names);
+                        }
+                    }
+                }
+                continue;
+            }
+            if !inner.path.is_ident("all") {
                 continue;
             }
             let elements = members(&inner);
@@ -184,6 +231,19 @@ fn requested(flags: &[String]) -> BTreeSet<&str> {
     keys
 }
 
+// Expand only aliases between declared features of one package. Dependency
+// features and optional edges belong to Cargo's resolver. Cycles are legal.
+fn expand_local(enabled: &mut BTreeSet<String>, edges: &BTreeMap<String, Vec<String>>) {
+    let mut stack: Vec<_> = enabled.iter().cloned().collect();
+    while let Some(key) = stack.pop() {
+        for feature in edges.get(&key).into_iter().flatten() {
+            if enabled.insert(feature.clone()) {
+                stack.push(feature.clone());
+            }
+        }
+    }
+}
+
 // Sort by why a build was proposed, then by package and feature. Keep
 // explicit selectors intact, even when this prevents exploring a branch.
 fn proposals(
@@ -212,6 +272,9 @@ fn proposals(
     let mut defaults = false;
     let mut implied = BTreeSet::<String>::new();
     let mut conflicts = vec![];
+    let mut requirements = vec![];
+    let mut aliases = BTreeMap::<String, Vec<String>>::new();
+    let mut paired = BTreeSet::new();
     let mut present = BTreeSet::<String>::new();
     for p in list(&meta["packages"]) {
         let Some(pkg) = p["name"].as_str().filter(|s| selected.contains(s)) else {
@@ -221,15 +284,34 @@ fn proposals(
             continue;
         };
         defaults |= declared.contains_key("default");
-        for feature in list(&p["features"]["default"])
-            .iter()
-            .filter_map(Value::as_str)
-        {
-            if declared.contains_key(feature) {
-                implied.insert(format!("{pkg}/{feature}"));
+        if declared.contains_key("default") {
+            implied.insert(format!("{pkg}/default"));
+        }
+        for (key, atoms) in declared {
+            let local = list(atoms)
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|name| declared.contains_key(*name))
+                .map(|name| format!("{pkg}/{name}"))
+                .collect::<Vec<_>>();
+            if !local.is_empty() {
+                aliases.insert(format!("{pkg}/{key}"), local);
             }
         }
         if let Some(h) = hints.get(pkg) {
+            for feature in h.positive.intersection(&h.negative) {
+                if feature != "default" && declared.contains_key(feature) {
+                    paired.insert(format!("{pkg}/{feature}"));
+                }
+            }
+            for group in &h.required_any {
+                requirements.push(
+                    group
+                        .iter()
+                        .map(|s| format!("{pkg}/{s}"))
+                        .collect::<BTreeSet<_>>(),
+                );
+            }
             for group in &h.conflicts {
                 conflicts.push(
                     group
@@ -297,11 +379,54 @@ fn proposals(
         }
     }
     let toggle = defaults && !opt.flags.iter().any(|f| f == "--no-default-features");
+    expand_local(&mut present, &aliases);
     if toggle {
+        expand_local(&mut implied, &aliases);
+    } else {
+        implied.clear();
+    }
+
+    // Spend an early row on opposite cfg arms before repeating each
+    // selection with defaults toggled. The sample is bounded, deterministic
+    // and still has to pass its own baseline. Never force --all-features.
+    let mut sample = vec![];
+    let mut enabled: BTreeSet<_> = present.union(&implied).cloned().collect();
+    for name in paired {
+        if enabled.contains(&name) {
+            continue;
+        }
+        let mut trial = enabled.clone();
+        trial.insert(name.clone());
+        expand_local(&mut trial, &aliases);
+        if !conflicts.iter().any(|c| c.is_subset(&trial)) {
+            enabled = trial;
+            sample.push(name);
+        }
+        if sample.len() == 8 {
+            break;
+        }
+    }
+    let mut seen = BTreeSet::new();
+    if !sample.is_empty() {
+        let flags = vec!["--features".into(), sample.join(",")];
+        seen.insert(flags.clone());
         out.push((
-            vec!["--no-default-features".into()],
-            "Build without package defaults".into(),
+            flags,
+            "Sample features used in both positive and negative cfg conditions".into(),
         ));
+    }
+    let mut later = vec![];
+    let mut guarded = vec![];
+    if toggle {
+        let disabled = vec!["--no-default-features".into()];
+        if requirements.iter().any(|group| group.is_disjoint(&present)) {
+            guarded.push((
+                disabled,
+                "Defaults off may trigger a required-feature compile_error!".into(),
+            ));
+        } else {
+            out.push((disabled, "Build without package defaults".into()));
+        }
     }
     let mut ordered = additions
         .into_iter()
@@ -314,35 +439,51 @@ fn proposals(
             .split(',')
             .map(str::to_string)
             .collect::<BTreeSet<_>>();
-        let mut full = nameset.union(&present).cloned().collect::<BTreeSet<_>>();
         for without in [false, true] {
             if without && !toggle {
                 continue;
             }
+            let mut full = present.clone();
             let mut flags = vec![];
             if without {
                 flags.push("--no-default-features".into());
-            } else if toggle {
-                if nameset.is_subset(&implied) {
-                    continue;
-                }
+            } else {
                 full.extend(implied.iter().cloned());
+            }
+            // Drop explicitly requested or default-implied features only
+            // from our additions. Preserve the user's own flag sequence.
+            let missing = nameset.difference(&full).cloned().collect::<Vec<_>>();
+            if missing.is_empty() {
+                continue;
+            }
+            flags.extend(["--features".into(), missing.join(",")]);
+            if !seen.insert(flags.clone()) {
+                continue;
+            }
+            full.extend(nameset.iter().cloned());
+            if !requirements.is_empty() || !conflicts.is_empty() {
+                expand_local(&mut full, &aliases);
             }
             if let Some(conflict) = conflicts.iter().find(|c| c.is_subset(&full)) {
                 suppressed.insert(conflict.iter().cloned().collect::<Vec<_>>().join(" + "));
-            } else {
-                flags.extend(["--features".into(), names.clone()]);
-                out.push((
-                    flags,
-                    if without {
-                        "Try this selection without package defaults".into()
-                    } else {
-                        why.clone()
-                    },
-                ));
+                continue;
             }
-            full = nameset.union(&present).cloned().collect();
+            if requirements.iter().any(|group| group.is_disjoint(&full)) {
+                guarded.push((
+                    flags,
+                    "May trigger a required-feature compile_error!".into(),
+                ));
+            } else if without {
+                later.push((flags, "Try this selection without package defaults".into()));
+            } else {
+                out.push((flags, why.clone()));
+            }
         }
+    }
+    out.extend(later);
+    if !guarded.is_empty() {
+        notes.push("Moved potentially unsupported feature selections to the end based on compile_error! guards. Cargo still decides what builds.".into());
+        out.extend(guarded);
     }
     for group in suppressed {
         notes.push(format!("Skipped a proposed combination guarded by compile_error! ({group}). Explicit selections are always kept."));

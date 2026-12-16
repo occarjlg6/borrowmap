@@ -778,12 +778,15 @@
       if (!fixes.some(applicable) && c.guidance) {
         area.append(div('risk guidance', c.guidance));
       }
+      if (report.subset && fixes.every((f) => f.filter_match === false))
+        area.append(div('warning', 'The filter matches an unchecked attempt. Other choices are included for context.'));
       const list = div('choices');
 
       fixes.forEach((f, i) => {
         const tag = decision(f);
         const b = button('option', span('rank', rank(f)), () => choose(i));
         const proof = span('proof', compilerProof(f) === 'rustc ok' ? 'Compiles' : compilerProof(f));
+        if (f.filter_match === true) proof.append(span('', ' · Matches filter'));
         if (f.tests) proof.append(span(testTone(f.tests), ' · ' + testStatus(f)));
         if (f.advisory && f.new_warnings?.length) proof.append(span('warning', ' · Compiler warning'));
         b.append(span('name', ...rich(f.title)), tag, span('expense', f.cost, ' · ', proof));
@@ -804,7 +807,7 @@
     if (c.omitted_candidates) area.append(div('muted', c.omitted_candidates + ' alternatives skipped at the trial limit.'));
     if (other.length) {
       const rows = other.map((f) =>
-        disclosure(f.check + ' · ' + f.title, el('pre', 'reason', f.error || f.proof), f.patch && patch(f)),
+        disclosure((f.filter_match ? 'Matches filter · ' : '') + f.check + ' · ' + f.title, el('pre', 'reason', f.error || f.proof), f.patch && patch(f)),
       );
       area.append(disclosure('Other attempts (' + rows.length + ')', ...rows));
     }
@@ -821,7 +824,7 @@
     }
     comparing = false;
     fixes = options(c);
-    pick = position.get(i) || 0;
+    pick = position.get(i) ?? Math.max(0, fixes.findIndex((f) => f.filter_match === true));
     const heading = el(
       'h1',
       '',

@@ -60,7 +60,13 @@ impl Drop for Guard {
 }
 
 pub(super) fn launch(start: &Path, opt: Options) -> Result<Option<i32>> {
-    let explicit = opt.tui;
+    with_terminal(opt.tui, |term| interactive(term, start, opt))
+}
+
+fn with_terminal(
+    explicit: bool,
+    run: impl FnOnce(&mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<(i32, Option<String>)>,
+) -> Result<Option<i32>> {
     let setup = || -> io::Result<_> {
         let guard = Guard::enter()?;
         let terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
@@ -79,16 +85,19 @@ pub(super) fn launch(start: &Path, opt: Options) -> Result<Option<i32>> {
     // worker diagnostic write into the alternate screen or redraw over it.
     let old = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        interactive(&mut terminal, start, opt)
-    }));
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut terminal)));
     std::panic::set_hook(old);
     drop(terminal);
     drop(guard);
-    let status = outcome.map_err(|_| {
+    let (status, summary) = outcome.map_err(|_| {
         "Terminal review stopped unexpectedly. Check the workspace and retry with --plain."
             .to_string()
     })??;
+    // Leave a path back after restoring the user's screen. Script and
+    // explicit output modes do not pass through this function.
+    if let Some(summary) = summary {
+        println!("BorrowMap · {}", clean(&summary));
+    }
     Ok(Some(status))
 }
 
@@ -96,7 +105,7 @@ fn interactive(
     term: &mut Terminal<CrosstermBackend<io::Stdout>>,
     start: &Path,
     opt: Options,
-) -> Result<i32> {
+) -> Result<(i32, Option<String>)> {
     let signal = runner::signal();
     let mut app = App::new(start, opt);
     let mut dirty = true;
@@ -106,7 +115,7 @@ fn interactive(
             if let Some(job) = &app.worker {
                 job.run.cancel();
             }
-            return Ok(130);
+            return Ok((130, None));
         }
         dirty |= app.tick();
         if app.quit && app.worker.is_none() {
@@ -145,7 +154,7 @@ fn interactive(
             dirty = true;
         }
     }
-    Ok(app.status)
+    Ok((app.status, app.exit_summary()))
 }
 
 #[cfg(test)]

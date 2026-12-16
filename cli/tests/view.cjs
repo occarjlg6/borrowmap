@@ -137,6 +137,17 @@ async function main() {
         ),
       );
     }
+    {
+      const filtered = JSON.parse(JSON.stringify(report));
+      filtered.subset = { query: 'id:' + fixes[1].number, matches: 1, total: 1 };
+      for (const f of filtered.cases[0].fixes) f.filter_match = f.number === fixes[1].number;
+      const page = await open(900, filtered);
+      const match = page.locator('.option[aria-pressed=true]');
+      assert.equal(await match.locator('.rank').textContent(), '#' + fixes[1].number);
+      assert.match(await match.innerText(), /Matches filter/);
+      assert.equal(await page.locator('.option').count(), fixes.length);
+      await page.close();
+    }
     for (const [width, mode] of [320, 390, 600, 768, 900, 1100, 1440, 1920].flatMap((w) => [
       [w, 'light'],
       [w, 'dark'],

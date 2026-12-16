@@ -128,7 +128,20 @@ pub fn private_dir(path: &Path) -> Result<()> {
     }
 }
 
-pub fn lock(root: &Path) -> Result<File> {
+/// Holds the cooperative workspace lock for the lifetime of one operation.
+/// Closing just this handle may leave the lock active, e.g. while a child
+/// spawned on another thread still has a duplicate before exec.
+#[derive(Debug)]
+#[must_use = "hold the guard for the entire BorrowMap operation"]
+pub struct WorkspaceLock(File);
+
+impl Drop for WorkspaceLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+pub fn lock(root: &Path) -> Result<WorkspaceLock> {
     if !info(root)?.as_ref().is_some_and(directory) {
         return Err("Workspace root must be a real directory".into());
     }
@@ -149,7 +162,23 @@ pub fn lock(root: &Path) -> Result<File> {
         .map_err(|e| format!("Cannot open {} ({e})", path.display()))?;
     file.try_lock()
         .map_err(|e| format!("Another BorrowMap command may be running in this workspace ({e})"))?;
-    Ok(file)
+    Ok(WorkspaceLock(file))
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn workspace_lock_ends_with_the_operation_even_if_a_handle_survives() {
+    let root = std::env::temp_dir().join(format!("borrowmap-lock-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let guard = lock(&root).unwrap();
+    let duplicate = guard.0.try_clone().unwrap();
+    assert!(lock(&root).is_err());
+    drop(guard);
+    let next = lock(&root).unwrap();
+    drop(duplicate);
+    assert!(lock(&root).is_err());
+    drop(next);
+    fs::remove_dir_all(&root).unwrap();
 }
 
 pub(crate) fn read_private(path: &Path, limit: u64) -> Result<Vec<u8>> {

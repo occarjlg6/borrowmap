@@ -130,6 +130,12 @@ fn exclusive_variants_keep_separate_positions_and_shared_site_has_each_baseline(
         String::from_utf8_lossy(&filtered.stdout).contains("2 of 3"),
         "{filtered:?}"
     );
+    let summary = String::from_utf8_lossy(&filtered.stdout);
+    assert_eq!(summary.matches("[m4]").count(), 2, "{summary}");
+    assert!(!summary.contains("[m1]"));
+    assert!(!summary.contains("Tests were not requested"));
+    assert!(summary.contains("tests 1 passed"));
+    assert!(summary.contains("Full audit · 3 sites examined · 3 findings"));
     let wrong_row = p.run(&["show", "--plain", "--filter", "config:m1 feature:remote"]);
     assert!(String::from_utf8_lossy(&wrong_row.stdout).contains("0 of 3"));
     assert!(p.run(&["show", "r1"]).status.success());
@@ -166,4 +172,90 @@ pub fn take(s:String)->String {s.clone()}
     assert_eq!(r["matrix"]["cargo_checks"].to_string(), cap);
     assert_eq!(r["matrix"]["rows"][1]["status"], "incomplete");
     assert_eq!(r["matrix"]["rows"][2]["status"], "skipped");
+}
+
+#[test]
+fn small_plans_reach_several_complementary_sites_before_repeating_defaults() {
+    let p = Project::new(
+        "default=['base']\nbase=[]\ncache=[]\nremote=[]\nmetrics=[]\nspare=[]",
+        r#"
+#[cfg(all(feature="base",feature="cache"))]
+pub fn cache() {}
+#[cfg(feature="remote")]
+pub fn send(s:String)->String {s.clone()}
+#[cfg(not(feature="remote"))]
+pub fn send(s:String)->String {s.to_owned()}
+#[cfg(feature="metrics")]
+pub fn count(s:String)->String {s.to_owned()}
+#[cfg(not(feature="metrics"))]
+pub fn count(s:String)->String {s.clone()}
+"#,
+    );
+    let args = ["--max-configs", "2", "--plan"];
+    let preview = p.audit(&args, 0);
+    assert_eq!(preview, p.audit(&args, 0));
+    assert!(!p.0.join("target").exists());
+    assert!(!p.0.join("Cargo.lock").exists());
+    let rows = preview["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(!rows[0]["check"].as_str().unwrap().contains("--features"));
+    let sample = rows[1]["check"].as_str().unwrap();
+    assert!(sample.contains("supply/metrics,supply/remote"), "{sample}");
+    assert!(!sample.contains("spare"));
+    let more = p.audit(&["--plan", "--max-configs", "16"], 0);
+    let checks = more["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["check"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        checks
+            .iter()
+            .filter(|cmd| cmd.contains("supply/cache") && !cmd.contains("--no-default-features"))
+            .count(),
+        1
+    );
+    assert!(checks
+        .iter()
+        .any(|cmd| cmd.contains("supply/metrics") && cmd.contains("--no-default-features")));
+    let result = p.audit(&["--max-configs", "2"], 0);
+    let cases = result["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 4);
+    assert!(cases
+        .iter()
+        .all(|case| case["fixes"][0].get("number").is_none()));
+}
+
+#[test]
+fn proposed_samples_avoid_conflicts_including_default_feature_aliases() {
+    let p = Project::new(
+        "default=['portable']\nportable=['local']\nlocal=[]\nremote=[]\nnetwork=[]\nlogging=[]",
+        r#"
+#[cfg(all(feature="remote",feature="local"))] compile_error!("one backend only");
+#[cfg(all(feature="network",feature="logging"))] compile_error!("unsupported pair");
+pub fn client() -> bool {
+    cfg!(feature="remote") || cfg!(not(feature="remote")) ||
+    cfg!(feature="network") || cfg!(not(feature="network")) ||
+    cfg!(feature="logging") || cfg!(not(feature="logging"))
+}
+"#,
+    );
+    let plan = p.audit(&["--plan", "--max-configs", "16"], 0);
+    for row in plan["rows"].as_array().unwrap() {
+        let check = row["check"].as_str().unwrap();
+        assert!(
+            !check.contains("supply/remote") || check.contains("--no-default-features"),
+            "{check}"
+        );
+        assert!(
+            !check.contains("supply/network") || !check.contains("supply/logging"),
+            "{check}"
+        );
+    }
+    let explicit = p.audit(&["--plan", "-F", "remote"], 0);
+    assert!(explicit["rows"][0]["check"]
+        .as_str()
+        .unwrap()
+        .contains("-F remote"));
 }

@@ -27,15 +27,17 @@ pub(super) enum Sort {
     Package,
     Path,
     Code,
+    Category,
     Risk,
     Evidence,
 }
 impl Sort {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Report,
         Self::Package,
         Self::Path,
         Self::Code,
+        Self::Category,
         Self::Risk,
         Self::Evidence,
     ];
@@ -45,8 +47,53 @@ impl Sort {
             Self::Package => "package",
             Self::Path => "path",
             Self::Code => "code",
+            Self::Category => "category",
             Self::Risk => "risk",
             Self::Evidence => "tests",
+        }
+    }
+    fn key<'r>(self, report: &'r Value, hit: &Hit) -> (u8, &'r str) {
+        let case = item(report, hit.index);
+        let category = string(&case["category"]);
+        match self {
+            Self::Report => (0, ""),
+            Self::Package => (0, string(&case["package"])),
+            Self::Path => (0, string(&primary(case)["file"])),
+            Self::Code => (0, string(&case["code"])),
+            Self::Category if category.is_empty() => (0, string(&case["kind"])),
+            Self::Category => (0, category),
+            Self::Risk | Self::Evidence => {
+                // Sort on any matching choice. A passing first alternative
+                // must not hide a failure in a different alternative. Equal
+                // priorities retain report order and original fix numbers.
+                let priority =
+                    hit.fixes
+                        .iter()
+                        .map(|i| {
+                            let fix = &case["fixes"][*i];
+                            if self == Self::Risk {
+                                match string(&fix["permission"]) {
+                                    "read-first" => 0,
+                                    "review-only" => 1,
+                                    "can-apply" => 2,
+                                    _ => 3,
+                                }
+                            } else {
+                                match string(&fix["tests_verdict"]) {
+                                    "new-failure" | "failed-after" => 0,
+                                    "incomplete" | "timeout" | "feature-mismatch"
+                                    | "outside-scope" => 1,
+                                    "existing-failures" => 2,
+                                    "skipped" | "none-ran" | "custom-harness" | "after-only" => 3,
+                                    "passed" => 4,
+                                    _ => 5,
+                                }
+                            }
+                        })
+                        .min()
+                        .unwrap_or(u8::MAX);
+                (priority, "")
+            }
         }
     }
 }
@@ -103,7 +150,7 @@ pub(super) struct App {
     pub status: i32,
     pub quit: bool,
     pub saved: bool,
-    pub consumed: Option<String>,
+    pub consumed: Option<job::Change>,
     pub cursor: Cursor,
     pub hits: Vec<Hit>,
     pub query: String,
@@ -180,6 +227,55 @@ impl App {
     pub fn report(&self) -> &Value {
         self.data.as_ref().map_or(&Value::Null, |d| &d.view.report)
     }
+    pub fn exit_summary(&self) -> Option<String> {
+        if self.status == 130 {
+            return Some("Interrupted".into());
+        }
+        let r = self.report();
+        let suffix = string(&r["selection"]["manifest_suffix"]);
+        if let Some(change) = self.consumed {
+            return Some(if change == job::Change::Applied {
+                format!("Applied · inspect git diff or preview recovery with cargo borrowmap undo --dry-run{suffix}")
+            } else {
+                format!("Undone · run cargo borrowmap{suffix} to check again")
+            });
+        }
+        if self.status == 2 && r["matrix"]["partial"] != true {
+            return Some("No new analysis · review the error with --plain".into());
+        }
+        if self.saved || !r.is_object() {
+            return None;
+        }
+        if r["application"]["state"] == "stale" {
+            return Some(format!(
+                "Outdated report · run cargo borrowmap{suffix} to check again"
+            ));
+        }
+        if self.data.as_ref()?.view.warning.is_some() {
+            return Some("Report unavailable for reopening · check local state permissions".into());
+        }
+        let count = list(&r["cases"]).len();
+        let other = list(&r["other"]).len();
+        let description = if r["audit"] == true {
+            let scope = if r["matrix"]["partial"] == true {
+                "Partial audit"
+            } else {
+                "Audit"
+            };
+            format!(
+                "{scope} · {count} finding{}",
+                if count == 1 { "" } else { "s" }
+            )
+        } else if other + count == 0 {
+            "Compiler check passed".into()
+        } else {
+            format!("{count} ownership · {other} other compiler errors")
+        };
+        Some(format!(
+            "{description} · cargo borrowmap show --report {}{suffix}",
+            self.id()
+        ))
+    }
     pub fn root(&self) -> &Path {
         self.data.as_ref().map_or(&self.start, |p| &p.view.root)
     }
@@ -212,8 +308,11 @@ impl App {
             Some("Wait for the current operation or cancel with Ctrl+C.")
         } else if self.watch.as_ref().is_some_and(|w| w.pending.is_some()) {
             Some("Workspace changed. Waiting for a fresh check.")
-        } else if let Some(reason) = self.consumed.as_deref() {
-            Some(reason)
+        } else if let Some(change) = self.consumed {
+            Some(match change {
+                job::Change::Applied => "Applied · snapshot is read only. Press r to check again.",
+                job::Change::Undone => "Undone · snapshot is read only. Press r to check again.",
+            })
         } else if self.report()["application"].is_object() {
             Some("Read-only snapshot. Press r for a fresh check.")
         } else {
@@ -304,13 +403,29 @@ impl App {
                 }
                 self.load(p);
             }
+            Ok(Outcome::Invalidated(error)) => {
+                if let Some(p) = &mut self.data {
+                    // Keep the evidence the user was inspecting. Never replace
+                    // a pending selection with a different report's numbers.
+                    p.view.report["application"] =
+                        serde_json::json!({"state":"stale","numbers":[]});
+                }
+                self.marks.clear();
+                self.note = "Read only · evidence changed. Press r to refresh.".into();
+                self.info(
+                    "Outdated report",
+                    vec![
+                        error,
+                        "No new selection was made. Check your files and press r to refresh."
+                            .into(),
+                    ],
+                );
+            }
             Ok(Outcome::Preview(sheet)) => self.open(Dialog::Confirm(sheet)),
             Ok(Outcome::Changed(what)) => {
                 self.marks.clear();
-                self.consumed = Some(format!(
-                    "{what} · snapshot is read only. Press r to check again."
-                ));
-                self.note = if what == "Applied" {
+                self.consumed = Some(what);
+                self.note = if what == job::Change::Applied {
                     "Applied · r check again   u undo last apply".into()
                 } else {
                     "Undone · r check again".into()
@@ -445,19 +560,7 @@ impl App {
         let mut hits = data.index.search(query)?;
         let report = &data.view.report;
         if self.sort != Sort::Report {
-            hits.sort_by_cached_key(|h| {
-                let c = item(report, h.index);
-                let f = &c["fixes"][h.fixes.first().copied().unwrap_or(0)];
-                let key = match self.sort {
-                    Sort::Report => "",
-                    Sort::Package => string(&c["package"]),
-                    Sort::Path => string(&primary(c)["file"]),
-                    Sort::Code => string(&c["code"]),
-                    Sort::Risk => string(&f["permission"]),
-                    Sort::Evidence => string(&f["tests_verdict"]),
-                };
-                key.to_owned()
-            });
+            hits.sort_by_cached_key(|h| self.sort.key(report, h));
         }
         let had_hits = !self.hits.is_empty();
         self.hits = hits;

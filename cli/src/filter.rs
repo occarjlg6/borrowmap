@@ -566,18 +566,29 @@ fn path_match(pattern: &str, value: &str) -> bool {
 pub fn subset(report: &mut Value, query: &str) -> Result<()> {
     let index = Index::new(report);
     let matches = index.search(query)?;
-    let names = matches.iter().map(|m| m.index).collect::<BTreeSet<_>>();
+    let count = matches.len();
+    let mut ordered = matches.into_iter().peekable();
     let mut i = 0;
     for field in ["cases", "other"] {
         if let Some(cases) = report[field].as_array_mut() {
-            cases.retain(|_| {
+            cases.retain_mut(|case| {
+                let index = i;
                 i += 1;
-                names.contains(&(i - 1))
+                let Some(hit) = ordered.next_if(|hit| hit.index == index) else {
+                    return false;
+                };
+                // Record the match on this in-memory view only. Every choice,
+                // ID and warning stays available, including non-matching ones.
+                if let Some(fixes) = case["fixes"].as_array_mut() {
+                    for (n, fix) in fixes.iter_mut().enumerate() {
+                        fix["filter_match"] = json!(hit.fixes.binary_search(&n).is_ok());
+                    }
+                }
+                true
             });
         }
     }
-    // Keep every alternative and warning for each included finding.
-    report["subset"] = json!({"query":query,"matches":names.len(),"total":index.len()});
+    report["subset"] = json!({"query":query,"matches":count,"total":index.len()});
     Ok(())
 }
 
@@ -633,6 +644,8 @@ mod tests {
         assert_eq!(list(&r["cases"]).len(), 1);
         assert_eq!(list(&r["cases"][0]["fixes"]).len(), 2);
         assert_eq!(r["subset"]["total"], 2);
+        assert_eq!(r["cases"][0]["fixes"][0]["filter_match"], false);
+        assert_eq!(r["cases"][0]["fixes"][1]["filter_match"], true);
     }
     #[test]
     fn file_patterns() {

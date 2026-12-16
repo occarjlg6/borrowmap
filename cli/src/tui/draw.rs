@@ -86,6 +86,9 @@ fn inside(f: &mut Frame, r: Rect, title: &str, focus: bool, t: Theme) -> Rect {
     f.render_widget(b, r);
     inner
 }
+fn percent(value: u16, share: u16) -> u16 {
+    (u32::from(value) * u32::from(share) / 100) as u16
+}
 fn split_x(r: Rect, w: u16) -> (Rect, Rect) {
     let w = w.min(r.width);
     (
@@ -233,14 +236,14 @@ pub(super) fn draw(f: &mut Frame, app: &mut App) {
         }
         pane(f, rest, app, app.cursor.pane, t);
     } else if wide {
-        let (left, right) = split_x(body, (body.width * 36 / 100).clamp(39, 70));
+        let (left, right) = split_x(body, percent(body.width, 36).clamp(39, 70));
         let height = if app.hits.len() == 1 {
             7
         } else {
             (left.height / 2).max(9)
         };
         let (a, b) = split_y(left, height);
-        let (c, d) = split_y(right, (right.height * 46 / 100).max(9));
+        let (c, d) = split_y(right, percent(right.height, 46).max(9));
         pane(f, a, app, Pane::Findings, t);
         pane(f, b, app, Pane::Fixes, t);
         pane(f, c, app, Pane::Source, t);
@@ -249,10 +252,10 @@ pub(super) fn draw(f: &mut Frame, app: &mut App) {
         let h = if app.hits.len() == 1 && app.fixes().len() <= 5 {
             7
         } else {
-            (body.height * 2 / 5).clamp(7, 11)
+            percent(body.height, 40).clamp(7, 11)
         };
         let (top, bottom) = split_y(body, h);
-        let (a, b) = split_x(top, top.width * 38 / 100);
+        let (a, b) = split_x(top, percent(top.width, 38));
         pane(f, a, app, Pane::Findings, t);
         pane(f, b, app, Pane::Fixes, t);
         let selected = if app.cursor.pane == Pane::Source || app.selected().is_null() {
@@ -603,10 +606,29 @@ fn pane(f: &mut Frame, r: Rect, app: &mut App, pane: Pane, t: Theme) {
                     app.fixes().len()
                 )
             } else {
-                format!("{} options", app.fixes().len())
+                let total = app.fixes().len();
+                let ready = app.fixes().iter().filter(|f| f["number"].is_u64()).count();
+                let previews = app
+                    .fixes()
+                    .iter()
+                    .filter(|f| f["review_id"].is_string())
+                    .count();
+                if app.report()["matrix"].is_object() {
+                    format!("{total} build{}", if total == 1 { "" } else { "s" })
+                } else if ready + previews == 0 {
+                    "no verified fix".into()
+                } else if ready == total {
+                    format!("{ready} choice{}", if ready == 1 { "" } else { "s" })
+                } else if ready == 0 {
+                    format!("{previews} review only")
+                } else {
+                    format!("{ready} numbered / {total} tried")
+                }
             }
         }
         Pane::Source => location(primary(c)),
+        Pane::Patch if sel.is_null() => "unavailable".into(),
+        Pane::Patch if handle(sel).is_empty() => string(&sel["title"]).into(),
         Pane::Patch => format!("{} · {}", handle(sel), string(&sel["title"])),
     };
     let title = format!("{} {} · {suffix}", pane as usize + 1, pane.title());

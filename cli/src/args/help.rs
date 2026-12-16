@@ -314,7 +314,8 @@ Use it on trusted projects. The first build uses your requested flags.
 
 Package and target selectors stay fixed. Features you specify stay enabled.
 --all-features requests one build. Omit it to explore alternatives. Feature
-and cfg hints guide sampling. Only actual checks count as evidence.
+and cfg hints guide sampling. An early row can combine up to eight features
+used in both positive and negative conditions. Only checks count as evidence.
 
 M inspects builds, G shows gaps and T inspects tests for the selected build.
 A finding keeps one review-only patch per successful observation. To apply

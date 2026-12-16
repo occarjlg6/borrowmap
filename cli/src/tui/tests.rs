@@ -194,6 +194,78 @@ fn saved_inputs_are_never_silently_executed() {
     assert!(app.worker.is_none());
 }
 
+#[test]
+fn sort_uses_every_matching_choice_and_preserves_selection() {
+    let mut r = fixture(3);
+    for i in 0..3 {
+        r["cases"][i]["fixes"][0]["tests_verdict"] = json!("passed");
+    }
+    r["cases"][2]["fixes"][1]["tests_verdict"] = json!("new-failure");
+    r["cases"][0]["fixes"][1]["permission"] = json!("can-apply");
+    let mut app = make(r);
+    app.choose_row(1);
+    app.choose_fix(1);
+    app.sort = Sort::Evidence;
+    app.search("").unwrap();
+    assert_eq!(app.hits[0].index, 2);
+    assert_eq!(app.current()["id"], "case1");
+    assert_eq!(handle(app.selected()), "4");
+    app.search("eligibility:can-apply").unwrap();
+    assert_eq!(app.hits[0].index, 0);
+    assert_eq!(handle(app.selected()), "3");
+    app.sort = Sort::Risk;
+    app.search("").unwrap();
+    assert_eq!(app.hits[0].index, 1);
+    assert_eq!(app.current()["id"], "case1");
+}
+
+#[test]
+fn typing_commands_in_any_text_field_never_executes_them() {
+    for prompt in [
+        Prompt::Query,
+        Prompt::Commands,
+        Prompt::Jump,
+        Prompt::Views,
+        Prompt::Save,
+        Prompt::Rename("local".into()),
+        Prompt::Scope,
+        Prompt::Fields,
+        Prompt::Values("package".into()),
+        Prompt::Export,
+        Prompt::Copy,
+        Prompt::Explore(explore::List {
+            title: "Targets".into(),
+            pages: vec![],
+        }),
+    ] {
+        let mut app = make(fixture(3));
+        app.prompt(prompt);
+        let keys: String = (' '..='~').collect();
+        for c in keys.chars() {
+            tap(&mut app, Key::Char(c));
+        }
+        assert!(matches!(app.dialog, Some(Dialog::Input(_))));
+        assert_eq!(app.field, keys);
+        assert!(!app.quit && app.worker.is_none() && app.watch.is_none() && app.marks.is_empty());
+    }
+}
+
+// Only run under the isolated PTY in tests/tui.py. The shipped binary has
+// no environment or command-line switch capable of triggering this panic.
+#[cfg(unix)]
+#[test]
+#[ignore = "requires the child terminal in tests/tui.py --panic-probe"]
+fn panic_in_terminal_restores_screen() {
+    let failure = with_terminal(true, |terminal| {
+        terminal.draw(|_| {}).unwrap();
+        panic!("panic while rendering");
+    })
+    .unwrap_err();
+    assert!(failure.contains("stopped unexpectedly"));
+    assert!(!tty::is_raw_mode_enabled().unwrap());
+    println!("panic recovered");
+}
+
 /// Reproduce with cargo test --release --bin cargo-borrowmap review_latency -- --ignored --nocapture
 /// The measurements include Ratatui layout and buffer diffing, excluding a
 /// real terminal emulator, subprocesses, disk and transport latency.
@@ -211,12 +283,25 @@ fn review_latency() {
     }
     for n in [5_000, 10_000] {
         let mut fixture = fixture(n);
+        let packages = (0..40).map(|i| format!("crate_{i:02}")).collect::<Vec<_>>();
+        fixture["selection"]["selected"] = json!(packages);
+        let targets = (0..1200)
+            .map(|i| {
+                json!({
+                    "package":packages[i%40], "target":format!("target_{i}"),
+                    "kind":(["integration","unit","doc"][i%3]), "file":format!("tests/group{i}.rs"),
+                    "passed":7,"failed":0,"ignored":0
+                })
+            })
+            .collect::<Vec<_>>();
+        fixture["tests"] = json!({"targets":targets,"passed":8400,"failed":0,"ignored":0});
         for (i, case) in fixture["cases"]
             .as_array_mut()
             .unwrap()
             .iter_mut()
             .enumerate()
         {
+            case["package"] = json!(packages[i % 40]);
             case["rendered"] = json!(format!(
                 "error[E0382] borrowed after move in entry {i}\n{}",
                 "    let key = name.into();\n".repeat(90)
@@ -249,16 +334,24 @@ fn review_latency() {
         app.shortcut('/');
         for _ in 0..4 {
             // One real character at a time, including incomplete field names.
-            for ch in "package:server path:**/src/** eligibility:can-apply".chars() {
+            for ch in "package:crate_00,crate_01 path:**/src/** eligibility:can-apply".chars() {
                 filters.push(timed(|| {
                     tap(&mut app, Key::Char(ch));
                     term.draw(|f| draw::draw(f, &mut app)).unwrap();
                 }));
             }
-            assert_eq!(app.hits.len(), n / 2);
+            assert_eq!(app.hits.len(), n / 20);
             app.input(KeyEvent::new(Key::Char('u'), Mods::CONTROL));
         }
         tap(&mut app, Key::Esc);
+        let mut sorts = vec![];
+        for sort in Sort::ALL.into_iter().cycle().take(42) {
+            sorts.push(timed(|| {
+                app.sort = sort;
+                app.search("").unwrap();
+                term.draw(|f| draw::draw(f, &mut app)).unwrap();
+            }));
+        }
         app.shortcut('d');
         for _ in 0..100 {
             compare.push(timed(|| {
@@ -266,8 +359,13 @@ fn review_latency() {
                 term.draw(|f| draw::draw(f, &mut app)).unwrap();
             }));
         }
-        println!("{n} findings, {} bytes · times in µs · waiting {waiting} · parse {parse} · index and first selection {index} · first review frame {first} · p95 move {} · p95 filter {} · p95 compare {}",
-            bytes.len(),percentile(moves),percentile(filters),percentile(compare));
+        tap(&mut app, Key::Esc);
+        let test_browser = timed(|| {
+            app.shortcut('T');
+            term.draw(|f| draw::draw(f, &mut app)).unwrap();
+        });
+        println!("{n} findings, 40 packages, 1200 targets, {} bytes · times in µs · waiting {waiting} · parse {parse} · index and first selection {index} · first review frame {first} · p95 move {} · p95 filter {} · p95 compare {} · p95 sort {} · open tests {test_browser}",
+            bytes.len(),percentile(moves),percentile(filters),percentile(compare),percentile(sorts));
         if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
             if let Some(line) = status.lines().find(|line| line.starts_with("VmHWM:")) {
                 println!("{line}");

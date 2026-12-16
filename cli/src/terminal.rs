@@ -654,7 +654,15 @@ pub fn show(f: &Value) {
         tests_view::coverage(t, true);
         tests_view::problems(t, true);
     } else {
-        line("  ", "Tests were not requested.", "");
+        line(
+            "  ",
+            if f["tests_verdict"] == "not-run" {
+                "Tests were requested but did not run for this edit."
+            } else {
+                "Tests were not requested."
+            },
+            "",
+        );
     }
     emit(&diff(f, false));
 }
@@ -831,7 +839,9 @@ fn table(items: &[&Value], readonly: bool) {
     for ((pkg, kind), cases) in groups {
         line("", &format!("{pkg} · {kind} · {}", cases.len()), "1");
         for case in cases {
-            let best = list(&case["fixes"]).iter().find(|f| f["check"] == "ok");
+            let best = list(&case["fixes"])
+                .iter()
+                .find(|f| f["check"] == "ok" && f["filter_match"] != false);
             let result = if let Some(f) = best {
                 let tag = match actions::permission(f) {
                     _ if readonly => "read only",
@@ -876,7 +886,7 @@ fn next(report: &Value) {
     let choices = list(&report["cases"])
         .iter()
         .flat_map(|c| list(&c["fixes"]))
-        .filter(|f| f["check"] == "ok" && ids.insert(handle(f)))
+        .filter(|f| f["filter_match"] != false && f["check"] == "ok" && ids.insert(handle(f)))
         .collect::<Vec<_>>();
     if choices.is_empty() {
         return;
@@ -925,7 +935,13 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
             let result = if let Some(problem) = row["problem"].as_str() {
                 clean(problem)
             } else {
-                format!("{} findings", row["audit_counts"]["findings"])
+                let mut detail = format!("{} findings", row["audit_counts"]["findings"]);
+                if let Some(summary) = row["tests"]["summary"].as_str() {
+                    detail.push_str(&format!(" · tests {}", clean(summary)));
+                } else if m["verify_tests"] == true {
+                    detail.push_str(" · no test evidence");
+                }
+                detail
             };
             line(
                 "  ",
@@ -958,7 +974,13 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
     }
     if opt.audit {
         let counts = &report["audit_counts"];
-        line("",&format!("Audit · {} sites examined · {} findings · {} unconfirmed sites · {} other attempts",report["examined"],cases.len(),counts["unconfirmed"],counts["other"]),"1");
+        let scope = if report["subset"].is_object() {
+            "Full audit"
+        } else {
+            "Audit"
+        };
+        let found = counts["findings"].as_u64().unwrap_or(cases.len() as u64);
+        line("",&format!("{scope} · {} sites examined · {found} findings · {} unconfirmed sites · {} other attempts",report["examined"],counts["unconfirmed"],counts["other"]),"1");
         if !list(&report["audit_gaps"]).is_empty() {
             line(
                 "  ",
@@ -1033,7 +1055,7 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
                 "33",
             );
         }
-    } else if !cases.is_empty() {
+    } else if !cases.is_empty() && report["matrix"]["verify_tests"] != true {
         line(
             "  ",
             "Tests were not requested. Add --verify-tests to execute them.",

@@ -141,7 +141,13 @@ impl App {
             }
             Prompt::Scope => {
                 for sort in Sort::ALL {
-                    add(sort.name(), sort.name());
+                    let title = match sort {
+                        Sort::Risk => "risk  ·  Read first choices first",
+                        Sort::Evidence => "tests  ·  failures with the edit first",
+                        Sort::Category => "category  ·  diagnostic or audit kind",
+                        _ => sort.name(),
+                    };
+                    add(sort.name(), title);
                 }
             }
             _ => {}

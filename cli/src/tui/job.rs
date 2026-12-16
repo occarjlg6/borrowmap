@@ -61,11 +61,18 @@ pub(super) enum Task {
         query: Option<String>,
     },
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Change {
+    Applied,
+    Undone,
+}
+
 pub(super) enum Outcome {
     Loaded(Prepared),
     Preview(Preview),
-    Changed(String),
+    Changed(Change),
     Exported(String),
+    Invalidated(String),
 }
 
 impl Task {
@@ -110,7 +117,17 @@ impl Task {
             } => {
                 let _guard = workspace::lock(base)?;
                 let numbers: Vec<_> = targets.iter().map(|t| t.number).collect();
-                let plan = apply::load(base, &numbers, Some(&id))?;
+                let failure = |error| {
+                    if run.cancelled() || engine::still_current(base, &id) {
+                        Err(error)
+                    } else {
+                        Ok(Outcome::Invalidated(error))
+                    }
+                };
+                let plan = match apply::load(base, &numbers, Some(&id)) {
+                    Ok(p) => p,
+                    Err(e) => return failure(e),
+                };
                 if !plan
                     .choices()
                     .filter_map(Target::from)
@@ -123,8 +140,10 @@ impl Task {
                     if expected != previous {
                         return Err("The undo slot changed. Review the selection again.".into());
                     }
-                    engine::commit(base, &plan, run)?;
-                    return Ok(Outcome::Changed("Applied".into()));
+                    if let Err(error) = engine::commit(base, &plan, run) {
+                        return failure(error);
+                    }
+                    return Ok(Outcome::Changed(Change::Applied));
                 }
                 let files = plan
                     .edits()
@@ -143,7 +162,14 @@ impl Task {
                     ),
                 ];
                 if hidden > 0 {
-                    lines.push(format!("! {hidden} marked edits are hidden by the current filter. All are shown below."));
+                    let subject = if hidden == 1 {
+                        "marked edit is"
+                    } else {
+                        "marked edits are"
+                    };
+                    lines.push(format!(
+                        "! {hidden} {subject} hidden by the current filter. All are shown below."
+                    ));
                 }
                 if !previous.is_empty() {
                     lines.push(
@@ -173,13 +199,17 @@ impl Task {
                         string(&f["scope"])
                     ));
                     if f["remaining"].as_u64().unwrap_or(0) > 0 {
-                        lines.push(format!(
-                            "! {} other diagnostics remain for this fix alone.",
-                            f["remaining"]
-                        ));
+                        let label = match string(&f["remaining_basis"]) {
+                            "baseline_outside_function" => "Baseline estimate outside the function",
+                            "checked_plus_unchecked_baseline" => {
+                                "Observed plus baseline outside the selection"
+                            }
+                            _ => "Other diagnostics observed",
+                        };
+                        lines.push(format!("! {label}  {}", f["remaining"]));
                     }
                     if !f["tests"].is_object() {
-                        lines.push("! Tests were not requested.".into());
+                        lines.push(format!("! {}", string(&f["tests_label"])));
                     }
                     for risk in std::iter::once(&f["summary_warning"]).chain(list(&f["risks"])) {
                         if let Some(message) = risk.as_str() {
@@ -222,7 +252,7 @@ impl Task {
                     }
                     run.checkpoint()?;
                     apply::undo(base, Some(&id), apply::Undo::Restore)?;
-                    return Ok(Outcome::Changed("Undone".into()));
+                    return Ok(Outcome::Changed(Change::Undone));
                 }
                 let mut lines=vec![format!("Original report {}  ·  fixes {}",preview.report_id,preview.numbers),
                     format!("Files  {}",preview.files.join(", ")),

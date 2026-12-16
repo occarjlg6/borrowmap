@@ -31,6 +31,12 @@ pub fn saved(start: &Path, id: Option<&str>) -> Result<Snapshot> {
     read(&root, id)
 }
 
+/// Call under the workspace lock after an unsuccessful edit. A conflicting
+/// selection can be corrected in place. Stale evidence needs a new analysis.
+pub fn still_current(root: &Path, id: &str) -> bool {
+    read(root, Some(id)).is_ok_and(|view| !view.report["application"].is_object())
+}
+
 fn read(root: &Path, id: Option<&str>) -> Result<Snapshot> {
     let mut report = apply::snapshot(root, id)?;
     let mut warning = None;

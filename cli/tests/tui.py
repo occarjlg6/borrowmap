@@ -29,14 +29,14 @@ for key in ("CI", "BORROWMAP_UI", "NO_COLOR"):
 
 
 class Session:
-    def __init__(self, root, *args, size=(86, 26), **extra):
+    def __init__(self, root, *args, size=(86, 26), argv=None, **extra):
         self.master, self.slave = pty.openpty()
         self.original = termios.tcgetattr(self.slave)
         self.data = bytearray()
         self.at = 0
         self.resize(*size)
         self.proc = subprocess.Popen(
-            [BIN, "borrowmap", *args], cwd=root,
+            argv or [BIN, "borrowmap", *args], cwd=root,
             stdin=self.slave, stdout=self.slave, stderr=self.slave,
             env={**ENV, **extra}, start_new_session=True,
         )
@@ -163,6 +163,7 @@ fn main() {
         assert main.read_bytes() == before
         ui.send("q")
         ui.done(1)
+        assert b"Undone" in bytes(ui.data).split(LEAVE)[-1]
     print("PASS interactive check, compare, typed risk, resize, apply, undo and terminal restoration")
 
     with Session(root, "--offline", "--tui", NO_COLOR="1", BORROWMAP_UI="plain") as ui:
@@ -246,6 +247,7 @@ fn main() {
         ui.wait("Watch off")
         ui.send("q")
         ui.done(1)
+        assert b"cargo borrowmap show --report " in bytes(ui.data).split(LEAVE)[-1]
     new = main.read_bytes()
     print("PASS repeated saves coalesce, generated output ignored, no tests on save")
 
@@ -312,6 +314,82 @@ fn main() {
     print("PASS configuration explorer, gaps, per-build tests and read-only navigation without Cargo")
 
 
+def marked_edits(base):
+    root = base / "two modules"
+    (root / "src").mkdir(parents=True)
+    (root / "Cargo.toml").write_text(
+        '[workspace]\n[package]\nname="dispatch"\nversion="0.1.0"\nedition="2021"\n'
+    )
+    (root / "src/lib.rs").write_text("mod cold; mod warm;\n")
+    original = {}
+    for module in ("cold", "warm"):
+        file = root / f"src/{module}.rs"
+        body = f"pub fn {module}() -> i32 {{\n    let temperature = 0;\n    temperature = 1;\n    temperature\n}}\n"
+        original[file] = body.encode()
+        file.write_bytes(original[file])
+    report = root / "target/borrowmap/latest.json"
+    with Session(root, "--offline", size=(126, 34)) as ui:
+        ui.wait("Can apply")
+        token = json.loads(report.read_text())["report_id"]
+        ui.send(" j /path:src/warm.rs\ra")
+        ui.wait("hidden by the current filter", 10)
+        ui.wait("Type 1 2 then Enter", 5)
+        ui.send("2\r")
+        ui.wait("numbers must match", 5)
+        assert all(p.read_bytes() == b for p, b in original.items())
+        ui.send("\x7f1 2\r")
+        ui.wait("Applied")
+        assert all(b"let mut temperature" in p.read_bytes() for p in original)
+        ui.send("q")
+        ui.done(1)
+        assert b"undo --dry-run" in bytes(ui.data).split(LEAVE)[-1]
+    with Session(root, "show", "--report", token) as ui:
+        ui.wait("Read only")
+        ui.send("u")
+        ui.wait("Undo last apply")
+        ui.send("y")
+        ui.wait("Undone")
+        assert all(p.read_bytes() == b for p, b in original.items())
+        ui.send("q")
+        ui.done(0)
+    print("PASS marked edits outside the filter require exact IDs, recheck jointly and undo across files")
+
+    with Session(root, "--offline", size=(126, 34)) as ui:
+        ui.wait("Can apply")
+        first = json.loads(report.read_text())["report_id"]
+        ui.send("a")
+        ui.wait("y confirm")
+        other = subprocess.run([BIN, "--offline", "--json"], cwd=root, env=ENV,
+                               capture_output=True, timeout=60)
+        assert other.returncode == 1 and json.loads(other.stdout)["report_id"] != first
+        ui.send("y")
+        ui.wait("No new selection", 5)
+        assert all(p.read_bytes() == b for p, b in original.items())
+        ui.back()
+        ui.send("a")
+        ui.wait("snapshot.", 5)
+        ui.send("q")
+        ui.done(1)
+        assert b"Outdated report" in bytes(ui.data).split(LEAVE)[-1]
+    print("PASS another terminal replacing the snapshot cannot redirect a pending apply")
+
+
+def check_panic():
+    # Test-only injection via the unit test harness. No hidden panic path
+    # is compiled into the executable users install.
+    command = ["cargo", "test", "--offline", "--locked", "--bin", "cargo-borrowmap",
+               "--", "--exact", "tui::tests::panic_in_terminal_restores_screen",
+               "--ignored", "--nocapture"]
+    with Session(Path(__file__).resolve().parents[1], argv=command) as ui:
+        ui.wait("panic recovered", 180)
+        ui.done(0)
+        assert ui.data.index(LEAVE) < ui.data.index(b"panic recovered")
+    print("PASS render panic restores the terminal before reporting an error")
+
+
 if __name__ == "__main__":
+    if "--panic-probe" in sys.argv:
+        check_panic()
     with tempfile.TemporaryDirectory(prefix="borrowmap-pty-") as temp:
         main(Path(temp))
+        marked_edits(Path(temp))
