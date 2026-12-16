@@ -47,6 +47,15 @@ Once the archives and update process are reliable, assess demand for WinGet, Sco
 
 **Open · High · Recommended before public release**
 
-Evaluate Ratatui for an optional terminal view that keeps the source, selected diff and test results together. Make navigation and the way back visible so developers can compare fixes without memorizing commands.
+Use Lazygit as the interaction reference for an optional Ratatui view. Moving through findings and fixes should update the source, diff and test results together. Highlight the focused pane, show relevant shortcuts and let `Esc` return to the previous view.
 
 - [ ] In `greeting`, use the keyboard to compare fixes, see why execution order matters and distinguish zero tests run from passing tests. Preserve plain text and JSON for scripts and CI.
+
+## BM-005 · Open the saved report in the default browser
+
+**Open · Medium**
+
+In VS Code, Cmd-clicking the HTML path can open the report as source. Make `cargo borrowmap report` open the latest saved report directly in the system default browser. Keep `--open` for fresh analysis.
+
+- [ ] From VS Code and Terminal, reopen the same report without rerunning checks or tests. If opening fails, print the path. If no report exists, suggest `cargo borrowmap --open`.
+- [ ] For a misplaced `--report`, explain how to open the report and how to pin a fix with `--report ID`. Never suggest the rejected argument back to the user.
