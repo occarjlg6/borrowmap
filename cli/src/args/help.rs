@@ -2,14 +2,13 @@
 use super::Result;
 
 const TOP: &str = r#"BorrowMap · Diagnose ownership errors and compare compiler-checked Rust fixes
-
   cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
   cargo borrowmap show 1 2       Compare diffs and evidence. Use r1 for review.
   cargo borrowmap apply 1        Apply a checked fix. Add --dry-run to preview.
   cargo borrowmap undo           Reverse the last apply. Supports --dry-run.
   cargo borrowmap audit          Explore copies and signatures on a clean build.
-  cargo borrowmap completions SHELL  Print Tab completion for zsh or bash.
-  cargo borrowmap help TOPIC     check, show, apply, undo, audit, tests, profiles
+  cargo borrowmap completions    Set up Tab completion in Zsh or Bash.
+  cargo borrowmap help TOPIC     check show apply undo audit tests profiles
 
   --open / --html                Open the offline report or print its path
   --summary / --format short     Group by crate or print one line per issue
@@ -336,7 +335,17 @@ mod tests {
     #[test]
     fn help_fits_a_terminal() {
         assert!(TOP.lines().count() <= 24);
-        for page in [TOP, CHECK, TESTS, AUDIT, APPLY, SHOW, UNDO, PROFILES] {
+        for page in [
+            TOP,
+            CHECK,
+            TESTS,
+            AUDIT,
+            APPLY,
+            SHOW,
+            UNDO,
+            PROFILES,
+            COMPLETIONS,
+        ] {
             for line in page.lines() {
                 assert!(line.chars().count() <= 80, "{line}");
             }
