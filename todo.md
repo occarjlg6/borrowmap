@@ -59,3 +59,13 @@ In VS Code, Cmd-clicking the HTML path can open the report as source. Make `carg
 
 - [ ] From VS Code and Terminal, reopen the same report without rerunning checks or tests. If opening fails, print the path. If no report exists, suggest `cargo borrowmap --open`.
 - [ ] For a misplaced `--report`, explain how to open the report and how to pin a fix with `--report ID`. Never suggest the rejected argument back to the user.
+
+## BM-006 · Set up borrowmap.sh on Cloudflare
+
+**Open · High · Recommended before public release**
+
+`borrowmap.sh` is registered with Cloudflare. Give users one place to install BorrowMap without compiling it locally. Keep preview builds private until release.
+
+- [ ] Configure hosting, DNS and HTTPS. Verify that `https://borrowmap.sh` loads and `www` redirects to it.
+- [ ] Publish installation instructions at `/install` with links to the docs, Cargo instructions and verified binary downloads from BM-001.
+- [ ] Serve inspectable `/install.sh` and `/install.ps1` scripts. Detect the OS and architecture, verify each download before installing, and test `cargo borrowmap --version` on clean macOS, Linux and Windows machines.
