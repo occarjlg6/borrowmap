@@ -241,6 +241,18 @@ def audit(root):
     run(root, "cargo", "test", "--offline")
 
 
+def backends(root):
+    plan = json.loads(bm(root, "audit", "--matrix", "--plan", "--offline", "--json"))
+    assert len(plan["rows"]) == 2 and not (root / "target").exists()
+    report = analyze(root, "audit", "--matrix", "--verify-tests", "--offline", status=0)
+    assert report["matrix"]["completed"] == 2 and not report["matrix"]["partial"]
+    assert [len(c["fixes"]) for c in report["cases"]] == [1, 1, 2]
+    assert "2 of 3" in bm(root, "show", "--plain", "--filter", "config:m2 feature:remote")
+    assert "unconfirmed" in bm(root, "show", "--gaps")
+    bm(root, "apply", "1", status=2)
+    analyze(root, "audit", "-F", "remote", "--verify-tests", "--offline", status=0)
+
+
 def manual(root):
     src = root / "src/main.rs"
     report = analyze(root)
@@ -284,7 +296,7 @@ def main():
         command = [sys.executable, str(CRATE / "tutorial.py"), str(kit)]
         run(CRATE, *command)
         run(CRATE, *command, status=2)  # No overwrites.
-        special = {"journal": journal, "stockroom": stockroom, "audit": audit, "unresolved": manual, "mixed": manual}
+        special = {"journal": journal, "stockroom": stockroom, "audit": audit, "backends": backends, "unresolved": manual, "mixed": manual}
         assert {p.name for p in kit.iterdir() if p.is_dir()} == PROGRAMS.keys() | special.keys()
         for name in [*PROGRAMS, *special]:
             special.get(name, program)(kit / name)

@@ -1,6 +1,6 @@
 # Maintaining the BorrowMap guide
 
-[The user guide](../cli/README.md) is the single source for the crate README, Rustdoc landing page and 43 practice projects. [Cargo.toml](../cli/Cargo.toml) selects it with `readme`, and [the library](../cli/src/lib.rs) includes it verbatim. Keep the guide usable in isolation. Registry readers may have neither a repository checkout nor access to repository links.
+[The user guide](../cli/README.md) is the single source for the crate README, Rustdoc landing page and 44 practice projects. [Cargo.toml](../cli/Cargo.toml) selects it with `readme`, and [the library](../cli/src/lib.rs) includes it verbatim. Keep the guide usable in isolation. Registry readers may have neither a repository checkout nor access to repository links.
 
 ## Try the documentation from source
 
@@ -49,7 +49,7 @@ Use a clean checkout after committing changes. Cargo omits nested packages, incl
 ```sh
 cargo package --locked --manifest-path cli/Cargo.toml --list
 cargo package --locked --manifest-path cli/Cargo.toml
-cd cli/target/package/cargo-borrowmap-0.4.0
+cd cli/target/package/cargo-borrowmap-0.5.0
 cargo test --locked
 cargo build --locked --release
 python3 -B tests/guide.py target/release/cargo-borrowmap
@@ -69,9 +69,22 @@ cargo build --locked --release --manifest-path cli/Cargo.toml
 python3 cli/tests/protocol.py cli/target/release/cargo-borrowmap
 python3 cli/tests/native.py cli/target/release/cargo-borrowmap
 python3 cli/tests/progress.py cli/target/release/cargo-borrowmap
+python3 -B cli/tests/tui.py cli/target/release/cargo-borrowmap --panic-probe
+cargo +1.89.0 check --locked --manifest-path cli/Cargo.toml --all-targets
 node cli/tests/view.cjs
 ```
 
-The protocol test needs Python’s `jsonschema` package. The terminal test uses POSIX pseudo-terminals. The browser test needs Node, Playwright and Chromium. Set `BORROWMAP_PERF=1` on an idle host to enforce a 250 ms budget for six large-report renders. The optional [compiler-corpus check](Results.md) uses upstream sources. See the [workflow](../.github/workflows/verify.yml) for exact dependency versions.
+The protocol test needs Python’s `jsonschema` package. The terminal test uses POSIX pseudo-terminals. The optional `--panic-probe` runs an isolated Rust unit test with a deliberate panic and verifies restoration. No test trigger is available in the installed executable. See [measuring interactive performance](Review-0.5.md#terminal-measurements) for a separate release benchmark. On real macOS and Windows systems verify keyboard handling, cursor and raw mode restoration independently. The browser test needs Node, Playwright and Chromium. Set `BORROWMAP_PERF=1` on an idle host to enforce a 250 ms budget for six large-report renders. The optional [compiler-corpus check](Results.md) uses upstream sources. See the [workflow](../.github/workflows/verify.yml) for exact dependency versions.
 
 For larger projects use the [production scenarios](../bench/production/README.md). These exercise individual Cargo targets, a real procedural macro, generated SQL, feature combinations, SQLite transactions, Tokio retries and interrupted test boundaries. Keep performance measurements separate from other builds.
+
+## Make a private test archive
+
+Use a clean checkout of the intended commit with a current stable host toolchain and a default target directory. Fetch dependencies first if needed. Build the native release executable, then use the packaging check with an empty output directory.
+
+```sh
+cargo build --manifest-path cli/Cargo.toml --locked --release
+python3 -B .github/scripts/preview.py ../borrowmap-native-check
+```
+
+The [packaging check](../.github/scripts/preview.py) uses Cargo metadata and local dependency license files, makes a host-specific ZIP, hashes the archive and exercises a temporary install outside the source checkout. On Windows the test path omits folders containing `dlltool.exe`. The project being analyzed still needs its ordinary toolchain. Keep native installation evidence separate from cross-target type checks. Follow [the installation instructions](Private-preview.md) to verify the archive as a user. Keep binaries in the private preview.

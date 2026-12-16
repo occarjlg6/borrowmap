@@ -1,62 +1,56 @@
 # BorrowMap
 
-**Compare fixes for a Rust ownership error before editing your code.** Run `cargo borrowmap` where `cargo check` fails. Read the lines that created the conflict, inspect a diff and see which packages the compiler actually checked. Optional tests can rule out a change that compiles but breaks behavior.
+**Find out why a Rust borrow lasts and compare fixes before you edit.** Run `cargo borrowmap` where you run `cargo check`. See the source, patch, compiler results and trade-offs together. Run your tests against the choices you care about, then preview, apply and undo from the terminal.
 
-Private preview · `cargo-borrowmap 0.4.0` · stable Rust 1.89+ to build · no account or telemetry. Run only on trusted projects. Cargo can run build scripts and procedural macros. Test verification also runs project tests.
+**0.5.0 private preview** · Rust 1.89+ to build · no account or telemetry. Work only in a trusted checkout. Cargo can run build scripts and procedural macros. Tests can change data and contact services.
 
-In 0.4 you can [undo the last apply](cli/README.md#undo-an-apply), [save a workspace selection](cli/README.md#save-a-workspace-selection) and [compare unit, integration and documentation tests](cli/README.md#test-the-behavior). Run `cargo help borrowmap` for an overview or `cargo borrowmap help tests` for the test policy. Upgrading from 0.3 requires a fresh analysis.
+[Five-minute exercise](cli/README.md#repair-a-moved-string) · [Terminal controls](cli/README.md#review-in-the-terminal) · [Filters and views](cli/README.md#search-filters-and-saved-views) · [All 44 projects](cli/README.md) · [Limitations](cli/README.md#limits-and-local-data)
 
-## Learn with a working project
+![BorrowMap in a terminal. The selected fix loosens a public lifetime in stock. Source connects the borrow at the checkout call site to its signature, while the patch warns about external callers.](docs/workspace-primary.png)
 
-**[Read the complete tutorial](cli/README.md)** or jump straight to [an error code](cli/README.md#find-an-error-code), [comparing fixes](cli/README.md#read-the-report), [a three-crate repair](cli/README.md#follow-a-borrow-across-crates), [a clean-build audit](cli/README.md#audit-a-clean-build) or [limitations](cli/README.md#limits-and-local-data).
+In the [three-crate example](cli/README.md#follow-a-borrow-across-crates), two choices compile. One copies a string. The other changes a library contract. A third reorders the work and fails a test. Press `d` to [compare them](docs/Terminal.md#compare-the-costs).
 
-The guide includes 43 dependency-free Cargo projects. From the repository root, install the command and use Python 3.10+ to write the examples to a new directory. You can also paste the examples by hand.
+## Try the private preview
 
-```sh
-cargo install --locked --path cli
-python3 cli/tutorial.py ../borrowmap-practice
-cd ../borrowmap-practice/greeting
-cargo borrowmap -- --offline
-```
-
-The first error is intentional. Use `cargo borrowmap show 1 2` to compare borrowing with cloning. In the [first exercise](cli/README.md#repair-a-moved-string), a third choice compiles but prints the log in the wrong order. Read the guide offline with `cargo doc --no-deps --open --manifest-path cli/Cargo.toml` from the repository root. You can also [build the interactive handbook](docs/Documentation.md#build-the-optional-offline-handbook) with searchable examples and recorded reports.
-
-## Quick start
+Clone with an account that has repository access. Install once per user. No project dependency is required.
 
 ```sh
 git clone https://github.com/occarjlg6/borrowmap.git
 cd borrowmap
 cargo install --locked --path cli
-cd cli/fixtures/store-workspace
-cargo borrowmap
+cargo borrowmap --version
 ```
 
-The fixture intentionally fails with `E0502` and exits `1`. In `app/src/report.rs` the application needs a label, restocks the catalog, then prints the label. The signature of `store::pricing::shelf_label` ties that label to both the catalog and the SKU, even though its characters come from the SKU alone.
+Already have a clean clone? Use `git switch main` and `git pull --ff-only` first, then repeat the install. Coming from 0.4, review any pending undo and run a new analysis. Old reports cannot authorize edits in 0.5. See [installation and troubleshooting](cli/README.md#install) for macOS and Windows. [Private binary instructions](docs/Private-preview.md) cover verified archives when available.
+
+From the repository root, Python 3.10+ can write the exercise projects to a new directory. The installed CLI itself does not need Python.
 
 ```sh
-cargo borrowmap show 1 2
+python3 cli/tutorial.py ../borrowmap-practice
+cd ../borrowmap-practice/greeting
+cargo borrowmap --offline
 ```
 
-| Choice in this fixture | Why it compiles | What to decide |
-| --- | --- | --- |
-| 1 · Own the result | The label is copied before restocking. | Keeps the public API and observed value. The copy may allocate. |
-| 2 · Loosen the signature | The output borrows only from the SKU. | Avoids copying. Review the public contract and downstream callers. |
-| 3 · Move the operation first | The label is read after restocking. | A previously unknown SKU may now print a different label. |
+The first error is deliberate. In the terminal, move down to the third fix. It changes the order of two messages. Use `e` to read the evidence, `Esc` to go back, `a` to preview an edit and `q` to quit. A preview never writes your source. See the [illustrated walkthrough](docs/Terminal.md). For an example without Python, run `cargo borrowmap --offline` in `cli/fixtures/store-workspace`.
 
-For a visual comparison, run `cargo borrowmap --open` and select **Compare alternatives** or press `d`. The two menus change the fixes shown. In this example, the local edit checks `app`. The public signature edit also checks `store`. Neither command has run your tests.
+| Goal | Command |
+| --- | --- |
+| Resume without invoking Cargo checks | `cargo borrowmap show` |
+| Inspect an existing patch in scrollback | `cargo borrowmap show 1` |
+| Use ordinary text | `cargo borrowmap --plain` or set `BORROWMAP_UI=plain` |
+| Open the latest local snapshot in a browser | `cargo borrowmap report` |
+| Review working code | `cargo borrowmap audit` |
+| Plan a [feature comparison](cli/README.md#compare-feature-builds) | `cargo borrowmap audit --matrix --plan` |
+| Read the help | `cargo help borrowmap` or `cargo borrowmap help filters` |
 
-![Side-by-side report for the inventory workspace. One diff adds .to_owned() in the application. The other removes the catalog lifetime from the public function in the library.](docs/compare.png)
-
-Press `Esc` to return to the source. The numbered steps follow the borrow to the signature, conflict and later use. A report cannot edit files. Its commands refer to your local analysis. Always copy them from your own report.
-
-To see the difference between compilation and testing, run `cargo borrowmap --verify-tests`. The sample contains a separate, intentionally failing rounding test. Check which failures were already present. The [three-crate exercise](bench/field/README.md#external-sessions-after-gate-1) also tests the order of inventory operations.
+Supported interactive terminals use Ratatui. CI, pipes, redirection and explicit machine output keep their usual text or JSON. [Offline HTML](cli/README.md#read-the-report) is optional. Use `--html` to export after a new check or `--open` to also launch the browser.
 
 ## Use it on your code
 
 Save the files and match the options you normally pass to Cargo.
 
 ```sh
-cargo borrowmap -- -p app --features metrics
+cargo borrowmap -p app --features metrics
 cargo borrowmap show 1
 cargo borrowmap apply --dry-run 1
 ```
@@ -90,6 +84,7 @@ A numbered choice passed the requested checks within their recorded scope. A lab
 ## Project guide
 
 - [CLI reference and troubleshooting](cli/README.md) · [Local data and security](SECURITY.md)
+- [0.5 decisions, validation and remaining gates](docs/Review-0.5.md) · [Build the offline handbook](docs/Documentation.md#build-the-optional-offline-handbook)
 - [Maintaining the guide and checking the crate](docs/Documentation.md)
 - [Verification model and JSON schema 4](docs/Protocol.md)
 - [0.4 review decisions and measurements](docs/Review-0.4.md) · [Replay the 21 of 23 result](bench/results/0.4.0/README.md)

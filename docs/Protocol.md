@@ -2,7 +2,7 @@
 
 The private CLI emits [JSON Schema 4](report-v4.schema.json). [Schema 3](report-v3.schema.json) remains available for historical data. A version 3 client must update before it reads a version 4 report. Validate the numeric `schema` field before inspecting the other fields. Optional fields can be added within a version. Breaking changes require a new version. [Contract tests](../cli/tests/protocol.py) validate real CLI output against the schema.
 
-BorrowMap 0.4 adds optional evidence to schema 4. Local edit authorization is versioned independently. A current analysis receipt contains `v4.1:` and the SHA-256 of the exact JSON bytes. A 0.3 receipt uses `v4:`. A 0.2 receipt has a bare digest. Generate a fresh analysis after changing versions. This prevents either CLI from replaying a report under incompatible editing or verification rules. The recovery record has its own `undo1:` receipt. [Upgrade tests](../cli/tests/native.py) exercise refusal without changing the source.
+BorrowMap 0.5 adds optional evidence and action labels to schema 4. Local edit authorization is versioned independently. A current analysis receipt contains `v4.2:` and the SHA-256 of the exact JSON bytes. A 0.4 receipt uses `v4.1:`. A 0.3 receipt uses `v4:`. A 0.2 receipt has a bare digest. Generate a fresh analysis after changing versions. This prevents either CLI from replaying a report under incompatible editing or verification rules. The recovery record has its own `undo1:` receipt. [Upgrade tests](../cli/tests/native.py) exercise refusal without changing the source.
 
 ## What a successful check means
 
@@ -36,6 +36,9 @@ Use `--verify-tests` only with trusted projects. [Examples and policy](../cli/RE
 
 | Field | Interpretation |
 | --- | --- |
+| `permission`, `reasons` | Rust assigns `can-apply`, `read-first`, `review-only` or `not-offered` to the attempted patch. Reasons give context such as `test-block` and `review-tradeoffs`. These labels describe the analysis at the time it was made. They never authorize a later write. |
+| `summary_warning` | Short explanation of the concrete ordering, allocation, API or other trade-off, when available. Detailed evidence remains in the report. |
+| `tests_verdict`, `tests_label` | Machine category and display summary of the candidate's test evidence. Use the machine value for filters and inspect `tests` before deciding what passed. |
 | `check` | `ok` resolved the target under the recorded checks. `partial` uncovered a related error. `rejected` failed the trial. `unverified` lacks adequate evidence. |
 | `tier` | `local` is a lower-risk candidate. `review` calls for extra judgment about effects, APIs, synchronization or another hazard. `blocked` cannot be applied, including a compiling change with a new test failure. |
 | `number` | A positive integer grants a selection in **this report**. Missing means preview or advice only. Always check `check` and `tier` as well. |
@@ -51,6 +54,10 @@ Use `--verify-tests` only with trusted projects. [Examples and policy](../cli/RE
 | `proof`, `error`, `new_errors` | Display summary and optional details. Use the structured fields for logic. |
 
 A test failure can coexist with `check: "ok"`. The CLI and HTML put numbered local candidates first, then numbered review candidates, then unnumbered attempts. An unnumbered alternative is never the default applicable edit. A patch repeated under multiple diagnostics shares one `patch_id` and one number. `addresses` lists the run-local findings it targets. Do not apply a repeated patch twice.
+
+[The shared Rust action policy](../cli/src/actions.rs) supplies all renderers. Test verdicts include `not-requested`, `not-run`, `timeout`, `feature-mismatch`, `outside-scope`, `failed-after`, `new-failure`, `incomplete`, `existing-failures`, `skipped`, `none-ran`, `custom-harness`, `after-only` and `passed`. A failure seen only after the edit without a comparable baseline is `failed-after`. It blocks application without attributing the failure to the edit. An edited package with no observed cases can produce `none-ran` even if another package ran tests.
+
+Before writing, the engine checks the receipt, current report ID, consumption state, recorded inputs, exact edits and any requested combination. The interactive preview cannot substitute for those checks at confirmation. A filtered view keeps the original IDs. It never changes permission. Imported HTML, a view name and arbitrary report text cannot start commands.
 
 ## Ranking and cost
 
@@ -71,7 +78,7 @@ A potential public library signature change is a review decision even if all kno
 
 ## Machine interface
 
-Run `cargo borrowmap --json --offline` in a trusted workspace. Stdout carries a single UTF-8 object that matches `target/borrowmap/latest.json`. Exit `0` denotes a clean baseline, `1` ownership errors, `3` other compiler errors alone and `2` an invocation or tool failure. Analysis interrupted with Ctrl-C returns `130`. Only parse reports from `0`, `1` or `3`. A clean audit can return `0` with advisory findings. A clean check can return `0` with a failing test baseline. Inspect test evidence separately and retain `cargo test` as the CI gate. `--tests` **before** the separator is a deprecated alias for `--verify-tests`. `-- --tests` selects Cargo test targets for compilation.
+Run `cargo borrowmap --json --offline` in a trusted workspace. Stdout carries a single UTF-8 object that matches `target/borrowmap/latest.json`. Exit `0` denotes a clean baseline, `1` ownership errors, `3` other compiler errors alone and `2` an invocation or tool failure. Analysis interrupted with Ctrl-C returns `130`. For regular analyses only parse reports from `0`, `1` or `3`. See the partial matrix exception below. A clean audit can return `0` with advisory findings. A clean check can return `0` with a failing test baseline. Inspect test evidence separately and retain `cargo test` as the CI gate. `--tests` **before** the separator is a deprecated alias for `--verify-tests`. `-- --tests` selects Cargo test targets for compilation.
 
 | JSON path | Meaning |
 | --- | --- |
@@ -80,6 +87,9 @@ Run `cargo borrowmap --json --offline` in a trusted workspace. Stdout carries a 
 | `by.judge`, `by.version`, `by.command`, `by.check` | Judge, compiler version, display invocation and actual baseline check. Never execute strings copied from a downloaded report. |
 | `selection` | Effective Cargo selection, known and inactive features, omitted packages, targets, profile and widening hints. When `exact` is false the member list cannot be resolved precisely. |
 | `invocation`, `inputs` | Relative working directory, Cargo flags, optional profile, test scope, unit-only flag and timeout. Recorded relative inputs map to SHA-256 or null for a tracked absence. |
+| `input_names`, `input_stamps` | Optional additional fingerprints of the scanned Cargo input list and file metadata. These improve detection of additions and saves. Content hashes are still checked. |
+| `audit_gaps[]` | Unconfirmed source sites with package, file, location, category, reason and an optional configuration. Absence of confirmation does not prove inactivity. |
+| `matrix`, `cases[].matrix_evidence` | Optional sampled feature builds and per-site observations. Each row retains its own verification scope. Comparison reports never contain actionable edits. |
 | `ok`, `baseline`, `seeded_units` | Baseline success, `workspace-locked` or `scratch`, and count of copied registry units. |
 | `retained_units`, `scratch_bytes` | Registry units copied for persistent reuse and estimated retained scratch bytes when available. |
 | `application` | Optional read-only state (`applied`, `undone`, `forgotten`, `stale` or `unavailable` when the state directory is inaccessible) and original applied numbers. A saved number is not sufficient authorization. |
@@ -125,3 +135,13 @@ for error in report["other"]:
 ```
 
 Keep any editor integration or automated assistant experiment behind the [field decision](Field-study.md).
+
+## Feature comparison protocol
+
+`cargo borrowmap audit --matrix --plan --json` emits a separate `borrowmap-matrix-plan` object with ordered rows, omissions and budgets. It is a planning response, outside the saved report schema. It reads local project data and Cargo metadata without building or replacing the saved analysis. Do not execute display command strings from responses.
+
+`cargo borrowmap audit --matrix --json` executes the sampled builds and produces a schema 4 report with `matrix.kind = "borrowmap-matrix"` when a result can be saved. Read `matrix.rows[]` for each selection, status (`complete`, `failed`, `incomplete` or `skipped`), reason, observed compiler work and available evidence. `matrix.omitted_count` records proposals outside the plan. `matrix.partial` describes the planned rows, independent of the number of unplanned combinations. Top-level details of a representative build cannot be generalized to every row.
+
+If some planned rows failed or did not finish, status `2` can accompany a usable partial report. Accept this exception only for an explicit matrix request with a valid schema 4 object, `matrix.partial = true` and at least one completed build. Report the missing rows. If no row completes, no new result is published. Cancellation also leaves the old result in place. Never treat a prior `latest.json` as evidence for a failed command.
+
+Every matrix result has `matrix.review_only = true`. An inspectable suggestion can have an `rN` review ID, an empty `edits` list and a diff. The schema forbids numbered matrix edits. Inspect `matrix_evidence` and run a separate single-build audit before considering a change. See [the feature exercise](../cli/README.md#compare-feature-builds) for a practical example.

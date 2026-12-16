@@ -1,6 +1,11 @@
 # BorrowMap release backlog
 
-**Current stage · Private preview (0.4.0)**
+**Current stage · Private preview (0.5.0)**
+
+[What shipped in the preview and what still needs validation](docs/Review-0.5.md) · [Try the terminal](docs/Terminal.md)
+
+Ratatui is the default on supported interactive terminals for private testing. Keep the public rollout gated on real use, native terminal testing and the safety checks below. The CLI guide documents actual behavior. Remaining proposals and unchecked acceptance criteria here are work to evaluate before release.
+
 Use this file to track proposed improvements before a public release. Keep each item's ID stable as the idea evolves. Record the user impact, evidence, recommended severity, proposed change and how to verify it.
 
 | Severity | Recommendation |
@@ -12,7 +17,7 @@ Use this file to track proposed improvements before a public release. Keep each 
 
 ## BM-001 · Install BorrowMap without compiling it from source
 
-**Open · High · Recommended before public release**
+**In verification · High** · The [private packaging procedure](docs/Private-preview.md) builds a native archive, checksum and notices. The Linux package passed its isolated install, repair and recovery exercise. Native Windows and macOS runs and independent downloads still need validation.
 
 **What happened.** A Windows user ran `cargo install --locked --path ./cli` and hit `error calling dlltool 'dlltool.exe': program not found` while compiling Windows dependencies. This is consistent with a GNU target missing a required tool on `PATH`. The active target was never confirmed.
 
@@ -39,13 +44,13 @@ Once the archives and update process are reliable, assess demand for WinGet, Sco
 
 ## BM-003 · Make terminal warnings clear without opening the guide
 
-**Open · Medium** — Keep results easy to scan. When a fix needs review, use one short line to explain what could change. Put details in `show` and define the status labels in CLI help.
+**Implemented for private testing · Medium** · Each alternative carries an engine-generated warning when its trade-off needs explanation. Apply labels, compiler evidence and test status appear separately. Check whether new users can explain the effect without consulting the guide.
 
-- [ ] In [greeting](cli/README.md#repair-a-moved-string), a user can tell from the terminal alone that fix 3 compiles but prints “done” before “logging”.
+- [x] Explain a reordered pair of effects in the terminal using the statements in the proposed edit. [The moved-string example](cli/README.md#repair-a-moved-string) exercises this rule.
 
 ## BM-004 · Make Ratatui the primary interactive experience
 
-**Open · High · Recommended before public release**
+**Primary in private preview · High** · See the [illustrated workflow](docs/Terminal.md), [supported controls](cli/README.md#review-in-the-terminal) and [evidence and open checks](docs/Review-0.5.md). Linux terminal tests cover the keyboard workflow. Native macOS and Windows sessions and observed first-time use remain public release gates.
 
 ### Product decision
 
@@ -57,7 +62,7 @@ Keep **HTML as an optional, portable, read-only report**. Concentrate new intera
 
 ### 1. Entry points and compatibility
 
-The following table describes proposed behavior. New commands and flags remain design proposals until implemented.
+The [command guide](cli/README.md) covers the current entry points. Check each one when changing terminal detection.
 
 | Invocation | Expected behavior |
 | --- | --- |
@@ -65,7 +70,8 @@ The following table describes proposed behavior. New commands and flags remain d
 | `cargo borrowmap audit` | Enter the same interface in audit mode. Keep audit categories and review restrictions visible. |
 | `cargo borrowmap --plain` | Force ordinary text even in an interactive terminal. Support the same option with `audit`. |
 | `--json`, `--summary`, `--format short` | Preserve the requested output and existing exit behavior. Never enter the full-screen interface. |
-| `show`, `diff`, `apply`, `undo`, help and version commands | Retain direct, scriptable behavior. The interactive equivalents delegate to the same operations. |
+| `show` without numbers | Reopen the current snapshot interactively on a supported terminal. Use `show --plain` for scrollback. |
+| `show` with IDs, `diff`, `apply`, `undo`, help and version commands | Retain direct, scriptable behavior. The interactive equivalents delegate to the same operations. |
 | `cargo borrowmap --html` or `--open` | Run a fresh analysis, then print the HTML path or open it in the default browser. Preserve these shortcuts for audit runs too. |
 | `cargo borrowmap report --html` | Export the latest saved analysis and print the path without rerunning Cargo checks or tests. |
 | `cargo borrowmap report --open` | Open the latest saved snapshot in the system browser. Coordinate with BM-005 so bare `report` is the same shortcut. |
@@ -131,19 +137,19 @@ Provide one filter model shared by the picker, typed queries and saved views. Be
 | `git` | Changed files or lines relative to a recorded revision or branch comparison. State the base and whether untracked files were excluded. |
 | `confidence` | Explainable evidence such as individually verified, checked in a batch, incomplete or unconfirmed. Keep confidence separate from severity and usefulness. |
 
-**Example queries for the proposed interface**
+**Example queries for the preview**
 
 ```text
-package:checkout status:verified allocation:none
-kind:clone tests:passed api:private
+package:checkout status:verified allocation:no-explicit-copy
+tests:passed api:internal
 error:E0502 path:src/services/
 package:api package:worker -tests:passed
 path:"crates/shared types/**" eligibility:review-only
 ```
 
 - Combine different fields with AND and repeated positive values of one field with OR. A leading `-` excludes matches. Support quoted values, literal search and optional fuzzy matching of names, paths, codes and messages. Keep structured predicates exact unless a documented pattern is used. Normalize path separators across platforms.
-- Evaluate alternative-level conditions against **the same alternative**. A finding with one tested patch and a different allocation-free patch must not match a query requiring both properties. Likewise, keep configuration-specific evidence together. Show matching alternatives first and make other choices discoverable.
-- Use only recorded evidence. `status:verified` must explain the scope of compiler verification. Test success requires evidence of executed tests. `allocation:none` requires support for that claim. Unknown allocation cost, missing test data or an unobserved feature must never become a positive guarantee. Disable unavailable filters with an explanation.
+- Evaluate alternative-level conditions against **the same alternative**. A finding with one tested patch and a different patch with no explicit copy must not match a query requiring both properties. Likewise, keep configuration-specific evidence together. Show matching alternatives first and make other choices discoverable.
+- Use only recorded evidence. `status:verified` must explain the scope of compiler verification. Test success requires evidence of executed tests. `allocation:no-explicit-copy` describes patch syntax. Reject `allocation:none` because it would imply knowledge of runtime allocation. Unknown allocation cost, missing test data or an unobserved feature must never become a positive guarantee. Disable unavailable filters with an explanation.
 - Offer incremental results, matching counts, value suggestions, visible active filters, remove-one and clear-all actions. Preserve the last valid result set during a syntax error and point to the invalid field or value. Distinguish zero matches from zero findings. Keep a stable order and retain the selection while it matches.
 - Allow users to save, name, rename, delete and recall common filter sets and sort orders locally. Provide built-in views for newly failing tests, review-only changes and findings without a verified fix. Separate workspace-specific views from reusable presets. Never store commands, credentials or source excerpts in a preset. Make it clear when a saved view hides findings.
 - Filtering changes what is displayed. It must not alter Cargo scope, start another run, suppress a selected patch’s risks, grant apply eligibility or change a pending selection silently. Show hidden selected edits before confirmation and offer to reveal them.
@@ -176,8 +182,8 @@ path:"crates/shared types/**" eligibility:review-only
 
 ### 8. Delivery order
 
-- **P0 — Trust and core workflow.** Establish the shared report and action interfaces, terminal lifecycle, plain fallback, keyboard navigation, source evidence, comparison, test verification, safe apply and undo. Prototype behind explicit opt-in while parity is being checked.
-- **P1 — Daily use at scale.** Complete advanced filters, saved views, workspace navigation, the command palette, reanalysis, cancellation, accessibility and performance testing. Promote Ratatui to the default on supported interactive terminals after the core and scale checks pass. Document migration and the plain-text escape hatch.
+- **P0 — Trust and core workflow.** Establish the shared report and action interfaces, terminal lifecycle, plain fallback, keyboard navigation, source evidence, comparison, test verification, safe apply and undo. Keep `--plain` available for an immediate fallback.
+- **P1 — Daily use at scale.** Complete advanced filters, saved views, workspace navigation, the command palette, reanalysis, cancellation, accessibility and performance testing. Validate the private default with users before a public launch. Document migration and the plain-text escape hatch.
 - **P2 — Portable reporting.** Maintain offline snapshots and compatibility throughout the transition. Prioritize export, redaction and review usability over new browser-only workflows. Coordinate saved-report opening with BM-005.
 - **P3 — Integrations.** Keep the protocol suitable for future editor clients. Separate IDE work from this terminal deliverable.
 
@@ -192,16 +198,16 @@ path:"crates/shared types/**" eligibility:review-only
 - [ ] Exercise multi-file apply and undo with unrelated and overlapping local edits, a replaced report and an interrupted operation. Confirm that each UI action respects the CLI’s write and recovery safeguards.
 - [ ] Measure a large report during background analysis and repeated file saves. Publish the benchmark fixture, environment and latency results. Verify cancellation, stale-event handling, bounded resource use and recovery after rapid edits.
 - [ ] Export and reopen a saved report offline with no new analysis. Verify full and filtered views, browser-launch failure, stale snapshot labeling and redaction of embedded data. Check that the normal terminal workflow still works with no HTML file.
-- [ ] Before enabling the default, observe first-time and experienced Rust developers on unfamiliar projects. Record wrong selections, navigation dead ends, misread test evidence and time to a correctly reviewed change. Resolve any path to unintended edits or misleading verification claims.
+- [ ] Before a public launch, observe first-time and experienced Rust developers on unfamiliar projects. Record wrong selections, navigation dead ends, misread test evidence and time to a correctly reviewed change. Resolve any path to unintended edits or misleading verification claims.
 
 ## BM-005 · Open the saved report in the default browser
 
-**Open · Medium**
+**Implemented for private testing · Medium** · `report` exports the saved result and requests the default browser in interactive use. `report --html` prints a path. Verify desktop integration in VS Code on each platform.
 
 In VS Code, Cmd-clicking the HTML path can open the report as source. Make `cargo borrowmap report` open the latest saved report directly in the system default browser. Keep `--open` for fresh analysis.
 
 - [ ] From VS Code and Terminal, reopen the same report without rerunning checks or tests. If opening fails, print the path. If no report exists, suggest `cargo borrowmap --open`.
-- [ ] For a misplaced `--report`, explain how to open the report and how to pin a fix with `--report ID`. Never suggest the rejected argument back to the user.
+- [x] For a misplaced `--report`, explain how to open the report and how to pin a fix with `--report ID`. Never suggest the rejected argument back to the user.
 
 ## BM-006 · Set up borrowmap.sh on Cloudflare
 
@@ -215,25 +221,25 @@ In VS Code, Cmd-clicking the HTML path can open the report as source. Make `carg
 
 ## BM-007 · Evaluate `clap` for the CLI
 
-**Proposed · Medium**
+**Evaluated · Medium** · Keep [one shared command vocabulary](cli/src/args/spec.rs) and the current parser in 0.5. Bash and Zsh adapters complete commands through Cargo. Revisit `clap` when the validation rules or number of adapters outgrow that table.
 
-BorrowMap defines argument parsing and help separately, which makes it easy for them to drift as commands grow. Explore using `clap` for parsing, validation and help, and `clap_complete` for Tab suggestions. Shell integration is still needed for `cargo borrowmap un` to complete to `undo`.
+Continue testing help, parsing and completions together as commands grow. Explore using `clap` for parsing, validation and help, and `clap_complete` for Tab suggestions. Shell integration is still needed for `cargo borrowmap un` to complete to `undo`.
 
-- [ ] Weigh clearer errors and simpler maintenance against build time and binary size. Preserve existing commands, Cargo flag forwarding after `--`, exit codes and scripts.
+- [x] Weigh clearer errors and simpler maintenance against build time and binary size. Preserve existing commands, Cargo flag forwarding after `--`, exit codes and scripts.
 
 ## BM-008 · Allow verified signature edits from `audit`
 
-**Proposed · High · Recommended before public release**
+**Restricted to manual review · High** · A [counterexample](docs/Review-0.5.md#why-signature-audits-stay-read-only) changes which method Rust calls while the existing suite passes. Compiler and test success alone cannot justify automatic promotion. The original proposal below stays blocked pending stronger evidence.
 
 In `serde_json`, changing the private method `f64_from_parts` from `&mut self` to `&self` compiled and 244 tests passed before and after the edit. BorrowMap still showed “Review only · r1” and “0 applicable”, leaving the developer to reproduce the patch manually.
 
-- [ ] For private signatures, offer a numbered fix with a “Read first” warning when compilation and test verification pass. Support dry run, apply and undo. Require explicit confirmation for public API changes and warn about downstream callers outside the workspace.
+- [ ] Define and validate a criterion that detects changed method dispatch and other observable effects before considering a numbered private signature edit. Support dry run, apply and undo. Require explicit confirmation for public API changes and warn about downstream callers outside the workspace.
 - [ ] Block application on new test failures. Keep incomplete verification review-only. In the CLI and HTML report, explain the reason and the next step. Offer **Copy apply command** when eligible.
 - [ ] Test a feature-gated method like `f64_from_parts` with and without `float_roundtrip`. Show which configurations were checked.
 
 ## BM-009 · Audit multiple Cargo configurations and rank findings by usefulness
 
-**Proposed · High · Recommended before public release**
+**Read-only comparison in private preview · High** · [The sampled feature comparison](cli/README.md#compare-feature-builds) covers planning, bounded trials, per-row checks, gaps and review-only patches. Use the remaining design below for follow-up work. In particular, there is no automatic multi-row apply, exhaustive build search or combined-patch safety claim.
 
 ### Problem and outcome
 

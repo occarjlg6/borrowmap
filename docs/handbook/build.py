@@ -48,7 +48,7 @@ def compact(data):
     # The snapshot is for the viewer only. Never include a workspace path,
     # receipt, file fingerprints, captured build environment or byte edits.
     report = {key: data[key] for key in
-              ("audit", "by", "cases", "examined", "ok", "other", "tests", "trace", "selection", "audit_counts", "audit_diff")
+              ("audit", "matrix", "by", "cases", "examined", "ok", "other", "tests", "trace", "selection", "audit_counts", "audit_diff")
               if key in data}
     for case in report["cases"] + report.get("other", []):
         case.pop("suggestions", None)
@@ -61,6 +61,7 @@ def compact(data):
 def capture(binary, root, env):
     flags = {
         "audit": ["audit", "--public", "--verify-tests"],
+        "backends": ["audit", "--matrix", "--verify-tests"],
         "order": ["--verify-tests"],
         "journal": ["--workspace", "--verify-tests"],
         "meter": ["--verify-tests", "--test-timeout", "30"],
@@ -68,7 +69,7 @@ def capture(binary, root, env):
     }.get(root.name, [])
     result = subprocess.run([binary, *flags, "--offline"], cwd=root, env=env,
                             capture_output=True, timeout=180)
-    expected = 0 if root.name == "audit" else 1
+    expected = 0 if root.name in ("audit","backends") else 1
     if result.returncode != expected:
         raise RuntimeError(f"{root.name}: exit {result.returncode}\n"
                            + result.stderr.decode(errors="replace")[-1500:])

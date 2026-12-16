@@ -2,17 +2,23 @@
 
 **Find out why a borrow lasts, compare fixes, and check the one you want before editing.** Run `cargo borrowmap` where `cargo check` fails. It uses your installed Rust compiler, tries changes in a private copy of the workspace, and shows the diff, the packages checked and the trade-offs. You choose whether to apply anything.
 
-Already have it installed? Save your files. In a **trusted** Cargo project, run
+**0.5 private preview.** Start in a trusted Cargo project. Save your files and run
 
 ```sh
-cargo borrowmap --open
+cargo borrowmap
 ```
 
-Read the move or borrow in **Source trace**. Compare the numbered fixes. Check **Tests** and **Checked** before copying a command. For terminal output, omit `--open`. An ownership error gives exit status `1` even when a proposed fix works.
+The interactive terminal opens on the first finding. With one finding, the first proposed change is already selected. **Press `↓` to compare choices, `e` for evidence and `a` to see an apply preview.** No source changes until you confirm. `Esc` takes you back, `?` lists keys and `q` quits the main screen. Try the [five-minute exercise](#repair-a-moved-string) or the [terminal guide](#review-in-the-terminal).
 
 | Task | Command |
 | --- | --- |
-| Understand the error in this project | `cargo borrowmap` |
+| Inspect the current build | `cargo borrowmap` |
+| Reopen the saved result without running Cargo | `cargo borrowmap show` |
+| List results as ordinary text | `cargo borrowmap --plain` |
+| Narrow the saved findings | `cargo borrowmap show --filter 'error:E0382'` |
+| Open the saved result in a browser | `cargo borrowmap report` |
+| Inspect clean code for unnecessary copies | `cargo borrowmap audit` |
+| Preview alternative feature builds | `cargo borrowmap audit --matrix --plan` |
 | Inspect two fixes without writing | `cargo borrowmap show 1 2` |
 | Read a withheld diff and the reason | `cargo borrowmap show r1` |
 | Check whether a saved fix still fits | `cargo borrowmap apply --dry-run 1` |
@@ -34,16 +40,25 @@ Read the move or borrow in **Source trace**. Compare the numbered fixes. Check *
 
 Build with stable Rust **1.89 or newer** and Cargo. The project you inspect uses its own selected toolchain. Git is useful for reviewing edits and required for `audit --diff`.
 
-From a checkout of the BorrowMap repository, run
+With access to the private repository, run this once. If you already have a checkout, pull the latest `main` there and start at the install command.
+
+```sh
+git clone https://github.com/occarjlg6/borrowmap.git
+cd borrowmap
+```
 
 ```sh
 cargo install --locked --path cli
 cargo borrowmap --version
 ```
 
-From an unpacked crate with BorrowMap’s `Cargo.toml` in the current directory, use `cargo install --locked --path .`. This preview is distributed from source. By default, Cargo installs the executable `cargo-borrowmap` in your user account’s `.cargo/bin`. Keep that directory on `PATH`. You can then run `cargo borrowmap` in any project without adding a dependency. Check the installation with `cargo help borrowmap`. To remove the executable, use `cargo uninstall cargo-borrowmap`.
+From an unpacked crate with BorrowMap’s `Cargo.toml` in the current directory, use `cargo install --locked --path .`. A repository collaborator can also use a verified private build when available. By default, Cargo installs the executable `cargo-borrowmap` in your user account’s `.cargo/bin`. Keep that directory on `PATH`. You can then run `cargo borrowmap` in any project without adding a dependency. Check the installation with `cargo help borrowmap`. To remove the executable, use `cargo uninstall cargo-borrowmap`.
 
 **Trust the checkout before running it.** Cargo can execute build scripts and procedural macros. Test verification runs your tests, sometimes repeatedly. A private copy isolates proposed source edits. It does not sandbox project code. Reports can include private source.
+
+On **macOS**, install the Xcode command line tools with `xcode-select --install` if a linker is missing. On **Windows**, run `rustc -vV` to see the host. A GNU source build may need MinGW-w64 binutils including `dlltool.exe` on `PATH`. The MSVC toolchain uses the Visual Studio C++ build tools and Windows SDK. Installing a prebuilt CLI skips compiling BorrowMap. Your own project still needs its regular build tools.
+
+**Upgrading from 0.4.** Review any pending undo first. The new executable requires a fresh analysis before reading or applying an older report. The one-step recovery record is independent. Plain terminal output is available with `--plain`. Use `--html` or `--open` if another workflow needs a fresh `index.html`.
 
 ## Shell completion
 
@@ -98,19 +113,29 @@ fn main() {
 }
 ```
 
-Run each command separately. The first two intentionally report an error.
+Run each command separately. Both should find the same moved value. Leave BorrowMap open for the next step.
 
 ```sh
 cargo check --offline
 cargo borrowmap --offline
 ```
 
-`log_name(user)` transfers ownership of the `String`. The next line still needs it. Here is an excerpt from BorrowMap 0.4.0 with rustc 1.100.1.
+`log_name(user)` transfers ownership of the `String`. The next line still needs it. In the terminal, try this before writing anything.
+
+1. Press `s`. Find the creation on line 6, move on line 7 and rejected read on line 8. `c` adds surrounding lines. `o` opens the compiler message. Press `Esc` to close it.
+2. Press `2` to focus **Fixes**. Select the borrow with the arrows. Press `d`. Compare the changed helper and caller with the extra copy in the clone alternative. `Esc` closes comparison.
+3. Highlight **Use the value before moving it**. Read the warning in the patch or press `e`. It would print `done` **before** `logging`. This is why the result says **Read first**, even though the compiler accepted the edit.
+4. Return to the first choice. Press `a` and read both hunks. Press `Esc` to cancel the preview and `q` to return to your shell. The rest of the exercise uses the same saved report.
+
+To do the whole repair in the terminal UI instead, confirm that first preview with `y`, press `r` to recheck and use `u` to preview undo. Skip the shell apply below if you already applied the fix.
+
+For a scrollable text version use `cargo borrowmap --plain --offline`. Here is an excerpt from 0.5.0 with rustc 1.100.1.
 
 ```text
 Checking greeting · default features
 
 error[E0382] borrow of moved value: `user`
+  log_name takes ownership of user on line 7. Line 8 tries to use it again.
   --> src/main.rs:8:22
    6 │ let user = String::from("Ada");   `user` has type `String` · no Copy
    7 │ log_name(user);   value moved here
@@ -123,9 +148,10 @@ error[E0382] borrow of moved value: `user`
        clone · may allocate · rustc ok
     3  Use the value before moving it · Read first
        order of effects changes · rustc ok
+       ↳ Runs println!("done: {user}") before log_name(user)
 ```
 
-The arrow marks the failing line. The choices below it have separate **fix numbers**. In this example all three passed the compiler check. Only two preserve the required output order.
+The arrow marks the failing line. The choices below it have separate **fix numbers**. All three numbered choices passed the compiler check. Only two preserve the required output order. An additional attempt may appear with a dash and **Not offered**. It has no apply number.
 
 | Fix | What changes | How to decide |
 | --- | --- | --- |
@@ -185,9 +211,106 @@ The last command should find the original `E0382` again. **Undo has one step.** 
 
 Undo can preserve an unrelated edit, such as a comment appended to the file. It requires an unambiguous exact match for each changed region. It refuses overlapping or ambiguous edits across the entire selection. When a region conflicts, the error shows its saved reverse edit for manual review. Inspect `target/borrowmap/last-apply.patch` for the forward diff and use your editor or version control. Removing the whole `target/borrowmap` directory, including via `cargo clean` with the normal target directory, removes the local recovery files.
 
+## Review in the terminal
+
+**One selection drives the whole screen.** Move through findings on the left, then compare the possible edits. The source shows why the compiler objected. The patch shows what would change. The highlighted border and `▸` mark keyboard focus. At 80 × 24, source and patch share the bottom area. On a narrow screen use `1` through `4` to switch panes. Below 44 × 11 enlarge the terminal before confirming anything.
+
+**Choose your entry point.**
+
+| Situation | Command | What runs |
+| --- | --- | --- |
+| You just saved an edit | `cargo borrowmap` | Cargo checks the selected build and tries candidate changes. |
+| The build already passes | `cargo borrowmap audit` | Extra trials explore copies and signatures. |
+| You want to keep reviewing | `cargo borrowmap show` | Reads the latest local report and checks its freshness. |
+| You want ordinary scrollback | `cargo borrowmap --plain` or `cargo borrowmap show --plain` | Fresh analysis or a saved summary, respectively. |
+| You want to require full screen | `cargo borrowmap --tui` | Fails clearly if unavailable. |
+
+Both input and output need an interactive terminal. Piping, redirection, CI, `TERM=dumb` and machine formats preserve ordinary output. Set `BORROWMAP_UI=plain` for a persistent preference, or use `NO_COLOR=1` for monochrome. `show 1`, `apply`, `undo` and explicit exports remain direct shell operations.
+
+### Find the next action
+
+Start with `?` for keys or `Ctrl+P` and type part of an action, such as `compare`. Uppercase letters mean Shift plus the letter. A key typed in a search field becomes text. Press `Esc` to leave that field first.
+
+| Goal | Keys |
+| --- | --- |
+| Move through a list or scroll | `↑` and `↓`, or `k` and `j`. Use Page Up, Page Down, Home and End for distance. |
+| Switch panes | Tab or Shift+Tab. `1` Findings, `2` Fixes, `3` Source, `4` Patch. Numbers focus panes. Use `g` for a fix number. |
+| Follow the selection | Enter opens the next detail. `Esc` closes one level, restores a maximized pane, clears an active query or goes back. |
+| See original lines | `s` opens source, `c` toggles context, `[` and `]` step between locations, `o` shows rustc's message. |
+| Read the change | `p` opens the patch. `[` and `]` jump between hunks. Press the vertical bar key to toggle split diff. |
+| Make room | `z` maximizes or restores a pane. `w` toggles wrapping. `←` and `→` scroll source or patch sideways. |
+| Compare two choices | `d` opens the comparison. Tab changes sides. Up and Down change that side when there are further choices. `=` toggles equal rows. Enter selects, `Esc` returns. |
+| Inspect evidence | `i` shows the workspace, `e` the selected change. `T` searches test targets and failures. `G` inspects audit gaps. `M` inspects configuration builds. |
+| Jump or sort | `g` then a fix ID, file, location or error code. `S` sorts by package, path, code, category, risk or tests. Risk puts **Read first** at the top. Sorting by tests shows failures with an edit, even on a later matching choice. |
+| Export without rerunning | `h` offers HTML. `y` offers location, patch or command copy via OSC 52 when the terminal allows it. |
+| Stop work or leave | Ctrl+C cancels a running operation. From the main screen `q` quits. During a run, `q` requests cancellation before exit. |
+
+### Review a large workspace
+
+Try this on the [three-crate stockroom project](#follow-a-borrow-across-crates). From its root run `cargo borrowmap --profile ci`. Press `i` to check package selection, then `Esc`. Press `b` and select `checkout`. Press `s` and step through the evidence with `]`. Compare a local edit with a library change using `d`. Inspect the checked consumers and API risk with `e` before choosing.
+
+Press `t` to see the proposed test command. Use Tab to cycle through selected, affected and workspace scope. Press `i` in this prompt for unit tests only. Press `y` only when the project and its services are safe to exercise. The result replaces the previous report. `T` opens a searchable list of recorded test targets and failures. Press Enter for detail and `Esc` to go back to the same search.
+
+**The proposed pass count is an upper bound on executions.** Cargo may start a harness containing zero tests. `No tests ran` means there was no passing test evidence for that selection. `Tests not requested` means execution was off. A failing test without a comparable baseline cannot establish a regression. Check [test coverage and exclusions](#decide-which-tests-can-run).
+
+### Search, filters and saved views
+
+Press `f` to see fields and values recorded in this report. Enter adds a value, Ctrl+E excludes it. Open `f` again to remove one term or clear the query. For keyboard entry press `/`. Tab completes a term, Ctrl+U clears the input, Enter keeps the filter, and `Esc` restores the previous view. Another `Esc` on the main screen clears the active filter.
+
+| Question | Query |
+| --- | --- |
+| Which moves in these crates have an applicable choice? | `package:api,worker error:E0382 eligibility:can-apply` |
+| Which findings are in a subdirectory with spaces? | `path:"crates/shared types/**"` |
+| Which proposals touch a library file? | `edits:**/lib.rs` |
+| Where did a candidate fail tests? | `tests:new-failure,failed-after` |
+| Which options have a passing test result and reorder effects? | `tests:passed effects:reorders` |
+| Where did we see no explicit copy and no test run? | `allocation:no-explicit-copy tests:none-ran` |
+| Which choices need manual review? | `eligibility:review-only` |
+| Which diagnostics have no verified fix? | `status:no-verified-fix` |
+| Which observations come from the second feature build? | `config:m2` |
+
+Different fields must match **the same alternative in the same build**. Use commas or repeat a field for alternatives. Prefix a term with `-` to exclude it. Bare words search case-insensitively. Use quotes for phrases, `~text` for fuzzy matching, `*` and `?` within a path, `**` across folders. `path` refers to the primary location. `edits` refers to changed files. `allocation:no-explicit-copy` cannot establish zero allocation. Missing evidence is never a passing test.
+
+Filtering selects findings and highlights matching choices. Other choices stay available. Check the eligibility, files and warnings on the selected patch. Use `V` to save a named structured query and sort order locally. `v` opens built-in and saved views. Ctrl+R renames and Ctrl+D deletes the selected local view. Literal searches, fix IDs and configuration IDs are specific to a report and cannot be saved.
+
+```sh
+cargo borrowmap show --filter 'package:checkout error:E0502'
+cargo borrowmap show --plain --filter 'eligibility:read-first'
+cargo borrowmap help filters
+```
+
+### Apply, undo and refresh
+
+- `a` previews the selected change. Check filenames, changed lines and any commands that will run. Press `y` to confirm an ordinary choice. **Read first**, marked batches, hidden selections and replacing an existing undo record require typing the exact numbers displayed and pressing Enter. `Esc` cancels.
+- For a set, press Space on each numbered choice. `m` lists marks and `C` clears them. **When marks exist, `a` previews the entire set**, including marks outside a filter. Check the list. BorrowMap refuses incompatible edits and rechecks combinations before writing. Requested tests can run again.
+- `u` previews the last undo, even after reanalysis. Verify the reverse patch and press `y`. There is [one recovery step](#undo-an-apply). A stale or already consumed report cannot authorize another edit.
+- `r` starts a new compiler-only check or audit. `x` switches between those modes with confirmation. A saved report opens without running Cargo. Starting fresh from it uses current defaults. Recorded command text is never executed automatically.
+- `W` offers watch mode after a live, single-configuration run. Confirm to check immediately and then after saves settle. The watcher polls tracked input metadata, ignores build output, and starts **no project tests** on save. Cargo can still run build scripts and procedural macros. `W` again stops it. Review edits and use `r` to refresh after a mutation.
+
+Press `q` to exit. After a completed live check, the shell shows how to reopen that exact snapshot with `cargo borrowmap show --report <ID>`, or how to preview undo after applying. Keep the printed ID when sharing a terminal between runs. Only the latest snapshot is retained.
+
+A session exits with the status of its last analysis. A successful apply leaves the previous diagnostic status until a new check. `show` alone exits successfully when the saved report opened. See [exit codes](#use-the-json-report).
+
 ## Read the report
 
-Run `cargo borrowmap --open` on the **failing** version to explore it visually. After a successful fix, the same analysis should report a clean check. `--html` prints the path without launching a browser. Every completed analysis saves `target/borrowmap/index.html` and `target/borrowmap/latest.json` at the workspace root, even in terminal mode.
+The browser viewer is optional and read-only. A completed analysis normally saves `target/borrowmap/latest.json`. Choose when to export HTML.
+
+| Goal | Command |
+| --- | --- |
+| Open the last saved result without rerunning Cargo | `cargo borrowmap report` |
+| Explicitly request the default browser | `cargo borrowmap report --open` |
+| Write the saved page and print its location | `cargo borrowmap report --html` |
+| Export matching findings with every alternative | `cargo borrowmap report --html --filter 'error:E0382'` |
+| Export counts without source, paths or test logs | `cargo borrowmap report --html --redacted` |
+| Run a new check and open it, or print the path | `cargo borrowmap --open` or `cargo borrowmap --html` |
+
+On an interactive terminal, `report` asks your operating system to open the page. In the VS Code terminal use `report --open` to avoid the editor's file-link handling. In automation use `--html`. If the opener fails, use the printed path. With no display, open the file in a browser on a trusted machine.
+
+The managed files are `index.html`, `filtered.html` and `redacted.html` inside `target/borrowmap/`. Fresh analysis, apply or undo may remove or replace them. An already open tab continues showing old information. Export again after checking your edits. Copy a page outside that directory if you need a permanent record. **Filtering does not redact private material.** Inspect any file before sharing it.
+
+### Browser controls
+
+These keys apply to the exported HTML page. The full-screen terminal has its own [key guide](#review-in-the-terminal).
 
 1. **Find the cause.** Follow **A**, **B**, **C** in **Source trace**. They mark compiler evidence such as a move, a borrow and a later use. Choose **+ Context** for nearby lines or **Original compiler diagnostic** for rustc’s wording. A signature can explain why a returned reference keeps an argument borrowed.
 2. **Choose a change.** Fixes in **Checked fixes** have numbers. Review-only alternatives have IDs such as `r1`. Read the actual changed files and the lines beginning with `-` and `+`. **Compare alternatives** puts two fixes side by side, or stacks them on a narrow screen. Each menu selects one alternative. Press `Esc` to return.
@@ -207,7 +330,7 @@ Run `cargo borrowmap --open` on the **failing** version to explore it visually. 
 | `c` | Copy the apply command for a numbered fix or the preview command for a review ID |
 | `?` | Show or hide shortcuts |
 
-Use the light or dark mode button to switch themes. The page URL remembers the selected finding, location, fix and comparison for this report. Refresh after an apply or undo to see its current status. Leave a menu or scrollable code pane if it has captured the arrow keys.
+Use the light or dark mode button to switch themes. The page URL remembers the selected finding, location, fix and comparison for this report. After an edit, regenerate the page before refreshing it. Leave a menu or scrollable code pane if it has captured the arrow keys.
 
 ### What can I apply?
 
@@ -216,7 +339,7 @@ Use the light or dark mode button to switch themes. The page URL remembers the s
 | Can apply | A lower-risk option. Copies, destructors and user-defined methods still deserve review. |
 | Read first | A numbered choice can affect publicly visible types, order, locking or panic conditions. Read the full diff. |
 | Review only | There is no apply number. Examples include an incomplete test comparison, a new failure or an advisory API suggestion. |
-| Other attempts | An edit may have exposed a related error, failed a compiler trial or lacked evidence. Read the reason. |
+| Not offered / Other attempts | An edit may have exposed a related error, failed a compiler trial or lacked evidence. Read the reason. |
 | No verified fix (terminal) or No verified repair (HTML) | The bounded search did not produce an applicable edit. Use the source evidence and guidance to make a manual change. |
 
 A successful compiler trial means **the targeted diagnostic disappeared without a newly observed error in the checked scope**. This says nothing conclusive about output, performance or callers outside that scope.
@@ -224,7 +347,7 @@ A successful compiler trial means **the targeted diagnostic disappeared without 
 ### Keep the right report
 
 - Copy the entire suggested command, including `--report` and its 16-character ID, when switching terminals. The ID guards against using the same number from a newer run. `show`, `diff`, `apply` and `undo` also accept `--manifest-path PATH`.
-- Only a completed analysis replaces the earlier selection. `Ctrl-C` during analysis preserves the previous report. Applying makes that report read-only. After an edit, a stale-report message or an upgrade from 0.3 or earlier, analyze again and choose again.
+- Only a completed analysis replaces the earlier selection. `Ctrl-C` during analysis preserves the previous report. Applying makes that report read-only. After an edit, a stale-report message or an upgrade from 0.4 or earlier, analyze again and choose again.
 - `show 1 2` can display competing alternatives. `apply --dry-run 1 2` checks selection and recorded inputs together. It refuses incompatible choices and writes no source. Neither command compiles the combination.
 - Actual application of multiple choices or a member of a batch rechecks that selection in a private copy, including requested test verification. A solo choice already checked individually can use the saved evidence.
 
@@ -1567,11 +1690,77 @@ cargo borrowmap audit --diff HEAD --verify-tests --offline
 
 The unchanged signatures are outside the diff. Untracked files are excluded. Check the tracked-only notice and count before interpreting a clean result. `audit --diff HEAD` selects lines for analysis. `cargo borrowmap diff 1` displays a previously checked patch. If the project fails to compile, first use normal `cargo borrowmap`.
 
+### Compare feature builds
+
+When features select different implementations, `--all-features` can hide code behind a negative condition. Use `audit --matrix` to sample separate builds. Try this in the kit's `backends` library.
+
+**`backends/Cargo.toml`**
+
+```toml
+[workspace]
+
+[package]
+name = "backends"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+remote = []
+```
+
+**`backends/src/lib.rs`**
+
+```rust,test_harness
+#[cfg(not(feature = "remote"))]
+pub fn route(key: String) -> String {
+    key.clone()
+}
+
+#[cfg(feature = "remote")]
+pub fn route(key: String) -> String {
+    key.to_owned()
+}
+
+pub fn label(name: String) -> String {
+    name.clone()
+}
+
+#[test]
+fn same_text() {
+    assert_eq!(label(route(String::from("A1"))), "A1");
+}
+```
+
+From the `backends` directory, preview the selections. Then run the comparison.
+
+```sh
+cargo borrowmap audit --matrix --plan --offline
+cargo borrowmap audit --matrix --verify-tests --offline
+```
+
+**Read the evidence.** The first build, `m1`, uses the requested defaults. The second, `m2`, enables `backends/remote`. The two implementations of `route` are distinct findings because their source locations differ. The shared `label` appears once with a separate observation for each build. Press `M` to inspect commands, `e` for the selected site, `T` for tests or `G` for gaps. An unconfirmed site can be inactive or beyond the probe's reach.
+
+After quitting, try these independently. The first two commands read the same saved result. The last starts a new, single-build audit that replaces it.
+
+```sh
+cargo borrowmap show --plain --filter 'config:m2 feature:remote'
+cargo borrowmap show --gaps
+cargo borrowmap audit -F remote --verify-tests --offline
+```
+
+**Every comparison patch is review only.** Review a single build to obtain a number for an eligible change. After editing, check the other builds again. A successful trial of one patch in one configuration cannot establish that a combination is safe elsewhere.
+
+- `--plan` reads metadata, manifests and source hints. It does no builds, tests or report writes. Add `--json` for the ordered selections, commands and omitted proposals. Run the same options without `--plan` to execute.
+- Defaults are at most eight builds, 512 Cargo checks and 180 seconds. Narrow a run with `--max-configs 3 --max-trials 80 --matrix-timeout 90`. The check count includes probes and retries. Tests have their own per-command timeout and share the elapsed budget.
+- Explicit package, feature and target selections stay in place. `--all-features` requests one build. The planner uses declared features, target requirements and source hints. When a feature appears in both positive and negative conditions, an early sample can combine up to eight such features. Inspect the commands before running them. Features interact and one combined build cannot substitute for individual checks. The planner does not enumerate all feature combinations, platforms, macro expansions or build-script conditions.
+- A failed build or exhausted budget gives exit `2`. Completed builds can still be inspected. If none completed, or the operation was cancelled, the previous report remains. Builds excluded by the plan limit are marked omitted.
+
 ## Match your Cargo check
 
 Run from the same directory with the toolchain, package selection, features and targets of the failing build. Read the scope line before interpreting a clean check. A feature shown as available can still be inactive. Cargo does not enable every feature by default.
 
-Use `-p` or `--package`, `--workspace`, `--exclude`, `-F` or `--features`, `--all-features`, `--no-default-features`, `--all-targets`, `--target`, `--offline`, `--locked` and `--frozen` directly. Pass additional `cargo check` arguments after `--`. BorrowMap handles the manifest, adds `--keep-going` and reserves the build directory and JSON message stream. Do not pass `--target-dir` or `--message-format`.
+Use `-p` or `--package`, `--workspace`, `--exclude`, `-F` or `--features`, `--all-features`, `--no-default-features`, `--all-targets`, `--lib`, `--bin`, `--bins`, `--example`, `--examples`, `--test`, `--bench`, `--benches`, `--target`, `--offline`, `--locked` and `--frozen` directly. Pass additional `cargo check` arguments after `--`. BorrowMap handles the manifest, adds `--keep-going` and reserves the build directory and JSON message stream. Do not pass `--target-dir` or `--message-format`.
 
 Use the [stockroom workspace](#follow-a-borrow-across-crates) before repair to try these commands. Each completed analysis replaces your current selection.
 
@@ -1581,7 +1770,7 @@ Use the [stockroom workspace](#follow-a-borrow-across-crates) before repair to t
 | Start in a member from the workspace root | `cargo borrowmap --manifest-path checkout/Cargo.toml -F labels` |
 | Check every package and target | `cargo borrowmap --workspace --all-features --all-targets` |
 | Omit a member from the initial check | `cargo borrowmap --workspace --exclude worker --all-features` |
-| Check one library with defaults disabled | `cargo borrowmap -p stock --no-default-features -- --lib` |
+| Check one library with defaults disabled | `cargo borrowmap -p stock --no-default-features --lib` |
 | Check an installed cross target | `cargo borrowmap -p stock --target wasm32-unknown-unknown` |
 | Require a lockfile and cached dependencies | `cargo borrowmap --profile ci --locked --offline` |
 | Use Cargo’s frozen mode | `cargo borrowmap --profile ci --frozen` |
@@ -1595,11 +1784,11 @@ Use `cargo generate-lockfile --offline` first in a fresh dependency-free practic
 
 **The position of `--tests` matters.** Before the separator, `cargo borrowmap --tests` is a deprecated alias that **executes tests**. Use `--verify-tests` to request execution explicitly. After the separator, `cargo borrowmap -- --tests` tells Cargo which targets to compile.
 
-For errors that appear only in examples, integration tests or a release build, forward options such as `--example NAME`, `--test NAME` or `--release` after the separator. Use `--verify-tests` only if the selected flags and test runner also work with `cargo test`. Some targets require a separate runner.
+For errors that appear only in a release build, use `cargo borrowmap -- --release`. Pick a single example with `cargo borrowmap --example NAME` or a single integration target with `cargo borrowmap --test NAME`. Use `--verify-tests` only if the selected flags and test runner also work with `cargo test`. Some targets require a separate runner.
 
 ### Terminal and help
 
-Long runs report progress on stderr, including periodic updates in pipes. Short format and JSON omit progress. Set `NO_COLOR=1` to disable terminal colors and links.
+In text mode long runs report progress on stderr, including periodic updates in pipes. Short format and JSON omit progress. Set `NO_COLOR=1` to disable terminal colors and links.
 
 Try `cargo borrowmap --format short --offline` inside the original `greeting` project. The terminal prints one line per finding. The beginning of this one is
 
@@ -1615,6 +1804,10 @@ Use JSON for program logic. Choose one of `--json`, `--summary` and `--format sh
 cargo help borrowmap
 cargo borrowmap --help
 cargo borrowmap help check
+cargo borrowmap help tui
+cargo borrowmap help filters
+cargo borrowmap help report
+cargo borrowmap help matrix
 cargo borrowmap help tests
 cargo borrowmap help profiles
 cargo borrowmap help show
@@ -1632,11 +1825,11 @@ cargo borrowmap --version
 | --- | --- | --- |
 | `0` | The original compiler check passed. Audit findings or failing tests can still exist. | Check `cases` in audit mode. Keep `cargo test` as a separate CI gate. |
 | `1` | Ownership findings, possibly alongside other errors. | Inspect both `cases` and `other`. The original code still fails. |
-| `2` | Tool, configuration or invocation failure. | Read stderr. No usable new JSON is guaranteed. |
+| `2` | Tool error or a partial configuration comparison. | Inspect stderr. A partial matrix emits JSON with `matrix.partial` set. Other errors may have no JSON. |
 | `3` | Only other compiler errors were observed. | Inspect `other`. Resolve those errors and try again. |
 | `130` | Analysis interrupted. | Check the previous report ID before using saved evidence. |
 
-`show`, `diff`, `apply` and `undo` use `0` for success or `2` for refusal or failure. A successful apply does not mean every diagnostic is gone. Test outcomes are separate from exit status.
+Direct `show`, `diff`, `report`, `apply` and `undo` commands use `0` for success or `2` for refusal or failure. A successful apply does not mean every diagnostic is gone. Test outcomes are separate from exit status.
 
 ### A read-only integration
 
@@ -1701,6 +1894,9 @@ The script exits `1` because the original project fails. For the feature-enabled
 | `verified_dependents`, `unchecked_dependents` | Check which affected workspace members had compiler evidence. An absent package is no assurance about it. |
 | `tests`, `cases[].fixes[].tests` | Compare `by_kind`, `targets`, `ran`, `exercised` and `skipped` at baseline. For candidates inspect `new_failure_details`, `existing_failure_details`, `errors`, `missing`, `lost_features` and `incomplete`. Test data can be absent or null. |
 | `configuration_checks`, `new_warnings` | Look for extra checks under default features and newly visible lints. They can come from code that previously failed to compile. |
+| `permission`, `reasons`, `summary_warning` | Per choice. Explain the decision and risk. The live apply gate still checks the local report and input files. |
+| `tests_verdict`, `tests_label` | Per choice. Use the verdict code for scripts and show the label to a person. |
+| `audit_gaps`, `matrix.rows`, `cases[].matrix_evidence` | Inspect unsuccessful sites, completed builds and per-site observations. Match the fix's `configuration` to the row's `name` to find baseline tests. |
 | `application` | A saved report can become read-only after applying, undoing or discarding a recovery record. |
 
 Treat reports as private data. Never execute commands extracted from untrusted JSON or HTML. The supported integration surface for these examples is the CLI and its versioned JSON. The Rust modules implement the command.
@@ -1774,6 +1970,11 @@ If the intention is to print and let the string be destroyed at the end of the f
 
 | Symptom | Next step |
 | --- | --- |
+| I prefer plain text or use a screen reader | Run `cargo borrowmap --plain` or `cargo borrowmap show --plain`. Set `BORROWMAP_UI=plain` in your shell for future sessions. |
+| No full-screen interface appears | Try `--tui` in a real terminal with no pipe, no CI flag and no explicit format. In Git Bash try a Windows Terminal profile if terminal detection fails. |
+| I only see part of the patch | Press `p` then `z` to maximize and `w` to wrap. `Esc` restores the layout. |
+| My HTML page disappeared | Run `cargo borrowmap report --open` to export the latest result again. Use `--html` on the original check to generate a page each time. |
+| I cannot find a finding | Clear the filter with `Esc`, inspect the selected scope with `i` and check unconfirmed audit sites with `G`. |
 | `no such command: borrowmap` | Confirm `cargo-borrowmap` is on `PATH`. Check the Cargo installation directory, typically `$HOME/.cargo/bin` or `%USERPROFILE%\.cargo\bin`. |
 | I see no error in a broken project | Save all files. Match the directory, Rust toolchain, target, features and package selection. Inspect the actual command in `by.check`. |
 | No patch or no number | Read the guidance, trial failures and test result. Edit the owning file or generator if the reported location cannot be changed. |
