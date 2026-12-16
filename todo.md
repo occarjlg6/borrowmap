@@ -77,3 +77,13 @@ In VS Code, Cmd-clicking the HTML path can open the report as source. Make `carg
 BorrowMap defines argument parsing and help separately, which makes it easy for them to drift as commands grow. Explore using `clap` for parsing, validation and help, and `clap_complete` for Tab suggestions. Shell integration is still needed for `cargo borrowmap un` to complete to `undo`.
 
 - [ ] Weigh clearer errors and simpler maintenance against build time and binary size. Preserve existing commands, Cargo flag forwarding after `--`, exit codes and scripts.
+
+## BM-008 · Allow verified signature edits from `audit`
+
+**Proposed · High · Recommended before public release**
+
+In `serde_json`, changing the private method `f64_from_parts` from `&mut self` to `&self` compiled and 244 tests passed before and after the edit. BorrowMap still showed “Review only · r1” and “0 applicable”, leaving the developer to reproduce the patch manually.
+
+- [ ] For private signatures, offer a numbered fix with a “Read first” warning when compilation and test verification pass. Support dry run, apply and undo. Require explicit confirmation for public API changes and warn about downstream callers outside the workspace.
+- [ ] Block application on new test failures. Keep incomplete verification review-only. In the CLI and HTML report, explain the reason and the next step. Offer **Copy apply command** when eligible.
+- [ ] Test a feature-gated method like `f64_from_parts` with and without `float_roundtrip`. Show which configurations were checked.
