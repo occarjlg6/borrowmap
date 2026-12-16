@@ -1,0 +1,53 @@
+//! Shared public vocabulary for option validation, suggestions and shell
+//! adapters. The adapters never run a command while completing a word.
+pub const COMMANDS: &str = "check show diff apply undo audit report help completions";
+pub const TOPICS: &str =
+    "check tui filters show diff apply undo audit report tests profiles completions";
+pub const GENERAL: &str = "--help -h --manifest-path";
+pub const OUTPUT: &str = "--plain --tui --open --html --json --summary --format --profile --verify-tests --test-scope --test-timeout --unit-only --version -V";
+pub const SELECTION: &str = "--package -p --workspace --exclude --all-targets --target --features -F --all-features --no-default-features --offline --locked --frozen";
+pub const AUDIT: &str = "--diff --public";
+pub const SHOW: &str = "--report --plain --tui --filter --gaps";
+pub const REPORT: &str = "--html --open --redacted --filter";
+pub const APPLY: &str = "--report --dry-run";
+pub const UNDO: &str = "--report --dry-run --forget";
+const ARGUMENTS: &str = "--manifest-path --report --filter --format --test-scope --test-timeout --profile --diff --target --features -F --package -p --exclude";
+const SCOPES: &str = "selected affected workspace";
+
+pub fn words() -> impl Iterator<Item = &'static str> {
+    [
+        COMMANDS, TOPICS, GENERAL, OUTPUT, SELECTION, AUDIT, SHOW, REPORT, APPLY, UNDO,
+    ]
+    .into_iter()
+    .flat_map(str::split_whitespace)
+}
+
+pub fn takes_value(flag: &str) -> bool {
+    ARGUMENTS.split_whitespace().any(|word| word == flag)
+}
+
+pub fn completion(adapter: &str) -> String {
+    let mut common = include_str!("completion/common.sh").to_owned();
+    for (key, value) in [
+        ("@commands@", COMMANDS),
+        ("@topics@", TOPICS),
+        ("@general@", GENERAL),
+        ("@output@", OUTPUT),
+        ("@selection@", SELECTION),
+        ("@audit@", AUDIT),
+        ("@show@", SHOW),
+        ("@report@", REPORT),
+        ("@apply@", APPLY),
+        ("@undo@", UNDO),
+        ("@arguments@", ARGUMENTS),
+        ("@scopes@", SCOPES),
+    ] {
+        let value = if matches!(key, "@commands@" | "@arguments@") {
+            value.replace(' ', "|")
+        } else {
+            value.to_owned()
+        };
+        common = common.replace(key, &value);
+    }
+    common.replace("@list@", COMMANDS) + adapter
+}

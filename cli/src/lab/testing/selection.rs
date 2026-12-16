@@ -78,13 +78,53 @@ fn applies(feature: &str, packages: &[&Value]) -> bool {
 }
 
 pub(super) struct Plan {
-    pub commands: Vec<Vec<String>>,
+    pub commands: Vec<(Vec<String>, Packages)>,
     pub notes: Vec<String>,
     pub doc: bool,
 }
 
 impl Plan {
     pub fn new(ctx: &Lab, run: &Packages) -> Result<Self> {
+        // Cargo prints only the library name in a Doc-tests header. Keep the
+        // normal unified invocation unless two selected targets share a name.
+        // Each split doc pass has a precise package set for Suite::record.
+        let mut names = BTreeMap::<String, usize>::new();
+        let mut groups = Vec::<Packages>::new();
+        for p in list(&ctx.meta["packages"])
+            .iter()
+            .filter(|p| run.contains(name(&p["name"])))
+        {
+            for target in list(&p["targets"]).iter().filter(|t| t["doctest"] == true) {
+                let key = name(&target["name"]).replace('-', "_");
+                let ix = names.entry(key).or_default();
+                if *ix == groups.len() {
+                    groups.push(Packages::new());
+                }
+                groups[*ix].insert(name(&p["name"]).to_owned());
+                *ix += 1;
+            }
+        }
+        let split = groups.len() > 1;
+        let mut plan = Self::compose(ctx, run, split)?;
+        if split && plan.doc {
+            plan.commands
+                .retain(|(args, _)| !args.last().is_some_and(|s| s == "--doc"));
+            plan.notes
+                .push("Doctests grouped by package to distinguish identical library names.".into());
+            for group in groups {
+                let docs = Self::compose(ctx, &group, true)?;
+                plan.notes.extend(docs.notes);
+                plan.commands.extend(
+                    docs.commands
+                        .into_iter()
+                        .filter(|(args, _)| args.last().is_some_and(|s| s == "--doc")),
+                );
+            }
+        }
+        Ok(plan)
+    }
+
+    fn compose(ctx: &Lab, run: &Packages, split: bool) -> Result<Self> {
         let pkgs = list(&ctx.meta["packages"])
             .iter()
             .filter(|p| run.contains(name(&p["name"])))
@@ -175,7 +215,7 @@ impl Plan {
             }
             notes.push("Unit tests only. Integration tests and doctests omitted.".into());
             commands.push(args);
-        } else if selectors.is_empty() && !targets().any(|t| t["kind"][0] == "example") {
+        } else if selectors.is_empty() && !split && !targets().any(|t| t["kind"][0] == "example") {
             // One ordinary Cargo invocation preserves feature unification,
             // test=false, required-features and doctests.
             include_doc = doc;
@@ -185,9 +225,12 @@ impl Plan {
                 // cargo test also builds examples with test=false. A broken,
                 // unrequested example must not mask every real test result.
                 selectors.push("--tests".to_owned());
-                notes.push(
-                    "Checking test targets. Use --all-targets to include example builds.".into(),
-                );
+                if targets().any(|t| t["kind"][0] == "example") {
+                    notes.push(
+                        "Checking test targets. Use --all-targets to include example builds."
+                            .into(),
+                    );
+                }
             }
             let broad = selectors
                 .iter()
@@ -205,7 +248,10 @@ impl Plan {
             }
         }
         Ok(Self {
-            commands,
+            commands: commands
+                .into_iter()
+                .map(|args| (args, run.clone()))
+                .collect(),
             notes,
             doc: include_doc,
         })

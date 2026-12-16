@@ -126,6 +126,31 @@ fn receipt(root: &Path) -> Result<PathBuf> {
     Ok(dir.join(hash(root.as_os_str().as_encoded_bytes())))
 }
 
+/// Bind an interactive apply preview to the undo slot it would replace.
+pub fn recovery_id(root: &Path) -> Result<String> {
+    let file = root.join("target/borrowmap/last-apply.json");
+    match file.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e.to_string()),
+        Ok(_) => workspace::read_private(&file, 64 * 1024 * 1024).map(|data| hash(&data)),
+    }
+}
+
+/// Filter preferences have their own bounded, per-workspace file.
+/// They are never used as an action, a path or a Cargo argument.
+pub fn read_views(root: &Path) -> Result<Value> {
+    let bytes = workspace::read_private(&receipt(root)?.with_extension("views"), 256 * 1024)?;
+    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+}
+pub fn save_views(root: &Path, views: &Value) -> Result<()> {
+    let path = receipt(root)?.with_extension("views");
+    let bytes = serde_json::to_vec(views).map_err(|e| e.to_string())?;
+    if bytes.len() > 256 * 1024 {
+        return Err("Too many saved views.".into());
+    }
+    workspace::write_private(&path, &bytes)
+}
+
 pub fn invalidate(root: &Path) -> Result<()> {
     match fs::remove_file(receipt(root)?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
@@ -133,11 +158,11 @@ pub fn invalidate(root: &Path) -> Result<()> {
     }
 }
 
-// The v4.1 receipt also binds the new test verification and consumed
+// The v4.2 receipt also binds the new test verification and consumed
 // state contract. Older executables must not replay a consumed report or
 // give an old suggestion approval under the new verification policy.
 fn stamp(bytes: &[u8]) -> String {
-    format!("v4.1:{}", hash(bytes))
+    format!("v4.2:{}", hash(bytes))
 }
 
 pub fn seal(root: &Path, bytes: &[u8]) -> Result<()> {
@@ -146,7 +171,12 @@ pub fn seal(root: &Path, bytes: &[u8]) -> Result<()> {
 
 // A newly generated report and an applied snapshot share the same commit
 // boundary. Preparing any file may fail, including the out-of-tree receipt.
-fn stage_report(root: &Path, report: &Value, state: Option<PathBuf>) -> Result<Vec<Update>> {
+fn stage_report(
+    root: &Path,
+    report: &Value,
+    state: Option<PathBuf>,
+    html: bool,
+) -> Result<Vec<Update>> {
     let dir = root.join("target/borrowmap");
     let bytes = serde_json::to_vec(report).map_err(|e| e.to_string())?;
     if bytes.len() > 64 * 1024 * 1024 {
@@ -157,9 +187,12 @@ fn stage_report(root: &Path, report: &Value, state: Option<PathBuf>) -> Result<V
         Update::new(dir.join("latest.json"), Some(bytes))?,
         Update::new(
             dir.join("index.html"),
-            Some(crate::html::render(report).into_bytes()),
+            html.then(|| crate::html::render(report).into_bytes()),
         )?,
     ];
+    for file in ["filtered.html", "redacted.html"] {
+        updates.push(Update::new(dir.join(file), None)?);
+    }
     if let Some(path) = state {
         updates.push(Update::new(path, Some(digest.into_bytes()))?);
     }
@@ -171,13 +204,14 @@ fn stage_report(root: &Path, report: &Value, state: Option<PathBuf>) -> Result<V
 pub fn publish(
     root: &Path,
     report: &mut Value,
+    html: bool,
     checkpoint: impl FnOnce() -> Result<()>,
 ) -> Result<Option<String>> {
     let state = receipt(root);
     if state.is_err() {
         report["application"] = serde_json::json!({"state":"unavailable","numbers":[]});
     }
-    let updates = stage_report(root, report, state.as_ref().ok().cloned())?;
+    let updates = stage_report(root, report, state.as_ref().ok().cloned(), html)?;
     checkpoint()?;
     transaction::install(root, vec![], updates)?;
     Ok(state.err())
@@ -226,6 +260,9 @@ pub struct Plan {
     pub targets: BTreeSet<usize>,
 }
 impl Plan {
+    pub fn needs_recheck(&self) -> bool {
+        self.indices.len() > 1 || self.choices().any(|f| f["batch"].as_u64().unwrap_or(1) > 1)
+    }
     pub fn choices(&self) -> impl Iterator<Item = &Value> {
         self.indices
             .iter()
@@ -249,7 +286,7 @@ impl Plan {
         {
             return Err("Missing workspace inputs. Run cargo borrowmap again.".into());
         }
-        workspace::verify_inputs(root, &inputs)?;
+        verify_inputs_and_names(root, &self.report, &inputs)?;
         for (file, edits) in self.files()? {
             if !matches!(inputs.get(file), Some(Some(_))) {
                 return Err(format!(
@@ -344,6 +381,30 @@ fn unchanged(root: &Path, file: &str, expected: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Every consumer checks the same input digests and optional file inventory.
+pub fn verify_snapshot(root: &Path, report: &Value) -> Result<()> {
+    let inputs: workspace::Inputs =
+        serde_json::from_value(report["inputs"].clone()).map_err(|e| e.to_string())?;
+    verify_inputs_and_names(root, report, &inputs)
+}
+
+fn verify_inputs_and_names(root: &Path, report: &Value, inputs: &workspace::Inputs) -> Result<()> {
+    workspace::verify_inputs(root, inputs)?;
+    if let Some(names) = report["input_names"].as_str() {
+        let current = workspace::inventory(root, || false)?;
+        if current.names != names
+            || report["input_stamps"]
+                .as_str()
+                .is_some_and(|s| s != current.stamps)
+        {
+            return Err(
+                "Stale analysis. Workspace inputs changed. Run cargo borrowmap again.".into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn snapshot(root: &Path, token: Option<&str>) -> Result<Value> {
     let report = verified_report(root)?;
     let recorded = report["workspace"]
@@ -356,7 +417,8 @@ pub fn snapshot(root: &Path, token: Option<&str>) -> Result<Value> {
     }
     if token.is_some_and(|id| report["report_id"] != id) {
         return Err(
-            "That report has been replaced. Open the latest analysis before choosing a fix.".into(),
+            "Report ID mismatch. Check for a typo or a newer report with cargo borrowmap show."
+                .into(),
         );
     }
     Ok(report)
@@ -386,12 +448,8 @@ pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan>
                 .enumerate()
                 .filter(|(_, f)| f["number"] == n)
             {
-                if n == 0
-                    || fix["check"] != "ok"
-                    || !matches!(fix["tier"].as_str(), Some("local" | "review"))
-                    || list(&fix["edits"]).is_empty()
-                    || fix["tests"]["new_failures"].as_u64().unwrap_or_default() > 0
-                    || fix["tests"]["incomplete"] == true
+                if !matches!(crate::actions::permission(fix), "can-apply" | "read-first")
+                    || fix["permission"] != crate::actions::permission(fix)
                 {
                     return Err("Select a compiler-accepted fix by number.".into());
                 }

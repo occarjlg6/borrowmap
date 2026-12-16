@@ -1,0 +1,110 @@
+//! Detect additions, removals and saves without executing a workspace command.
+//! This supplements the content digests of all mirrored Cargo inputs. Metadata
+//! alone never grants permission to write a source file.
+use super::{cache_name, cargo_input, direct, fs, hash, Path, Result};
+use std::collections::BTreeMap;
+use std::time::UNIX_EPOCH;
+
+#[derive(PartialEq, Eq)]
+pub struct Inventory {
+    pub names: String,
+    pub stamps: String,
+}
+
+/// Poll only ordinary Rust files, manifests, Cargo configuration and lockfiles.
+/// Handle atomic-save renames without following aliases outside the project.
+/// The per-scan cost and shutdown latency are bounded even for monorepos.
+pub fn inventory(root: &Path, cancelled: impl Fn() -> bool) -> Result<Inventory> {
+    let mut todo = vec![root.to_owned()];
+    let mut entries = 0;
+    let mut files = BTreeMap::new();
+    while let Some(path) = todo.pop() {
+        if cancelled() {
+            return Err("Inventory cancelled.".into());
+        }
+        let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+        if !direct(&meta) || !meta.is_dir() {
+            return Err("Workspace directory changed during scan.".into());
+        }
+        for entry in fs::read_dir(&path).map_err(|e| e.to_string())? {
+            entries += 1;
+            if entries > 150_000 {
+                return Err(
+                    "Watch covers up to 150,000 directory entries. Use manual refresh.".into(),
+                );
+            }
+            if entries % 128 == 0 && cancelled() {
+                return Err("Inventory cancelled.".into());
+            }
+            let entry = entry.map_err(|e| e.to_string())?;
+            let name = entry.file_name();
+            if name.eq_ignore_ascii_case("target") || name.eq_ignore_ascii_case(".git") {
+                continue;
+            }
+            let p = entry.path();
+            let ty = entry.file_type().map_err(|e| e.to_string())?;
+            if !ty.is_dir() && !cargo_input(&p) {
+                continue;
+            }
+            let meta = match fs::symlink_metadata(&p) {
+                Ok(meta) => meta,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.to_string()),
+            };
+            if !direct(&meta) {
+                continue;
+            }
+            if meta.is_dir() {
+                if !cache_name(&p) {
+                    todo.push(p);
+                }
+            } else if meta.is_file() && cargo_input(&p) {
+                let name = p
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_str()
+                    .ok_or("Non-UTF8 Rust input path")?;
+                let stamp = meta
+                    .modified()
+                    .map_err(|e| e.to_string())?
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                files.insert(name.to_owned(), (meta.len(), stamp));
+            }
+        }
+    }
+    let mut names = Vec::new();
+    let mut stamps = Vec::new();
+    for (name, (len, stamp)) in files {
+        names.extend_from_slice(name.as_bytes());
+        names.push(0);
+        stamps.extend_from_slice(&len.to_le_bytes());
+        stamps.extend_from_slice(&stamp.to_le_bytes());
+    }
+    Ok(Inventory {
+        names: hash(&names),
+        stamps: hash(&stamps),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn inventories_ignore_managed_output_and_notice_new_modules() {
+        let dir = std::env::temp_dir().join(format!("bm-inventory-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let scan = || inventory(&dir, || false).unwrap().names;
+        let base = scan();
+        for subdir in ["target", "node_modules", ".git", "out"] {
+            fs::create_dir(dir.join(subdir)).unwrap();
+            fs::write(dir.join(subdir).join("ignored.rs"), "").unwrap();
+            assert_eq!(base, scan());
+        }
+        fs::write(dir.join("build.rs"), "fn main(){}").unwrap();
+        assert_ne!(base, scan());
+        assert!(inventory(&dir, || true).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

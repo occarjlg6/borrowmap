@@ -495,17 +495,17 @@ pub(super) fn assess(c: &Candidate) -> Assessment {
     }
 }
 
-fn library(ctx: &Lab<'_>, file: &str) -> bool {
-    let Some(package) = ctx.package(file) else {
+pub(super) fn library(meta: &Value, package: Option<&str>, file: &str) -> bool {
+    let Some(package) = package else {
         return true;
     };
-    let Some(pkg) = list(&ctx.meta["packages"])
+    let Some(pkg) = list(&meta["packages"])
         .iter()
         .find(|p| p["name"] == package)
     else {
         return true;
     };
-    let path = ctx.scratch.join(file);
+    let path = Path::new(name(&meta["workspace_root"])).join(file);
     let mut lib = false;
     for target in list(&pkg["targets"]) {
         let library = list(&target["kind"]).iter().any(|k| {
@@ -585,7 +585,7 @@ pub(super) fn prepare(
             e.fn_start = Some(f.start);
             e.opaque = f.opaque || e.range.end > f.end;
             if e.range.start < f.body {
-                let public = f.public && library(ctx, &e.file);
+                let public = f.public && library(ctx.meta, ctx.package(&e.file), &e.file);
                 e.signature = Some(public);
                 if public {
                     e.api = Some(ctx.package(&e.file).unwrap_or("workspace library").into());

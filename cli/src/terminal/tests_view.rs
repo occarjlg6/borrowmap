@@ -17,6 +17,11 @@ fn details(label: &str, items: &[Value], full: bool, color: &str) {
         items.len().min(3)
     };
     for e in &items[..n] {
+        let label = if label == "NEW" && e["baseline_passed"] == false {
+            "Failed after edit (no baseline)"
+        } else {
+            label
+        };
         let target = if e["kind"] == "doc" {
             String::new()
         } else {

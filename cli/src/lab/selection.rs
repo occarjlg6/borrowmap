@@ -94,6 +94,16 @@ impl Lab<'_> {
         let suffix = args::manifest_suffix(manifest.as_deref());
         let selected_packages = selected.iter().copied().collect::<Vec<_>>();
         let mut hints = vec![];
+        let mut mode = String::from("cargo borrowmap");
+        if self.opt.audit {
+            mode.push_str(" audit");
+        }
+        if self.opt.public {
+            mode.push_str(" --public");
+        }
+        if let Some(rev) = &self.opt.diff {
+            mode.push_str(&format!(" --diff {}", args::quote(rev)));
+        }
         let offline = if self
             .opt
             .flags
@@ -105,7 +115,7 @@ impl Lab<'_> {
             ""
         };
         if exact && !omitted.is_empty() {
-            hints.push(format!("cargo borrowmap --workspace{offline}{suffix}"));
+            hints.push(format!("{mode} --workspace{offline}{suffix}"));
         }
         if !inactive.is_empty() && !self.opt.flags.iter().any(|a| a == "--all-features") {
             // Offer a focused example even when all features cannot coexist.
@@ -126,7 +136,7 @@ impl Lab<'_> {
                 String::new()
             };
             hints.push(format!(
-                "cargo borrowmap{package} -F {}{offline}{suffix}",
+                "{mode}{package} -F {}{offline}{suffix}",
                 args::quote(&inactive[0])
             ));
         }

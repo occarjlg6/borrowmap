@@ -130,7 +130,7 @@ impl Lab<'_> {
             for pkg in &scope.affected {
                 let args = ctx.default_flags(pkg);
                 let after = check(ctx, "Check", pkg, &args);
-                crate::runner::checkpoint()?;
+                ctx.opt.run.checkpoint()?;
                 runs.push((pkg, args, after));
             }
             Ok(runs)
@@ -144,7 +144,7 @@ impl Lab<'_> {
                 other => {
                     if !self.defaults.contains_key(&args) {
                         let before = check(self, "Baseline", pkg, &args);
-                        crate::runner::checkpoint()?;
+                        self.opt.run.checkpoint()?;
                         self.defaults.insert(args.clone(), before);
                     }
                     match (&self.defaults[&args], &other) {

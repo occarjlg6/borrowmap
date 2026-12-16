@@ -1,0 +1,397 @@
+use super::*;
+
+const COMMANDS: &[(char, &str)] = &[
+    ('1', "Browse findings"),
+    ('2', "Choose a fix"),
+    ('s', "Inspect source"),
+    ('p', "Inspect patch"),
+    ('d', "Compare fixes"),
+    ('e', "Inspect evidence and tests"),
+    ('T', "Browse test targets and failures"),
+    ('i', "Show workspace scope"),
+    ('b', "Filter by package"),
+    ('o', "Original rustc output"),
+    ('c', "Toggle source context"),
+    ('z', "Maximize or restore pane"),
+    ('w', "Toggle line wrapping"),
+    ('|', "Split or unified diff"),
+    ('/', "Type a filter"),
+    ('f', "Pick a filter"),
+    ('v', "Open saved views"),
+    ('V', "Save current view"),
+    ('g', "Jump to a finding or fix"),
+    ('S', "Sort findings"),
+    ('y', "Copy patch, location or command"),
+    (' ', "Mark or unmark fix"),
+    ('m', "Inspect marked changes"),
+    ('a', "Preview apply"),
+    ('u', "Preview undo"),
+    ('r', "Run compiler again"),
+    ('W', "Toggle watch for saved changes (no tests)"),
+    ('t', "Verify with tests"),
+    ('x', "Switch check / audit"),
+    ('G', "Show audit coverage gaps"),
+    ('h', "Export HTML"),
+    ('?', "Keyboard help"),
+    ('q', "Quit BorrowMap"),
+];
+
+impl App {
+    pub fn choices(&self, prompt: &Prompt) -> Vec<(String, String)> {
+        let mut out = vec![];
+        let text = self.field.to_lowercase();
+        let mut add = |value: &str, title: &str| {
+            if text.is_empty()
+                || title.to_lowercase().contains(&text)
+                || value.to_lowercase().contains(&text)
+            {
+                out.push((value.to_owned(), title.to_owned()));
+            }
+        };
+        match prompt {
+            Prompt::Explore(list) => {
+                for (i, (heading, _)) in list.pages.iter().enumerate() {
+                    add(&i.to_string(), heading);
+                }
+            }
+            Prompt::Commands => {
+                for &(key, title) in COMMANDS {
+                    let reason = match key {
+                        'a' if self.marks.is_empty() => self.reason(),
+                        'd' if self.fixes().len() < 2 => Some("Needs two alternatives"),
+                        'G' if self.report()["audit"] != true => Some("Audit only"),
+                        'u' | 'a' | 't' | 'r' | 'h' | 'x' if self.worker.is_some() => {
+                            Some("Work in progress")
+                        }
+                        _ => None,
+                    };
+                    let shortcut = if key == ' ' {
+                        "Space".into()
+                    } else {
+                        key.to_string()
+                    };
+                    let disabled = reason.map_or(String::new(), |s| format!(" · {s}"));
+                    add(
+                        &key.to_string(),
+                        &format!("{shortcut:>5}   {title}{disabled}"),
+                    );
+                }
+            }
+            Prompt::Fields => {
+                if !self.query.is_empty() {
+                    add("", "Clear all filters");
+                    for part in filter::parts(&self.query) {
+                        add(&format!("-{part}"), &format!("Remove   {part}"));
+                    }
+                }
+                if let Some(data) = &self.data {
+                    for field in data.index.fields() {
+                        let hints = data
+                            .index
+                            .values(field)
+                            .take(4)
+                            .map(|p| p.0)
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        add(field, &format!("{field:<13} {hints}"));
+                    }
+                }
+            }
+            Prompt::Values(field) => {
+                if let Some(data) = &self.data {
+                    for (value, count) in data.index.values(field) {
+                        add(value, &format!("{count:>4}   {value}"));
+                    }
+                }
+            }
+            Prompt::Views => {
+                for (title, q) in views::BUILTINS {
+                    add(title, &format!("  {title:<26} {q}"));
+                }
+                for (title, (q, sort)) in &self.stored.local {
+                    add(title, &format!("• {title:<26} {q}   by {}", sort.name()));
+                }
+            }
+            Prompt::Copy => {
+                for (key, label) in [
+                    ("location", "Source location"),
+                    ("patch", "Selected patch"),
+                    ("command", "Repeat this analysis in plain text"),
+                    ("show", "Pinned preview command"),
+                ] {
+                    add(key, label);
+                }
+            }
+            Prompt::Export => {
+                add(
+                    "full",
+                    "Full HTML · all findings and private source excerpts",
+                );
+                if !self.query.is_empty() {
+                    add(
+                        "filter",
+                        "Filtered HTML · include all alternatives for matching findings",
+                    );
+                }
+                add(
+                    "redacted",
+                    "Redacted HTML · counts only, no source or paths",
+                );
+            }
+            Prompt::Scope => {
+                for sort in Sort::ALL {
+                    add(sort.name(), sort.name());
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    pub fn prompt_title(&self, p: &Prompt) -> String {
+        match p {
+            Prompt::Explore(list) => return list.title.clone(),
+            Prompt::Query => "Filter  ·  Enter keep   Esc restore   Ctrl+U clear   Tab complete",
+            Prompt::Jump => "Jump  ·  #fix, r1, :line, file:line or finding text",
+            Prompt::Commands => "Commands  ·  type to search",
+            Prompt::Fields => "Choose a filter  ·  numbers count findings",
+            Prompt::Values(s) => return format!("{s}  ·  Enter include   Ctrl+E exclude"),
+            Prompt::Views => "Views  ·  Ctrl+R rename   Ctrl+D delete local view",
+            Prompt::Save => "Save filters and sort for this workspace  ·  name",
+            Prompt::Rename(_) => "Rename local view",
+            Prompt::Copy => "Copy using OSC 52  ·  requires clipboard support",
+            Prompt::Export => "Export the saved report  ·  local files only",
+            Prompt::Scope => "Sort findings by",
+        }
+        .into()
+    }
+    pub fn suggest(&self) -> Vec<String> {
+        let Some(data) = &self.data else {
+            return vec![];
+        };
+        let prefix = self
+            .field
+            .rsplit_once(' ')
+            .map_or(self.field.as_str(), |p| p.1);
+        let token = prefix.trim_start_matches('-').to_lowercase();
+        if let Some((field, value)) = token.split_once(':') {
+            data.index
+                .values(field)
+                .filter(|(s, _)| s.starts_with(value))
+                .map(|(s, _)| format!("{field}:{}", quoted(s)))
+                .take(12)
+                .collect()
+        } else {
+            data.index
+                .fields()
+                .filter(|s| s.starts_with(&token))
+                .map(|s| format!("{s}:"))
+                .collect()
+        }
+    }
+    fn copy(&mut self, what: &str) {
+        let s = match what {
+            "patch" => string(&self.selected()["patch"]).to_owned(),
+            "location" if !self.current().is_null() => location(primary(self.current())),
+            "command" => string(&self.report()["invocation"]["plain"]).to_owned(),
+            "show" if !handle(self.selected()).is_empty() => format!(
+                "cargo borrowmap show {} --report {}{}",
+                handle(self.selected()),
+                self.id(),
+                string(&self.report()["selection"]["manifest_suffix"])
+            ),
+            _ => String::new(),
+        };
+        self.note = if s.is_empty() {
+            "Nothing to copy here.".into()
+        } else if s.len() > 96 * 1024 {
+            "Too large for terminal clipboard. Use the HTML export.".into()
+        } else if s
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            "Refused clipboard content with control characters.".into()
+        } else if execute!(
+            io::stdout(),
+            crossterm::clipboard::CopyToClipboard::to_clipboard_from(s)
+        )
+        .is_ok()
+        {
+            "Clipboard requested · if unsupported use terminal selection or HTML.".into()
+        } else {
+            "Clipboard unavailable. Use terminal selection or HTML.".into()
+        };
+    }
+    fn jump(&mut self, raw: &str) -> bool {
+        let pattern = raw.trim().to_lowercase();
+        if pattern.is_empty() {
+            return false;
+        }
+        let id = pattern.trim_start_matches('#');
+        let is_id = id.strip_prefix('r').unwrap_or(id).parse::<usize>().is_ok();
+        for pos in 0..self.hits.len() {
+            let hit = &self.hits[pos];
+            let c = item(self.report(), hit.index);
+            if is_id {
+                if let Some(ix) = list(&c["fixes"]).iter().position(|f| handle(f) == id) {
+                    self.choose_row(pos);
+                    self.choose_fix(ix);
+                    self.focus(Pane::Fixes);
+                    return true;
+                }
+            } else {
+                let pin = primary(c);
+                let file = string(&pin["file"]);
+                let key = format!(
+                    "{} {} {file}:{}",
+                    string(&c["title"]),
+                    string(&c["code"]),
+                    pin["line"]
+                );
+                if key.to_lowercase().contains(&pattern) {
+                    self.choose_row(pos);
+                    self.focus(Pane::Source);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn select_menu(&mut self, exclude: bool) {
+        let Some(Dialog::Input(p)) = self.dialog.as_ref() else {
+            return;
+        };
+        let offset = self.offset;
+        let choices = self.choices(p);
+        let value = choices.get(self.offset).map(|(v, _)| v.clone());
+        let Some(Dialog::Input(p)) = self.dialog.take() else {
+            return;
+        };
+        let raw = self.field.clone();
+        let chosen = match &p {
+            Prompt::Query | Prompt::Jump | Prompt::Save | Prompt::Rename(_) => raw.clone(),
+            _ => match value {
+                Some(v) => v,
+                None => {
+                    self.invalid = "No matching menu item.".into();
+                    self.dialog = Some(Dialog::Input(p));
+                    return;
+                }
+            },
+        };
+        self.close();
+        match p {
+            Prompt::Explore(ref list) => {
+                if let Some((heading, lines)) =
+                    chosen.parse::<usize>().ok().and_then(|i| list.pages.get(i))
+                {
+                    self.info(heading, lines.clone());
+                    self.parent = Some((p, raw, offset));
+                }
+            }
+            Prompt::Commands => {
+                if let Some(c) = chosen.chars().next() {
+                    self.shortcut(c);
+                }
+            }
+            Prompt::Query => {
+                if let Err(e) = self.search(&raw) {
+                    self.note = e;
+                }
+            }
+            Prompt::Jump => {
+                if !self.jump(&raw) {
+                    self.note = "No match in this view. Clear filters with Esc.".into();
+                }
+            }
+            Prompt::Fields => {
+                if chosen.is_empty() {
+                    let _ = self.search("");
+                } else if let Some(part) = chosen.strip_prefix('-') {
+                    let rest = filter::parts(&self.query)
+                        .into_iter()
+                        .filter(|s| s != part)
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if let Err(e) = self.search(&rest) {
+                        self.note = e;
+                    }
+                } else {
+                    self.prompt(Prompt::Values(chosen));
+                }
+            }
+            Prompt::Values(field) => {
+                let term = format!(
+                    "{}{}:{}",
+                    if exclude { "-" } else { "" },
+                    field,
+                    quoted(&chosen)
+                );
+                let q = format!("{} {term}", self.query);
+                if let Err(e) = self.search(q.trim()) {
+                    self.note = e;
+                }
+            }
+            Prompt::Views => {
+                let loaded = views::BUILTINS
+                    .iter()
+                    .find(|p| p.0 == chosen)
+                    .map(|p| (p.1.to_string(), Sort::Report))
+                    .or_else(|| self.stored.local.get(&chosen).cloned());
+                if let Some((q, sort)) = loaded {
+                    let old = self.sort;
+                    self.sort = sort;
+                    if let Err(e) = self.search(&q) {
+                        self.sort = old;
+                        self.note = e;
+                    }
+                }
+            }
+            Prompt::Save | Prompt::Rename(_) => {
+                let root = self.root().to_owned();
+                let (old, q, sort) = if let Prompt::Rename(old) = &p {
+                    let Some((q, s)) = self.stored.local.get(old) else {
+                        return;
+                    };
+                    (Some(old.as_str()), q.clone(), *s)
+                } else {
+                    (None, self.query.clone(), self.sort)
+                };
+                match self
+                    .stored
+                    .update(&root, old, Some((chosen.trim(), &q, sort)))
+                {
+                    Ok(()) => {
+                        self.note = "View saved for this workspace. Press v to reopen.".into()
+                    }
+                    Err(e) => {
+                        self.prompt(p);
+                        self.field = raw;
+                        self.invalid = e;
+                    }
+                }
+            }
+            Prompt::Scope => {
+                if let Some(s) = Sort::ALL.into_iter().find(|s| s.name() == chosen) {
+                    self.sort = s;
+                    let _ = self.search(&self.query.clone());
+                    self.note = format!("Sorted by {}", s.name());
+                }
+            }
+            Prompt::Copy => self.copy(&chosen),
+            Prompt::Export => self.start_job(Task::Export {
+                id: self.id(),
+                redacted: chosen == "redacted",
+                query: (chosen == "filter").then(|| self.query.clone()),
+            }),
+        }
+    }
+}
+fn quoted(value: &str) -> String {
+    if value.contains(' ') {
+        format!("\"{value}\"")
+    } else {
+        value.to_string()
+    }
+}

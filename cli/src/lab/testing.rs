@@ -52,7 +52,7 @@ pub(super) fn alternatives(ctx: &mut Lab<'_>, jobs: &mut [Job], report: &mut Val
 }
 
 pub(super) fn blocked(result: &Value) -> bool {
-    result["new_failures"].as_u64().unwrap_or(0) > 0 || result["incomplete"] == true
+    cargo_borrowmap::actions::tests_block(result)
 }
 
 pub(super) fn run(
@@ -106,7 +106,7 @@ pub(super) fn run(
         let plan = selection::Plan::new(ctx, &run)?;
         suite.notes.extend(plan.notes);
         suite.doc_requested = plan.doc;
-        for args in plan.commands {
+        for (args, run) in plan.commands {
             if ctx.test_timeout_hit {
                 suite
                     .errors
@@ -131,12 +131,13 @@ pub(super) fn run(
                 }
             );
             let result = crate::runner::run(
+                &ctx.opt.run,
                 command,
                 &label,
                 ctx.opt.json || ctx.opt.short,
                 Some(Duration::from_secs(ctx.opt.timeout())),
             );
-            crate::runner::checkpoint()?;
+            ctx.opt.run.checkpoint()?;
             let ok = result.as_ref().is_ok_and(|r| r.status.success());
             let timeout = result
                 .as_ref()
@@ -213,6 +214,65 @@ pub(super) fn run(
     Ok(result)
 }
 
+// For external Markdown the displayed line is relative to the doc
+// attribute, sometimes beyond the end of the Rust file. Never read or
+// expand the included path. Ambiguous owners retain the ordinary check.
+fn include_offset(src: &str, item: &str) -> Option<usize> {
+    use syn::{spanned::Spanned, visit::Visit};
+    if !src.contains("include_str") {
+        return None;
+    }
+    struct Includes<'a> {
+        owner: &'a str,
+        offsets: Vec<usize>,
+    }
+    impl Includes<'_> {
+        fn record(&mut self, attrs: &[syn::Attribute], owner: &str) {
+            if self.owner != owner {
+                return;
+            }
+            for a in attrs {
+                if a.path().is_ident("doc")
+                    && matches!(&a.meta,syn::Meta::NameValue(pair)
+                    if matches!(&pair.value,syn::Expr::Macro(m) if m.mac.path.is_ident("include_str")))
+                {
+                    self.offsets.push(a.span().byte_range().start);
+                }
+            }
+        }
+    }
+    impl<'ast> Visit<'ast> for Includes<'_> {
+        fn visit_item(&mut self, item: &'ast syn::Item) {
+            use syn::Item::*;
+            match item {
+                Mod(x) => self.record(&x.attrs, &x.ident.to_string()),
+                Fn(x) => self.record(&x.attrs, &x.sig.ident.to_string()),
+                Struct(x) => self.record(&x.attrs, &x.ident.to_string()),
+                Enum(x) => self.record(&x.attrs, &x.ident.to_string()),
+                Trait(x) => self.record(&x.attrs, &x.ident.to_string()),
+                Type(x) => self.record(&x.attrs, &x.ident.to_string()),
+                _ => {}
+            }
+            syn::visit::visit_item(self, item);
+        }
+        fn visit_impl_item_fn(&mut self, f: &'ast syn::ImplItemFn) {
+            self.record(&f.attrs, &f.sig.ident.to_string());
+        }
+    }
+    let ast = super::syntax::parse(src).ok()?;
+    let mut inc = Includes {
+        owner: item.rsplit("::").next()?,
+        offsets: vec![],
+    };
+    inc.record(&ast.attrs, "");
+    inc.visit_file(&ast);
+    if let [at] = inc.offsets.as_slice() {
+        Some(*at)
+    } else {
+        None
+    }
+}
+
 // A doctest's displayed name includes its source line. Translate that line
 // through the actual byte edits, leaving other line numbers and distinct
 // examples on the same item alone. Never ignore the line indiscriminately.
@@ -232,18 +292,27 @@ fn translated_id(id: &str, c: &Candidate) -> String {
     let Some((_, loc)) = prefix.split_once("::") else {
         return id.into();
     };
-    let file = loc.split(" - ").next().unwrap_or(loc).replace('\\', "/");
-    let Some(first) = c.edits.iter().find(|e| e.file.replace('\\', "/") == file) else {
+    let loc = loc.replace('\\', "/");
+    // The target may be a crate root while the example is in a submodule.
+    // Match the exact path prefix so files containing " - " still work.
+    let Some((first, item)) = c
+        .edits
+        .iter()
+        .filter_map(|e| {
+            let path = e.file.replace('\\', "/");
+            let suffix = loc.strip_prefix(&path)?.strip_prefix(" -")?;
+            Some((e, suffix.trim()))
+        })
+        .max_by_key(|(e, _)| e.file.len())
+    else {
         return id.into();
     };
-    let offset = if line == 1 {
+    let offset = if let Some(at) = include_offset(&first.original, item) {
+        at
+    } else if line <= 1 {
         0
     } else {
-        let Some((pos, _)) = first
-            .original
-            .match_indices('\n')
-            .nth(line.saturating_sub(2))
-        else {
+        let Some((pos, _)) = first.original.match_indices('\n').nth(line - 2) else {
             return id.into();
         };
         pos + 1
@@ -275,6 +344,21 @@ pub(super) fn delta(
     let details = list(&after["failure_details"]);
     let (existing, new): (Vec<_>, Vec<_>) =
         details.iter().partition(|v| old.contains(name(&v["id"])));
+    let previously_passing = list(&before["passing"])
+        .iter()
+        .map(|n| translated_id(name(n), c))
+        .collect::<BTreeSet<_>>();
+    // Retain schema 4's conservative blocker even when a test first ran after
+    // fixing the build. Don't describe an unobserved before-state as passing.
+    let new = new
+        .into_iter()
+        .map(|item| {
+            let mut item = item.clone();
+            item["baseline_passed"] = json!(previously_passing.contains(name(&item["id"])));
+            item
+        })
+        .collect::<Vec<_>>();
+    let uncompared = new.iter().filter(|v| v["baseline_passed"] != true).count();
     let passing = list(&after["passing"])
         .iter()
         .map(name)
@@ -333,7 +417,7 @@ pub(super) fn delta(
         .collect::<Vec<_>>();
     json!({"passed":after["passed"],"ignored":after["ignored"],"before":before["summary"],"after":after["summary"],
         "edited_tested_after_only":after_only,
-        "new_failures":new.len(),"new_failure_details":new,"existing_failure_details":existing,
+        "uncompared_failures":uncompared,"new_failures":new.len(),"new_failure_details":new,"existing_failure_details":existing,
         "newly_passing":old.iter().filter(|id|passing.contains(id.as_str())).count(),
         "incomplete":before["incomplete"]==true || after["incomplete"]==true || !missing.is_empty() || !lost.is_empty(),
         "active_features":after["active_features"],"lost_features":lost,
@@ -347,39 +431,5 @@ pub(super) fn delta(
 }
 
 pub(super) fn label(delta: &Value) -> String {
-    let subject = |field: &str| match list(&delta[field]) {
-        [p] => name(p).to_owned(),
-        packages => format!("{} edited packages", packages.len()),
-    };
-    let n = delta["new_failures"].as_u64().unwrap_or(0);
-    if delta["timed_out"] == true {
-        "tests timed out".into()
-    } else if !list(&delta["lost_features"]).is_empty() {
-        "test feature mismatch".into()
-    } else if !list(&delta["outside_selection"]).is_empty() {
-        "edited package outside test scope".into()
-    } else if n > 0 {
-        format!("{n} new test failure{}", if n == 1 { "" } else { "s" })
-    } else if delta["incomplete"] == true {
-        "tests incomplete".into()
-    } else if !list(&delta["after_failures"]).is_empty() {
-        "existing failures".into()
-    } else if !list(&delta["empty_edited"]).is_empty() && delta["passed"] != 0 {
-        format!("no tests ran in {}", subject("empty_edited"))
-    } else if !list(&delta["custom"]).is_empty() {
-        "custom harness exited successfully · case counts unavailable".into()
-    } else if delta["passed"] == 0 {
-        "no tests ran".into()
-    } else if !list(&delta["edited_tested_after_only"]).is_empty() {
-        format!(
-            "{} tested only after the edit",
-            subject("edited_tested_after_only")
-        )
-    } else if delta["scope"] == "affected" {
-        "affected tests passed".into()
-    } else if !list(&delta["untested_dependents"]).is_empty() || !list(&delta["notes"]).is_empty() {
-        "selected tests passed".into()
-    } else {
-        "tests ok".into()
-    }
+    cargo_borrowmap::actions::test_label(delta, true)
 }

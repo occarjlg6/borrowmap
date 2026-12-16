@@ -152,8 +152,13 @@ impl Seeds {
         seeds
     }
 }
-pub(super) fn cold_start(root: &Path, scratch: &Path, target: &Path) -> usize {
-    registry::cold_start(root, scratch, target).unwrap_or_default()
+pub(super) fn cold_start(
+    run: &crate::runner::Run,
+    root: &Path,
+    scratch: &Path,
+    target: &Path,
+) -> usize {
+    registry::cold_start(run, root, scratch, target).unwrap_or_default()
 }
 
 impl Drop for Seeds {

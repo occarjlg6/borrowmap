@@ -61,7 +61,15 @@ pub(super) fn announce(ctx: &Lab, count: usize, affected: Option<&Packages>) -> 
     if !ctx.opt.short && !ctx.opt.json {
         let passes = count + 1;
         let size = selected.len() - protected.len();
-        crate::terminal::test_policy(passes, size, &protected);
+        if ctx.opt.run.interactive() {
+            ctx.opt.run.event(crate::runner::Event::Tests {
+                passes,
+                count: size,
+                protected: protected.into_iter().collect(),
+            });
+        } else {
+            crate::terminal::test_policy(passes, size, &protected);
+        }
     }
     Ok(())
 }

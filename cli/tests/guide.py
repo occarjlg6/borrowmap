@@ -80,7 +80,7 @@ def analyze(root, *args, status=1):
     bm(root, *args, status=status)
     assert snapshot(root) == before, f"{root.name}: analysis wrote source"
     data = root / "target/borrowmap"
-    assert (data / "index.html").is_file()
+    assert (data / "index.html").is_file() == any(flag in args for flag in ("--open","--html"))
     report = json.loads((data / "latest.json").read_bytes())
     assert report["schema"] == 4
     return report

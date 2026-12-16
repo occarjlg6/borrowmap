@@ -141,7 +141,7 @@ pub(super) fn record(root: &Path, plan: &Plan, pending: &[Change<'_>]) -> Result
     ];
     let mut report = plan.report.clone();
     report["application"] = json!({"state":"applied","numbers":numbers,"timestamp":applied});
-    updates.extend(stage_report(root, &report, Some(receipt(root)?))?);
+    updates.extend(stage_report(root, &report, Some(receipt(root)?), false)?);
     Ok(updates)
 }
 
@@ -155,7 +155,9 @@ fn read(root: &Path, token: Option<&str>) -> Result<Value> {
     }
     let data: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if data["schema"] != 1
-        || data["tool"] != env!("CARGO_PKG_VERSION")
+        // Authentication binds the record bytes. Compatibility is determined
+        // by the recovery schema, independent of the installed patch release.
+        || !data["tool"].is_string()
         || data["workspace"]
             .as_str()
             .and_then(|s| Path::new(s).canonicalize().ok())
@@ -306,11 +308,17 @@ pub fn undo(root: &Path, token: Option<&str>, mode: Undo) -> Result<UndoResult> 
             } else {
                 "undone"
             });
-            updates.extend(stage_report(root, &report, Some(receipt(root)?))?);
+            updates.extend(stage_report(root, &report, Some(receipt(root)?), false)?);
         } else if mode == Undo::Restore {
             // The newer analysis describes the pre-undo source.
             report["application"] = json!({"state":"stale","numbers":[]});
-            updates.extend(stage_report(root, &report, Some(receipt(root)?))?);
+            updates.extend(stage_report(root, &report, Some(receipt(root)?), false)?);
+        }
+    } else if mode == Undo::Restore {
+        // An older analysis need not authenticate under the new version.
+        // Never let its old export look current after a successful recovery.
+        for file in ["index.html", "filtered.html", "redacted.html"] {
+            updates.push(Update::new(root.join("target/borrowmap").join(file), None)?);
         }
     }
     if data != read(root, token)? {

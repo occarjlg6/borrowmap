@@ -1,30 +1,111 @@
 //! Also used by Cargo's built-in `cargo help borrowmap` dispatch.
-use super::Result;
+use super::{spec, Result};
 
-const TOP: &str = r#"BorrowMap · Diagnose ownership errors and compare compiler-checked Rust fixes
-
+const TOP: &str = r#"BorrowMap · Review compiler-checked Rust ownership fixes in your terminal
   cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
-  cargo borrowmap show 1 2       Compare diffs and evidence. Use r1 for review.
-  cargo borrowmap apply 1        Apply a checked fix. Add --dry-run to preview.
-  cargo borrowmap undo           Reverse the last apply. Supports --dry-run.
-  cargo borrowmap audit          Explore copies and signatures on a clean build.
-  cargo borrowmap help TOPIC    check, show, apply, undo, audit, tests, profiles
+  cargo borrowmap audit          Find redundant copies and strict signatures
+  cargo borrowmap show           Reopen the last result without running Cargo
+  cargo borrowmap show 1 2       Compare diffs. Use r1 for a review-only patch
+  cargo borrowmap apply 1        Write a fix. Add --dry-run to preview
+  cargo borrowmap undo           Reverse the last apply. Supports --dry-run
+  cargo borrowmap report         Export saved HTML and open it on a terminal
+  cargo borrowmap completions    Set up Tab completion for Zsh or Bash
+  cargo borrowmap help TOPIC     check, tui, filters, tests, profiles or command
 
-  --open / --html                Open the offline report or print its path
-  --summary / --format short     Group by crate or print one line per issue
-  --json                         Emit schema 4 JSON instead of terminal text
+  --plain / --tui                Force text or request full-screen review
+  --open / --html                Open or save HTML from a fresh analysis
+  --summary / --format short     Group by crate or show one line per issue
+  --json                         Emit schema 4 JSON for other tools
   --verify-tests                 Execute tests before and after candidate edits
-  --test-scope S                 selected (default), affected or workspace
-  --unit-only  --test-timeout N  Limit tests to units or set seconds per command
-  --profile NAME                 Use a named workspace selection
+  --profile NAME                 Use a workspace selection. See help profiles
   --manifest-path PATH           Start at a specific Cargo.toml
+  -h, --help   -V, --version     Show help or the installed version
 
-Cargo flags work directly. Use -- for others, including -- --tests to compile.
-  -p, --package NAME --workspace  --exclude NAME  --all-targets  --target TRIPLE
-  -F, --features LIST --all-features  --no-default-features  --locked  --offline
-  --frozen   -V, --version   -h, --help   --tests (deprecated, executes tests)
+Cargo flags work directly, including -p, -F, --workspace and --all-features.
+Use -- --tests to compile tests. The deprecated --tests alone executes tests.
 Trust the project first. Cargo can run build scripts and procedural macros.
-Exit 0 clean check (even if tests fail), 1 ownership, 2 tool, 3 other errors.
+In the terminal press ? for keys, Ctrl+P for commands or q to quit.
+"#;
+
+const TUI: &str = r#"cargo borrowmap [--tui | --plain]
+cargo borrowmap audit [--tui | --plain]
+cargo borrowmap show [--tui | --plain] [--filter QUERY]
+
+Full-screen review starts on an interactive terminal by default. Redirection,
+CI, unsupported terminals and explicit output formats use ordinary text or
+the requested format. Set BORROWMAP_UI=plain to opt out across projects.
+Use --tui to require the interface. It fails if the terminal is unsupported.
+
+  ↑↓ or j k              Move through findings or alternatives. Scroll a pane.
+  Tab / Shift+Tab        Change pane. 1 findings, 2 fixes, 3 source, 4 patch.
+  Enter / Esc            Open or go back. Esc also clears an active filter.
+  z / w / |              Maximize, wrap lines or toggle split patch view.
+  s / c / o              Source, context or original compiler diagnostic.
+  d / e / i              Compare fixes, check evidence or see workspace scope.
+  / or f                 Search or pick filters. See help filters.
+  g / S / v / V          Jump, sort, load a view or save a structured view.
+  a / u                  Preview apply or undo. Review before confirming.
+  Space / m / C          Mark fixes, review marks or clear the set.
+  T                      Browse test targets and failures by name or package.
+  W                      Watch saved Rust inputs. Never run tests on save.
+  r / t / x              Refresh without tests, choose tests or switch modes.
+  h / y / G              Export HTML, copy, inspect audit coverage gaps.
+  ? / Ctrl+P             Keyboard guide or searchable commands.
+  Ctrl+C / q             Cancel active work or quit from the main screen.
+
+Can apply     A numbered fix passed the recorded checks. Review the diff.
+Read first    A numbered fix has a trade-off. Read the warning and type its ID.
+Review only   Inspect the edit manually. Apply is unavailable.
+Not offered   The attempt did not produce a verified edit.
+
+Tests can change data and contact services. Passing tests do not prove
+equivalence. Saved evidence can go stale. Check again after editing.
+"#;
+
+const FILTERS: &str = r#"cargo borrowmap show --filter QUERY
+cargo borrowmap report --html --filter QUERY
+
+Press f in the terminal for fields and available values, b for packages,
+or / to type. Tab completes a term. Ctrl+U clears the input. Enter accepts
+the filter. Esc cancels editing or clears an active filter. Use v for views.
+
+  cargo borrowmap show --filter 'error:E0382 eligibility:can-apply'
+  cargo borrowmap show --filter 'path:**/src/** -fix:clone'
+  cargo borrowmap report --html --filter 'tests:new-failure,failed-after'
+  cargo borrowmap show --plain --filter 'status:no-verified-fix'
+
+Text searches ignore case. Use "two words" for a phrase or ~abc for fuzzy
+matching. Prefix a term with - to exclude it. Repeated fields and comma lists
+match any value. Different fields must match together on the same alternative.
+Use * or ? inside a path component, ** across directories, or a trailing /.
+A match selects a finding. Its other alternatives remain available for review.
+
+Finding     package target path error kind profile triple config git
+Fix         fix id edits status eligibility confidence feature
+Evidence    tests test-kind allocation effects api sync panic
+
+Use values recorded in the current report. No explicit copy does not prove
+zero allocation. The git field uses the revision already checked by audit
+--diff. Filtering never starts Cargo or changes permission to edit.
+"#;
+
+const REPORT: &str = r#"cargo borrowmap report [--html | --open] [--filter QUERY] [--redacted]
+                       [--manifest-path PATH]
+
+Export the last saved analysis. No compiler, tests or source writes.
+Without flags, print the path and request the default browser when interactive.
+  --html       Print the path only. Use this for CI and remote shells.
+  --open       Request the default browser even when output is redirected.
+  --filter     Include matching findings with all their alternatives.
+  --redacted   Export aggregate counts only. No diffs, sources, paths or logs.
+
+Full and filtered exports can contain private code. Check before sharing.
+Files in target/borrowmap are replaced or removed on a new analysis, apply or
+undo. Copy an export elsewhere to keep it. HTML is a snapshot, never live.
+
+For a fresh check and browser report use cargo borrowmap --open.
+For saved terminal review use cargo borrowmap show.
+The separate option --report ID pins a show, apply or undo to one report.
 "#;
 
 const CHECK: &str = r#"cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
@@ -52,11 +133,13 @@ your Rust files. Select packages and features as you would with Cargo.
   --profile NAME          Select workspace flags. See help profiles.
   --manifest-path PATH    Start at this Cargo.toml, including for show and undo.
 
+  --plain                 Use ordinary text. Also set BORROWMAP_UI=plain.
+  --tui                   Require the terminal interface. See help tui.
   --summary               Triage errors by package without inline diffs.
   --format short          Emit one quickfix line per issue.
   --json                  Emit only the schema 4 report on stdout.
   --open                  Open the local HTML report in your browser.
-  --html                  Print the path. HTML and JSON are always saved.
+  --html                  Export HTML too and print the path.
   --verify-tests          Run project tests. See help tests for limits.
   --tests                 Deprecated alias that runs tests. Use -- --tests to
                           compile test targets without executing the tests.
@@ -115,15 +198,22 @@ Exit status reflects the original compiler check, including exit 0 when a
 clean project has failing tests. Use cargo test as your CI test gate.
 "#;
 
-const SHOW: &str = r#"cargo borrowmap show <NUMBER|rN>... [--report ID] [--manifest-path PATH]
+const SHOW: &str = r#"cargo borrowmap show [NUMBER|rN]... [--report ID] [--manifest-path PATH]
 
 Read diffs and verification evidence from a saved report. Use diff as an alias.
 Compare alternatives for the same error. A review ID such as r1 is read-only.
 An applied report remains readable until another analysis replaces it.
 
+  cargo borrowmap show
+  cargo borrowmap show --plain --filter 'eligibility:read-first'
+  cargo borrowmap show --gaps
   cargo borrowmap show 1
   cargo borrowmap show 1 2 r1
   cargo borrowmap show 1 --report ID
+
+With no IDs, browse interactively or use --plain for text. --gaps shows
+audit sites without a confirmed finding. See help filters for --filter.
+With IDs, show prints the requested comparisons as text.
 
 Use the report ID printed beside the suggested command. A replaced report
 is refused. No compiler, tests or source writes. To validate a proposed apply
@@ -176,11 +266,14 @@ const AUDIT: &str = r#"cargo borrowmap audit [--diff REV] [--public] [OPTIONS] [
 Experimental. Look for removable clones, conversions or unnecessarily strict
 private signatures on a clean check. A passing check cannot prove equivalence.
 Inspect a signature diff with show r1. Signature findings are advisory.
+Changes can alter method resolution even with passing tests. Press G or use
+cargo borrowmap show --gaps to inspect unconfirmed sites.
 
   cargo borrowmap audit -p stock
   cargo borrowmap audit --diff HEAD --verify-tests
   cargo borrowmap audit --public --manifest-path lib/Cargo.toml --summary
 
+  --plain / --tui         Force text or request full-screen review.
   --diff REV              Inspect changed lines in tracked files since REV.
   --public                Include public signatures for review only.
   --verify-tests          Execute tests for the baseline and candidates.
@@ -222,10 +315,27 @@ cargo borrowmap show or undo for saved reports. On a clean build you can
 also run cargo borrowmap audit --profile ci.
 "#;
 
+const COMPLETIONS: &str = r#"cargo borrowmap completions <zsh|bash>
+
+Enable Tab completion in this terminal. Run one of these in your shell.
+
+  source <(cargo borrowmap completions zsh)    # macOS Zsh
+  source <(cargo borrowmap completions bash)   # Bash or Git Bash
+
+Type cargo borrowmap un and press Tab. Try apply --dr or --veri too.
+For future terminals put the matching source line at the end of ~/.zshrc
+or ~/.bashrc, after Cargo completion. Remove that line to uninstall.
+The command prints shell code. It never writes to your startup files.
+"#;
+
 pub(super) fn print(topic: &str) -> Result<()> {
     let output = match topic {
         "" | "help" => TOP,
         "check" => CHECK,
+        "tui" => TUI,
+        "filters" => FILTERS,
+        "report" => REPORT,
+        "completions" => COMPLETIONS,
         "tests" | "verify-tests" => TESTS,
         "show" | "diff" => SHOW,
         "apply" => APPLY,
@@ -239,54 +349,21 @@ pub(super) fn print(topic: &str) -> Result<()> {
 }
 
 pub(super) fn unexpected(arg: &str) -> String {
-    let words = [
-        "apply",
-        "show",
-        "diff",
-        "audit",
-        "undo",
-        "help",
-        "check",
-        "tests",
-        "profiles",
-        "--verify-tests",
-        "--test-timeout",
-        "--test-scope",
-        "--unit-only",
-        "--profile",
-        "--all-targets",
-        "--all-features",
-        "--features",
-        "--no-default-features",
-        "--package",
-        "--workspace",
-        "--exclude",
-        "--manifest-path",
-        "--summary",
-        "--locked",
-        "--frozen",
-        "--offline",
-        "--json",
-        "--format",
-        "--help",
-        "--dry-run",
-        "--report",
-        "--html",
-        "--open",
-        "--public",
-        "--diff",
-        "--target",
-        "--forget",
-        "--version",
-    ];
+    match arg.split('=').next() {
+        Some("--report") => return "Use cargo borrowmap report to reopen saved HTML or cargo borrowmap --open for a fresh analysis. --report ID pins a saved report for show, apply or undo.".into(),
+        Some("--dry-run") => return "Use --dry-run with apply or undo. Try cargo borrowmap apply --dry-run 1.".into(),
+        Some("--forget") => return "Use cargo borrowmap undo --forget to discard the last recovery record.".into(),
+        Some("--filter") => return "Use --filter with cargo borrowmap show or cargo borrowmap report. See cargo borrowmap help filters.".into(),
+        Some("--verify-tests") => return "Use --verify-tests on a fresh check or audit. Saved reports never execute tests.".into(),
+        _ => {}
+    }
     let key = arg.split('=').next().unwrap_or(arg);
     let hint = if key.len() > 2 && key.len() <= 32 {
-        words
-            .iter()
+        spec::words()
             .filter(|w| w.starts_with('-') == key.starts_with('-'))
             .map(|w| (distance(key, w), w))
             .min()
-            .filter(|(d, _)| *d <= 2)
+            .filter(|(d, _)| (1..=2).contains(d))
             .map(|(_, word)| format!(" Did you mean {word}?"))
             .unwrap_or_default()
     } else {
@@ -317,7 +394,20 @@ mod tests {
     #[test]
     fn help_fits_a_terminal() {
         assert!(TOP.lines().count() <= 24);
-        for page in [TOP, CHECK, TESTS, AUDIT, APPLY, SHOW, UNDO, PROFILES] {
+        for page in [
+            TOP,
+            TUI,
+            FILTERS,
+            REPORT,
+            CHECK,
+            TESTS,
+            AUDIT,
+            APPLY,
+            SHOW,
+            UNDO,
+            PROFILES,
+            COMPLETIONS,
+        ] {
             for line in page.lines() {
                 assert!(line.chars().count() <= 80, "{line}");
             }

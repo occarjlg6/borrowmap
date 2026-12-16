@@ -284,6 +284,27 @@ fn cargo_input(path: &Path) -> bool {
         || path.ends_with(".cargo/config.toml")
 }
 
+mod inventory;
+pub use inventory::{inventory, Inventory};
+
+fn cache_name(path: &Path) -> bool {
+    matches!(
+        path.file_name().and_then(|x| x.to_str()),
+        Some(
+            "node_modules"
+                | ".venv"
+                | "venv"
+                | ".direnv"
+                | ".nix-profile"
+                | "__pycache__"
+                | ".next"
+                | ".cache"
+                | "dist"
+                | "out"
+        )
+    )
+}
+
 impl Mirror {
     fn new(root: &Path, meta: &Value) -> Self {
         let mut this = Self {
@@ -343,22 +364,7 @@ impl Mirror {
     }
 
     fn skip(&self, path: &Path) -> bool {
-        let cache = matches!(
-            path.file_name().and_then(|x| x.to_str()),
-            Some(
-                "node_modules"
-                    | ".venv"
-                    | "venv"
-                    | ".direnv"
-                    | ".nix-profile"
-                    | "__pycache__"
-                    | ".next"
-                    | ".cache"
-                    | "dist"
-                    | "out"
-            )
-        );
-        (cache || self.ignored.contains(path))
+        (cache_name(path) || self.ignored.contains(path))
             && !self.important.iter().any(|p| p.starts_with(path))
     }
 

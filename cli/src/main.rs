@@ -1,7 +1,10 @@
 //! Check with the developer's compiler. All trial edits stay in a private copy.
 mod args;
 mod cache;
+mod engine;
+mod filter;
 mod lab;
+mod tui;
 use args::{parse, Options};
 mod runner;
 mod terminal;
@@ -22,15 +25,17 @@ fn cargo(root: &Path) -> Command {
         .env("CARGO_TERM_COLOR", "never");
     c
 }
-fn checked(command: &mut Command) -> Result<Vec<u8>> {
-    let out = command.output().map_err(|e| e.to_string())?;
+fn checked(command: Command, run: &runner::Run, phase: &str) -> Result<Vec<u8>> {
+    let out = runner::run(run, command, phase, true, None).map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
     Ok(out.stdout)
 }
-fn metadata(path: &Path) -> Result<Value> {
-    let bytes = checked(cargo(path).args(["metadata", "--format-version=1", "--no-deps"]))?;
+fn metadata(path: &Path, run: &runner::Run) -> Result<Value> {
+    let mut cmd = cargo(path);
+    cmd.args(["metadata", "--format-version=1", "--no-deps"]);
+    let bytes = checked(cmd, run, "Read Cargo workspace")?;
     serde_json::from_slice(&bytes).map_err(|e| format!("Invalid Cargo metadata ({e})"))
 }
 fn open(path: &Path) -> Result<()> {
@@ -95,17 +100,10 @@ fn git_state(root: &Path) -> Option<Value> {
     Some(json!({"head":head,"dirty":dirty}))
 }
 
-fn first_cause(root: &Path, opt: &Options, report: &Value) {
-    if !opt.json && !opt.audit && !opt.short && !opt.summary {
-        if let Some(case) = list(&report["cases"]).first() {
-            terminal::cause(root, case);
-        }
-    }
-}
-
-fn run() -> Result<i32> {
+fn run(run: &runner::Run) -> Result<i32> {
     let mut opt = parse()?;
     runner::install()?;
+    opt.run = run.clone();
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let start = match &opt.manifest {
         Some(m) if m.is_file() && m.file_name().is_some_and(|s| s == "Cargo.toml") => m
@@ -117,6 +115,41 @@ fn run() -> Result<i32> {
         Some(_) => return Err("--manifest-path must name a Cargo.toml file".into()),
         None => cwd,
     };
+    if opt.report {
+        let path = engine::export(&start, None, opt.redacted, opt.filter.as_deref())?;
+        println!("{}", terminal::clean(&path.to_string_lossy()));
+        if !opt.redacted {
+            eprintln!("Private snapshot. Check for source, paths and logs before sharing.");
+        }
+        if opt.open || (!opt.html && args::terminal_available()) {
+            open_or_warn(&path);
+        }
+        return Ok(0);
+    }
+    if opt.screen()? {
+        match tui::launch(&start, opt.clone())? {
+            Some(code) => return Ok(code),
+            None => eprintln!("BorrowMap: Full-screen controls unavailable. Using --plain."),
+        }
+    }
+    if opt.saved() {
+        let mut view = engine::saved(
+            &start,
+            opt.request.as_ref().and_then(|r| r.token.as_deref()),
+        )?;
+        if let Some(query) = &opt.filter {
+            filter::subset(&mut view.report, query)?;
+            println!(
+                "Filtered · {} of {} findings",
+                view.report["subset"]["matches"], view.report["subset"]["total"]
+            );
+            if view.report["subset"]["matches"] == 0 {
+                return Ok(0);
+            }
+        }
+        terminal::saved(&view, &opt);
+        return Ok(0);
+    }
     if let Some(req) = &opt.request {
         let root = apply::locate(&start)?;
         let _guard = workspace::lock(&root)?;
@@ -177,9 +210,7 @@ fn run() -> Result<i32> {
                     "{label} · read-only snapshot. Run cargo borrowmap again before applying."
                 );
             } else {
-                let inputs =
-                    serde_json::from_value(report["inputs"].clone()).map_err(|e| e.to_string())?;
-                if workspace::verify_inputs(&root, &inputs).is_err() {
+                if apply::verify_snapshot(&root, &report).is_err() {
                     println!("Sources changed · read-only snapshot. Run cargo borrowmap again before applying.");
                 }
             }
@@ -211,11 +242,6 @@ fn run() -> Result<i32> {
                 println!("Individual previews. Applying will check the combination in scratch.");
             }
         } else {
-            if req.numbers.len() > 1 || plan.choices().any(|f| f["batch"].as_u64().unwrap_or(1) > 1)
-            {
-                recheck(&root, &plan)?;
-            }
-            runner::checkpoint()?;
             let id = plan.report["report_id"].as_str().unwrap_or_default();
             if req.token.is_none() {
                 terminal::latest(id, plan.choices());
@@ -223,7 +249,7 @@ fn run() -> Result<i32> {
             if plan.report["git"]["dirty"] == true {
                 eprintln!("This workspace had uncommitted changes when analyzed. Undo preserves edits outside the applied lines.");
             }
-            apply::commit(&root, &plan)?;
+            engine::commit(&root, &plan, &opt.run)?;
             let numbers = req
                 .numbers
                 .iter()
@@ -250,231 +276,32 @@ fn run() -> Result<i32> {
         }
         return Ok(0);
     }
-    let started = SystemTime::now();
-    let original = metadata(&start)?;
-    opt.resolve_profile(&original)?;
-    let root = Path::new(
-        original["workspace_root"]
-            .as_str()
-            .ok_or("Missing workspace root")?,
-    );
-    let _guard = workspace::lock(root)?;
-    let dir = root.join("target/borrowmap");
-    // On Windows a canonical --manifest-path may carry the extended
-    // path prefix while Cargo returns an ordinary drive path.
-    let relative = match start.strip_prefix(root) {
-        Ok(rel) => rel.to_owned(),
-        Err(_) => {
-            let from = start.canonicalize().map_err(|e| e.to_string())?;
-            let base = root.canonicalize().map_err(|e| e.to_string())?;
-            from.strip_prefix(base)
-                .map_err(|_| "Start cargo borrowmap in the workspace or use --manifest-path")?
-                .to_owned()
-        }
-    };
-    let relative = relative.as_path();
-    if !opt.short && !opt.json {
-        let start_ctx = lab::Lab::new(root, root, &start, &original, &opt);
-        terminal::scope(&start_ctx.selection(&Value::Null), &opt);
-    }
-    let locked = root
-        .join("Cargo.lock")
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file());
-    // Workspace build scripts and proc macros may write files next to
-    // their manifest. Keep those, and unlocked builds, in the private copy.
-    let warm = if locked
-        && !list(&original["packages"])
-            .iter()
-            .flat_map(|p| list(&p["targets"]))
-            .any(|t| {
-                list(&t["kind"])
-                    .iter()
-                    .any(|k| k == "custom-build" || k == "proc-macro")
-            }) {
-        lab::Lab::new(root, root, &start, &original, &opt)
-            .warm_baseline()
-            .ok()
-    } else {
-        None
-    };
-    if let Some((report, _, _)) = &warm {
-        first_cause(root, &opt, report);
-    }
-    let needs_scratch = opt.audit
-        || opt.tests
-        || warm
-            .as_ref()
-            .is_none_or(|(report, _, _)| !list(&report["cases"]).is_empty());
-    let mut retained_units = 0;
-    let (scratch, inputs, info, seeded) = if needs_scratch {
-        let (scratch, inputs) = workspace::sync_project(root, &original)?;
-        if warm.is_some() {
-            // A second editor may save between the real check and the mirror.
-            // Do not generate patches against offsets from that older input.
-            for path in inputs.keys() {
-                if root
-                    .join(path)
-                    .symlink_metadata()
-                    .and_then(|m| m.modified())
-                    .is_ok_and(|mtime| mtime > started && mtime <= SystemTime::now())
-                {
-                    return Err(format!("Workspace input changed during cargo check ({path}). Run cargo borrowmap again."));
-                }
-            }
-        }
-        let info = metadata(&scratch.join(relative))?;
-        if Path::new(info["workspace_root"].as_str().unwrap_or_default()) != scratch {
-            return Err("The scratch workspace resolved outside its directory".into());
-        }
-        let seeds = if let (Some((_, out, _)), Some(target)) =
-            (&warm, original["target_directory"].as_str())
-        {
-            cache::Seeds::seed(&out.stdout, Path::new(target), &scratch)
-        } else {
-            cache::Seeds::default()
-        };
-        if locked && warm.is_none() {
-            if let Some(target) = original["target_directory"].as_str() {
-                retained_units = cache::cold_start(root, &scratch, Path::new(target));
-            }
-        }
-        (scratch, inputs, info, seeds)
-    } else {
-        (
-            root.to_owned(),
-            workspace::Inputs::new(),
-            original.clone(),
-            cache::Seeds::default(),
-        )
-    };
-    let inside = scratch.join(relative);
-    let v = checked(
-        Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
-            .arg("--version")
-            .current_dir(root),
-    )?;
-    let version = String::from_utf8_lossy(&v)
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("unknown")
-        .to_string();
-    let mut ctx = lab::Lab::new(root, &scratch, &inside, &info, &opt);
-    let mut report = match warm {
-        Some((mut baseline, _, trace)) => {
-            baseline["baseline"] = json!("workspace-locked");
-            ctx.inherit(trace);
-            baseline
-        }
-        None => {
-            let mut r = ctx.analyze()?;
-            r["baseline"] = json!("scratch");
-            first_cause(root, &opt, &r);
-            r
-        }
-    };
-    report["selection"] = ctx.selection(&report);
-    report["seeded_units"] = json!(seeded.len() + retained_units);
-    report["retained_units"] = json!(retained_units);
-    report["by"] = json!({"judge":"rustc","version":version,"command":args::display_command(),"check":ctx.baseline_command()});
-    report["invocation"] = json!({"cwd":relative,"flags":opt.flags,"profile":opt.profile,"tests":opt.tests,"test_timeout":opt.timeout(),"test_scope":opt.test_scope.as_str(),"unit_only":opt.unit_only});
-    report["report_id"] = json!(
-        &apply::hash(
-            format!(
-                "{}-{:?}-{}",
-                root.display(),
-                SystemTime::now(),
-                std::process::id()
-            )
-            .as_bytes()
-        )[..16]
-    );
-    report["timestamp"] = json!(SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs());
-    report["workspace"] = json!(root);
-    if let Some(state) = git_state(root) {
-        report["git"] = state;
-    }
-    report["packages"] = json!(list(&info["packages"])
-        .iter()
-        .map(|p| &p["name"])
-        .collect::<Vec<_>>());
-    let investigation = ctx.investigate(&mut report);
-    drop(seeded);
-    if needs_scratch {
-        cache::trim_trials(root);
-    }
-    investigation?;
-    if needs_scratch {
-        if let Some(bytes) = cache::scratch_bytes(&scratch) {
-            report["scratch_bytes"] = json!(bytes);
-        }
-    }
-    if let Some(checked) = report["trace"][0]["command"].as_str() {
-        report["by"]["check"] = json!(checked);
-    }
-    let found = !opt.audit && !list(&report["cases"]).is_empty();
-    report["inputs"] = json!(inputs);
-    let page = dir.join("index.html");
-    if let Some(e) = apply::publish(root, &mut report, runner::checkpoint)? {
+    let view = engine::analyze(&start, opt.clone())?;
+    if let Some(reason) = &view.warning {
         eprintln!(
             "Read-only report. Show and apply unavailable. {}",
-            terminal::clean(&e)
+            terminal::clean(reason)
         );
     }
     if opt.json {
-        println!("{report}");
+        println!("{}", view.report);
     } else {
-        terminal::summary(root, &report, &opt, &page);
+        terminal::summary(&view.root, &view.report, &opt, &view.page());
     }
     if opt.open {
-        if let Err(error) = open(&page) {
-            eprintln!(
-                "BorrowMap: {}. Open the saved report manually.",
-                terminal::clean(&error)
-            );
-        }
+        open_or_warn(&view.page());
     }
-    Ok(if found {
-        1
-    } else if !list(&report["other"]).is_empty() {
-        3
-    } else {
-        0
-    })
+    Ok(view.status())
 }
 
-// Two disjoint text changes may conflict semantically. Reuse the
-// authenticated selection, including its features and working directory.
-fn recheck(root: &Path, plan: &apply::Plan) -> Result<()> {
-    let invocation = &plan.report["invocation"];
-    let opt = Options {
-        flags: serde_json::from_value(invocation["flags"].clone()).map_err(|e| e.to_string())?,
-        tests: invocation["tests"] == true,
-        test_timeout: invocation["test_timeout"].as_u64(),
-        test_scope: args::TestScope::parse(
-            invocation["test_scope"].as_str().unwrap_or("selected"),
-        )?,
-        unit_only: invocation["unit_only"] == true,
-        audit: plan.report["audit"] == true,
-        ..Default::default()
-    };
-    let original = metadata(root)?;
-    let (scratch, _) = workspace::sync_project(root, &original)?;
-    let inside = scratch.join(
-        invocation["cwd"]
-            .as_str()
-            .ok_or("Missing check directory")?,
-    );
-    let meta = metadata(&inside)?;
-    if Path::new(meta["workspace_root"].as_str().unwrap_or_default()) != scratch {
-        return Err("Unexpected check directory".into());
+fn open_or_warn(page: &Path) {
+    if let Err(error) = open(page) {
+        eprintln!(
+            "BorrowMap: {}. Open the saved report manually at {}.",
+            terminal::clean(&error),
+            terminal::clean(&page.to_string_lossy())
+        );
     }
-    let result = lab::Lab::new(root, &scratch, &inside, &meta, &opt).verify_plan(plan);
-    cache::trim_trials(root);
-    result
 }
 
 fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
@@ -553,6 +380,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
             continue;
         }
         if let Some(mut case) = diagnostic(root, package, message) {
+            case["target"] = record["target"]["name"].clone();
             if case["kind"] == "other" {
                 other.push(case);
                 continue;
@@ -596,12 +424,13 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
 }
 
 fn main() {
-    match run() {
+    let run_token = runner::Run::default();
+    match run(&run_token) {
         Ok(status) => std::process::exit(status),
-        Err(_) if runner::cancelled() => {
+        Err(_) if run_token.cancelled() => {
             eprintln!(
                 "BorrowMap stopped after {}s. No new report was saved.",
-                runner::elapsed().as_secs()
+                run_token.elapsed().as_secs()
             );
             std::process::exit(130)
         }

@@ -3,38 +3,93 @@
 //! stdout remains a separate JSON channel.
 use crate::terminal;
 use process_wrap::std::CommandWrap;
+use serde_json::Value;
 use std::io::{self, IsTerminal, Read, Write};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, OnceLock};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-static CANCEL: AtomicBool = AtomicBool::new(false);
-static NEXT_LOG: AtomicU64 = AtomicU64::new(5);
-static START: OnceLock<Instant> = OnceLock::new();
+// The signal handler only records a generation. Each operation captures
+// the current generation, with its own cancellation flag and progress sink.
+static SIGNAL: AtomicU64 = AtomicU64::new(0);
 
 pub fn install() -> crate::Result<()> {
-    START.get_or_init(Instant::now);
-    ctrlc::set_handler(|| CANCEL.store(true, Ordering::Relaxed))
-        .map_err(|e| format!("Cannot install the cancellation handler ({e})"))
+    ctrlc::set_handler(|| {
+        SIGNAL.fetch_add(1, Ordering::Relaxed);
+    })
+    .map_err(|e| format!("Cannot install the cancellation handler ({e})"))
+}
+pub fn signal() -> u64 {
+    SIGNAL.load(Ordering::Relaxed)
 }
 
-pub fn cancelled() -> bool {
-    CANCEL.load(Ordering::Relaxed)
+pub enum Event {
+    Phase(String),
+    Scope(Value),
+    First(Value),
+    Tests {
+        passes: usize,
+        count: usize,
+        protected: Vec<String>,
+    },
 }
 
-pub fn checkpoint() -> crate::Result<()> {
-    if cancelled() {
-        return Err("Analysis stopped. The previous report was not replaced.".into());
+struct State {
+    signal: u64,
+    cancel: AtomicBool,
+    next_log: AtomicU64,
+    started: Instant,
+    events: Option<mpsc::SyncSender<Event>>,
+}
+
+#[derive(Clone)]
+pub struct Run(Arc<State>);
+
+impl Default for Run {
+    fn default() -> Self {
+        Self::new(None)
     }
-    Ok(())
 }
-
-pub fn elapsed() -> Duration {
-    START.get_or_init(Instant::now).elapsed()
+impl Run {
+    pub fn new(events: Option<mpsc::SyncSender<Event>>) -> Self {
+        Self(Arc::new(State {
+            signal: signal(),
+            cancel: AtomicBool::new(false),
+            next_log: AtomicU64::new(5),
+            started: Instant::now(),
+            events,
+        }))
+    }
+    pub fn cancel(&self) {
+        self.0.cancel.store(true, Ordering::Relaxed);
+    }
+    pub fn cancelled(&self) -> bool {
+        self.0.cancel.load(Ordering::Relaxed) || self.0.signal != signal()
+    }
+    pub fn checkpoint(&self) -> crate::Result<()> {
+        if self.cancelled() {
+            return Err("Stopped. The previous report was not replaced.".into());
+        }
+        Ok(())
+    }
+    pub fn elapsed(&self) -> Duration {
+        self.0.started.elapsed()
+    }
+    pub fn interactive(&self) -> bool {
+        self.0.events.is_some()
+    }
+    pub fn event(&self, event: Event) {
+        if let Some(tx) = &self.0.events {
+            // Progress may be coalesced. The operation result travels on
+            // the worker's join handle, so completion can never be dropped.
+            let _ = tx.try_send(event);
+        }
+    }
 }
 
 struct Progress<'a> {
+    run: &'a Run,
     phase: &'a str,
     tty: bool,
     visible: bool,
@@ -43,12 +98,16 @@ struct Progress<'a> {
 }
 
 impl<'a> Progress<'a> {
-    fn new(phase: &'a str, quiet: bool) -> Self {
+    fn new(run: &'a Run, phase: &'a str, quiet: bool) -> Self {
+        if run.interactive() {
+            run.event(Event::Phase(phase.to_owned()));
+        }
         let tty = io::stderr().is_terminal() && std::env::var("TERM").as_deref() != Ok("dumb");
         Self {
+            run,
             tty,
             phase,
-            quiet,
+            quiet: quiet || run.interactive(),
             visible: false,
             next: if tty {
                 Duration::from_millis(400)
@@ -59,16 +118,16 @@ impl<'a> Progress<'a> {
     }
 
     fn update(&mut self) {
-        let time = elapsed();
+        let time = self.run.elapsed();
         if self.quiet || time < self.next {
             return;
         }
         let seconds = time.as_secs();
         if !self.tty {
-            if seconds < NEXT_LOG.load(Ordering::Relaxed) {
+            if seconds < self.run.0.next_log.load(Ordering::Relaxed) {
                 return;
             }
-            NEXT_LOG.store(seconds + 10, Ordering::Relaxed);
+            self.run.0.next_log.store(seconds + 10, Ordering::Relaxed);
         }
         let phase = terminal::clean(self.phase);
         let width = if self.tty {
@@ -117,17 +176,19 @@ fn drain(pipe: io::PipeReader, tx: mpsc::Sender<(bool, io::Result<Vec<u8>>)>, st
 }
 
 pub fn run(
+    run: &Run,
     mut cmd: Command,
     purpose: &str,
     quiet: bool,
     test_timeout: Option<Duration>,
 ) -> io::Result<Output> {
     let stop = || io::Error::new(io::ErrorKind::Interrupted, "Cancelled");
-    if cancelled() {
+    if run.cancelled() {
         return Err(stop());
     }
     let started = Instant::now();
-    let mut progress = Progress::new(purpose, quiet);
+    let mut progress = Progress::new(run, purpose, quiet);
+    cmd.stdin(std::process::Stdio::null());
     let (reader, writer) = io::pipe()?;
     let err = if test_timeout.is_some() {
         cmd.stderr(writer.try_clone()?);
@@ -155,10 +216,10 @@ pub fn run(
     let mut ended = None;
     let mut status = None;
     loop {
-        if cancelled() || test_timeout.is_some_and(|d| started.elapsed() >= d) {
+        if run.cancelled() || test_timeout.is_some_and(|d| started.elapsed() >= d) {
             let _ = child.start_kill();
             let _ = child.wait();
-            return Err(if cancelled() {
+            return Err(if run.cancelled() {
                 stop()
             } else {
                 io::Error::new(io::ErrorKind::TimedOut, format!("Tests timed out after {}s. Increase --test-timeout or narrow the test selection.",test_timeout.unwrap().as_secs()))
@@ -214,5 +275,22 @@ pub fn run(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cancellation_and_backpressure_are_per_operation() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let first = Run::new(Some(tx));
+        first.event(Event::Phase("first".into()));
+        first.event(Event::Phase("dropped".into()));
+        first.clone().cancel();
+        assert!(first.checkpoint().is_err());
+        let next = Run::default();
+        assert!(next.checkpoint().is_ok());
+        assert!(matches!(rx.try_recv(),Ok(Event::Phase(s)) if s=="first"));
     }
 }

@@ -178,11 +178,24 @@ pub(super) fn candidates(
         let Ok(ast) = syntax::parse(&src) else {
             continue;
         };
+        // Use the same enclosing-module and target decision as the ranker.
+        // An unresolved library module or re-export remains potentially public.
         let mut scan = Scan {
-            public,
+            public: true,
             sites: vec![],
         };
         scan.visit_file(&ast);
+        let functions = rank::functions(&src);
+        let library = rank::library(meta, Some(package), &file);
+        for site in &mut scan.sites {
+            if site.category == "public"
+                && (!library || rank::find(&functions, site.range.start).is_some_and(|f| !f.public))
+            {
+                site.category = "private";
+            }
+        }
+        scan.sites
+            .retain(|site| public || site.category != "public");
         if !scan.sites.is_empty() {
             budget=budget.checked_sub(src.len()).ok_or_else(||format!("Audit reached 128 MiB of unique files at {file}. Limit the search with --diff REV."))?;
         }
@@ -267,10 +280,8 @@ struct Scan {
 }
 
 // A probe in the function body cannot tell whether an individual parameter
-// was compiled. Likewise a statement probe can miss cfg on one array
-// element, argument, field, or match arm. Skip conditionally shaped nodes
-// rather than guessing which features Cargo enabled. The outer scanner
-// visits expressions and statements separately, so stop at child nodes.
+// was compiled. Keep skipping conditionally shaped parameters. Calls in
+// expressions get separate, exact compiler probes in proof::live.
 #[derive(Default)]
 struct Conditional(bool);
 impl<'ast> Visit<'ast> for Conditional {
@@ -437,13 +448,6 @@ impl Scan {
 }
 
 impl<'ast> Visit<'ast> for Scan {
-    fn visit_expr(&mut self, expr: &'ast Expr) {
-        let mut conditional = Conditional::default();
-        syn::visit::visit_expr(&mut conditional, expr);
-        if !conditional.0 {
-            syn::visit::visit_expr(self, expr);
-        }
-    }
     fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
         self.signature(&f.sig, &f.vis);
         self.visit_block(&f.block);
@@ -561,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn expression_and_signature_probes_do_not_cover_nested_cfg() {
+    fn cfg_calls_require_own_probes_but_cfg_parameters_are_skipped() {
         let src = r#"
             fn f(#[cfg(any())] arg:&mut String){}
             fn g(#[cfg_attr(all(),cfg(any()))] callback:impl Fn() + 'static){}
@@ -577,8 +581,8 @@ mod tests {
             sites: vec![],
         };
         scan.visit_file(&syntax::parse(src).unwrap());
-        assert_eq!(scan.sites.len(), 1);
-        assert!(src[..scan.sites[0].range.start].ends_with("y"));
+        assert_eq!(scan.sites.len(), 3);
+        assert!(scan.sites.iter().all(|s| s.category == "copy"));
     }
 
     #[test]

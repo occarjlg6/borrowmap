@@ -42,6 +42,7 @@ impl Temp {
             json!({"Cargo.toml":apply::hash(self.read("Cargo.toml").as_bytes()),"Cargo.lock":null});
         for fix in fixes.as_array_mut().unwrap() {
             fix["tier"] = json!("local");
+            cargo_borrowmap::actions::annotate(fix, false);
             for edit in fix["edits"].as_array().unwrap() {
                 inputs[edit["file"].as_str().unwrap()] = edit["hash"].clone();
             }
@@ -712,6 +713,8 @@ fn undo_survives_reanalysis_and_cannot_reactivate_an_old_selection() {
     assert!(dir.read("src/main.rs").contains("log_name(&user)"));
     let out = dir.invoke(&["show", "1", "--report", id]);
     assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("Applied"));
+    assert!(!dir.0.join("target/borrowmap/index.html").exists());
+    assert!(dir.invoke(&["report", "--html"]).status.success());
     assert!(dir
         .read("target/borrowmap/index.html")
         .contains("\"state\":\"applied\""));
@@ -735,6 +738,8 @@ fn undo_survives_reanalysis_and_cannot_reactivate_an_old_selection() {
             .code(),
         Some(2)
     );
+    assert!(!dir.0.join("target/borrowmap/index.html").exists());
+    assert!(dir.invoke(&["report", "--html"]).status.success());
     assert!(dir
         .read("target/borrowmap/index.html")
         .contains("\"state\":\"stale\""));

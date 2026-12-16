@@ -1,6 +1,7 @@
 //! Show scope and the first diagnostic while trials run. Once the results are
 //! sealed, put tested options before the first diff and finish with commands.
 use crate::Options;
+use cargo_borrowmap::actions;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -98,7 +99,7 @@ fn link(root: &Path, file: &str, display: &str) -> String {
     display.to_owned()
 }
 
-fn location(p: &Value) -> String {
+pub(super) fn location(p: &Value) -> String {
     if p["file_only"] == true {
         return text(&p["file"]);
     }
@@ -326,6 +327,9 @@ pub fn cause(root: &Path, case: &Value) {
         &format!("{level}[{}] {}", code(case), text(&case["title"])),
         kind,
     );
+    if let Some(note) = actions::cause(case) {
+        line("  ", &clean(&note), "");
+    }
     let pins = list(&case["pins"]);
     let mut files = vec![head["file"].as_str().unwrap_or("")];
     for file in pins.iter().filter_map(|p| p["file"].as_str()) {
@@ -613,6 +617,9 @@ pub fn show(f: &Value) {
         &format!("{} · {}", text(&f["cost"]), text(&f["proof"])),
         "",
     );
+    if f["summary_warning"].is_string() && f["advisory"].is_null() {
+        line("  ", &text(&f["summary_warning"]), "33");
+    }
     scope_detail(f, true);
     for item in list(&f["risks"]) {
         line("  ", &text(item), "33");
@@ -665,9 +672,9 @@ fn short(case: &Value, report: &Value) {
     let tail = if report["application"].is_object() {
         " | Read-only report".to_owned()
     } else if let Some(f) = choice {
-        let label = match text(&f["tier"]).as_str() {
-            "review" => "Review · ",
-            "blocked" => "Review only · ",
+        let label = match actions::permission(f) {
+            "read-first" => "Review · ",
+            "review-only" => "Review only · ",
             _ => "",
         };
         let op = if label.is_empty() { "apply" } else { "show" };
@@ -679,7 +686,7 @@ fn short(case: &Value, report: &Value) {
         } else {
             String::new()
         };
-        let detail = if f["tier"] == "blocked" && case["guidance"].is_string() {
+        let detail = if actions::permission(f) == "review-only" && case["guidance"].is_string() {
             text(&case["guidance"])
         } else {
             text(&f["cost"])
@@ -704,32 +711,14 @@ fn short(case: &Value, report: &Value) {
 
 fn row(f: &Value, readonly: bool) {
     let id = handle(f);
-    let status = match text(&f["tier"]).as_str() {
+    let status = match actions::permission(f) {
         _ if readonly => ("33", "Read only"),
-        "blocked" => ("31", "Review only"),
-        "review" => ("33", "Read first"),
+        "review-only" => ("31", "Review only"),
+        "read-first" => ("33", "Read first"),
         _ => ("32", "Can apply"),
     };
     let t = &f["tests"];
-    let proof = if t.is_object()
-        && t["incomplete"] == false
-        && t["new_failures"] == 0
-        && t["passed"] != 0
-    {
-        let where_passed =
-            if !list(&t["empty_edited"]).is_empty() && !list(&t["exercised"]).is_empty() {
-                format!(" in {}", packages(&t["exercised"]))
-            } else {
-                String::new()
-            };
-        format!(
-            "{} · {} passed{where_passed}",
-            text(&f["proof"]),
-            t["passed"]
-        )
-    } else {
-        text(&f["proof"])
-    };
+    let proof = text(&f["proof"]);
     let label = format!("  {id:>3}  ");
     line(
         &label,
@@ -737,6 +726,9 @@ fn row(f: &Value, readonly: bool) {
         status.0,
     );
     line("       ", &format!("{} · {proof}", text(&f["cost"])), "");
+    if f["summary_warning"].is_string() && f["advisory"].is_null() && !actions::tests_block(t) {
+        line("       ↳ ", &text(&f["summary_warning"]), "33");
+    }
     if t.is_object() {
         tests_view::problems(t, false);
     }
@@ -811,7 +803,7 @@ fn diagnose(case: &Value, seen: &mut BTreeSet<String>, readonly: bool) {
         // The row already prints an advisory verbatim. Test-only blockers
         // also need the next step for the first reviewable alternative.
         if !readonly
-            && f["tier"] == "blocked"
+            && actions::permission(f) == "review-only"
             && f["advisory"].is_null()
             && case["guidance"].is_string()
         {
@@ -841,10 +833,10 @@ fn table(items: &[&Value], readonly: bool) {
         for case in cases {
             let best = list(&case["fixes"]).iter().find(|f| f["check"] == "ok");
             let result = if let Some(f) = best {
-                let tag = match text(&f["tier"]).as_str() {
+                let tag = match actions::permission(f) {
                     _ if readonly => "read only",
-                    "blocked" => "review only",
-                    "review" => "read first",
+                    "review-only" => "review only",
+                    "read-first" => "read first",
                     _ => "can apply",
                 };
                 format!("{} {} · {tag}", handle(f), text(&f["title"]))
@@ -853,7 +845,7 @@ fn table(items: &[&Value], readonly: bool) {
             };
             line("  ", &format!("{} · {result}", location(primary(case))), "");
             if !readonly
-                && best.is_some_and(|f| f["tier"] == "blocked")
+                && best.is_some_and(|f| actions::permission(f) == "review-only")
                 && case["guidance"].is_string()
             {
                 line("    ", &text(&case["guidance"]), "33");
@@ -892,7 +884,7 @@ fn next(report: &Value) {
     let first = choices[0];
     emit("\n");
     line("", "Next", "1");
-    if first["tier"] == "local" {
+    if actions::permission(first) == "can-apply" {
         command(&cmd(report, "apply", &handle(first)));
     } else {
         command(&cmd(report, "show", &handle(first)));
@@ -933,6 +925,13 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
     if opt.audit {
         let counts = &report["audit_counts"];
         line("",&format!("Audit · {} sites examined · {} findings · {} unconfirmed sites · {} other attempts",report["examined"],cases.len(),counts["unconfirmed"],counts["other"]),"1");
+        if !list(&report["audit_gaps"]).is_empty() {
+            line(
+                "  ",
+                "Inspect unconfirmed and unsuccessful sites with cargo borrowmap show --gaps.",
+                "2",
+            );
+        }
         if report["audit_diff"].is_object() {
             line(
                 "  ",
@@ -1020,6 +1019,16 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
         line("  ",&format!("Scratch cache · {:.1} GB. After this run you can remove target/borrowmap/scratch to free space and keep undo.",bytes as f64/1e9),"33");
     }
     next(report);
+    if !opt.open && !opt.html {
+        if report["application"]["state"] != "unavailable" {
+            line(
+                "Saved    ",
+                &format!("{} · cargo borrowmap show", text(&report["report_id"])),
+                "2",
+            );
+        }
+        return;
+    }
     let relative = if opt.html || opt.open || opt.manifest.is_some() {
         page
     } else {
@@ -1035,6 +1044,55 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
         emit(&format!("\nReport   {display}\n"));
     } else {
         line("Report   ", &display, "2");
+    }
+}
+
+/// A saved view never reads the project with Cargo.
+pub fn saved(view: &crate::engine::Snapshot, opt: &Options) {
+    let report = &view.report;
+    let state = if report["application"].is_object() {
+        " · read only"
+    } else {
+        ""
+    };
+    line(
+        "",
+        &format!(
+            "Saved report {}{} · no checks ran",
+            text(&report["report_id"]),
+            state
+        ),
+        "1",
+    );
+    if let Some(reason) = &view.warning {
+        line("", &clean(reason), "33");
+    }
+    if opt.gaps {
+        let gaps = list(&report["audit_gaps"]);
+        line(
+            "",
+            &format!("{} unconfirmed or unsuccessful audit sites", gaps.len()),
+            "1",
+        );
+        for site in gaps {
+            line(
+                "  ",
+                &format!(
+                    "{}:{} · {} · {}",
+                    text(&site["file"]),
+                    site["line"],
+                    text(&site["title"]),
+                    text(&site["reason"])
+                ),
+                "",
+            );
+        }
+    } else {
+        scope(&report["selection"], opt);
+        let mut show = opt.clone();
+        show.summary = true;
+        show.audit = report["audit"] == true;
+        summary(&view.root, report, &show, &view.page());
     }
 }
 

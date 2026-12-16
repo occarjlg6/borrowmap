@@ -383,7 +383,7 @@ impl Lab<'_> {
             });
         if local {
             if let Ok(path) = workspace::consumer_copy(self.scratch, self.meta) {
-                let info = crate::metadata(&path)?;
+                let info = crate::metadata(&path, &self.opt.run)?;
                 if Path::new(name(&info["workspace_root"])) != path {
                     return Err("Workspace check resolved outside the trial directory".into());
                 }

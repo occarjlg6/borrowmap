@@ -6,6 +6,7 @@
 use serde_json::{json, Value};
 use std::path::Path;
 
+pub mod actions;
 pub mod apply;
 pub mod html;
 pub mod patch;

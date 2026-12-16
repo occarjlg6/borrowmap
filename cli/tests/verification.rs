@@ -880,3 +880,66 @@ fn workspace_with_package_flag_still_covers_all_non_excluded_members() {
     assert_eq!(r["tests"]["ran"], json!(["a", "b"]));
     assert_eq!(r["tests"]["passed"], 2);
 }
+
+#[test]
+fn external_markdown_tracks_the_attribute_when_edits_move_it() {
+    for owner in [
+        "#![doc = include_str!(\"../README.md\")]",
+        "#[doc = include_str!(\"../README.md\")]\npub mod guide {}",
+    ] {
+        for after in [false, true] {
+            if after && owner.starts_with("#!") {
+                continue;
+            }
+            let dir = Project::new();
+            let body="pub fn take(x:std::sync::Arc<String>)->std::sync::Arc<String>{\nstd::sync::Arc::clone(\n&x\n)\n}";
+            let src = if after {
+                format!("{body}\n{owner}\n")
+            } else {
+                format!("{owner}\n{body}\n{}", "// padding\n".repeat(12))
+            };
+            dir.package(".", "guide", "", &src);
+            dir.put(
+                "README.md",
+                "\n\n\n\n\n\n\n```rust\nassert_eq!(3+4,7);\n```\n",
+            );
+            let r = dir.run(&["audit"]);
+            let fix = &r["cases"][0]["fixes"][0];
+            assert_eq!(fix["tests"]["by_kind"]["doc"]["passed"], 1, "{r}");
+            assert_eq!(fix["tests"]["incomplete"], false, "{r}");
+            assert_eq!(fix["number"], 1);
+        }
+    }
+}
+
+#[test]
+fn normalized_doc_target_collisions_keep_each_test_in_its_package() {
+    let dir = Project::new();
+    dir.put(
+        "Cargo.toml",
+        "[workspace]\nresolver='2'\nmembers=['a','b','c']",
+    );
+    let doc = "/// ```\n/// assert_eq!(1,1);\n/// ```\n";
+    dir.package(
+        "a",
+        "foo-core",
+        "",
+        &format!("{doc}pub fn take(x:String)->String{{x.clone()}}"),
+    );
+    dir.package("b", "foo_core", "", &format!("{doc}pub fn other(){{}}"));
+    dir.package(
+        "c",
+        "extra",
+        "[lib]\nname='foo_core'",
+        &format!("{doc}pub fn third(){{}}"),
+    );
+    let r = dir.run(&["audit", "--workspace"]);
+    let t = &r["cases"][0]["fixes"][0]["tests"];
+    assert_eq!(t["incomplete"], false, "{r}");
+    assert_eq!(t["by_kind"]["doc"]["passed"], 3);
+    for pkg in ["foo-core", "foo_core", "extra"] {
+        assert!(list(&t["targets"])
+            .iter()
+            .any(|a| a["kind"] == "doc" && a["package"] == pkg && a["passed"] == 1));
+    }
+}

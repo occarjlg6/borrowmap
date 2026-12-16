@@ -1,6 +1,6 @@
 [package]
 name = "cargo-borrowmap"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.89"
 publish = false
@@ -31,3 +31,7 @@ process-wrap = { version = "=11.1.0", default-features = false, features = ["std
 ctrlc = { version = "=3.5.4", features = ["termination"] }
 terminal_size = "=0.4.4"
 unicode-width = "=0.2.2"
+
+# Use only the terminal backend and widgets needed by the interactive reviewer.
+ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm_0_29"] }
+crossterm = { version = "=0.29.0", default-features = false, features = ["events", "windows", "bracketed-paste", "osc52"] }

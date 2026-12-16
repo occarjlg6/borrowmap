@@ -7,9 +7,39 @@ use syn::{spanned::Spanned, visit::Visit};
 // retaining only errors emitted at the exact altered locations.
 #[derive(Default)]
 struct Sites {
+    calls: BTreeMap<usize, usize>,
+    bodies: BTreeMap<usize, usize>,
     items: Vec<(Range<usize>, usize)>,
 }
 impl<'ast> Visit<'ast> for Sites {
+    fn visit_expr_method_call(&mut self, c: &'ast syn::ExprMethodCall) {
+        self.calls.insert(
+            c.method.span().byte_range().start,
+            c.paren_token.span.open().byte_range().end,
+        );
+        syn::visit::visit_expr_method_call(self, c);
+    }
+    fn visit_expr_call(&mut self, c: &'ast syn::ExprCall) {
+        if let syn::Expr::Path(p) = c.func.as_ref() {
+            if let Some(last) = p.path.segments.last() {
+                self.calls.insert(
+                    last.ident.span().byte_range().start,
+                    c.paren_token.span.open().byte_range().end,
+                );
+            }
+        }
+        syn::visit::visit_expr_call(self, c);
+    }
+    fn visit_block(&mut self, b: &'ast syn::Block) {
+        // Keep any inner attributes before the marker.
+        let at = b.stmts.first().map_or_else(
+            || b.brace_token.span.close().byte_range().start,
+            |stmt| stmt.span().byte_range().start,
+        );
+        self.bodies
+            .insert(b.brace_token.span.open().byte_range().start, at);
+        syn::visit::visit_block(self, b);
+    }
     fn visit_stmt(&mut self, s: &'ast syn::Stmt) {
         let span = s.span().byte_range();
         let offset = match s {
@@ -51,10 +81,34 @@ pub(super) fn live(
                 .iter()
                 .filter(|(r, _)| r.contains(&start))
                 .min_by_key(|(r, _)| r.len());
-            let at = statement
-                .map(|(_, n)| *n)
-                .or_else(|| rank::find(&cache[file], start).map(|f| f.body + 1))
-                .unwrap_or(start);
+            // An audit's missing macro goes inside this call's argument
+            // list. A cfg on an enclosing arm, element or block then disables
+            // exactly the same probe as the proposed omission.
+            let case = &report["cases"][j.idx];
+            let within = ctx.opt.audit && case["category"] == "copy";
+            let at = if within {
+                let Some(at) = case["pins"][0]["byte_start"]
+                    .as_u64()
+                    .and_then(|n| map.calls.get(&(n as usize)))
+                else {
+                    eligible = false;
+                    break;
+                };
+                *at
+            } else if ctx.opt.audit {
+                let Some(offset) =
+                    rank::find(&cache[file], start).and_then(|f| map.bodies.get(&f.body))
+                else {
+                    eligible = false;
+                    break;
+                };
+                *offset
+            } else {
+                statement
+                    .map(|(_, n)| *n)
+                    .or_else(|| rank::find(&cache[file], start).map(|f| f.body + 1))
+                    .unwrap_or(start)
+            };
             // A marker in front of an outer attribute could compile even when
             // the statement was excluded. Accept a byte-exact compiler span
             // inside an attributed statement only for that edit. Do not lend
@@ -68,7 +122,7 @@ pub(super) fn live(
                 Some((a, b))
             };
             let pins = list(&report["cases"][j.idx]["pins"]);
-            if src.get(at..).is_none_or(|s| s.starts_with('#')) {
+            if !ctx.opt.audit && src.get(at..).is_none_or(|s| s.starts_with('#')) {
                 if !ctx.opt.audit
                     && pins.iter().filter_map(covers).any(|(a, b)| {
                         a <= start
@@ -100,7 +154,8 @@ pub(super) fn live(
             {
                 hit.insert(key.clone());
             } else if !probes.contains_key(&key) {
-                let marker = format!("__borrowmap_site_{}!(); ", probes.len());
+                let suffix = if within { ", " } else { "; " };
+                let marker = format!("__borrowmap_site_{}!(){suffix}", probes.len());
                 let Some(patch) = edit(file, src, at..at, &marker) else {
                     eligible = false;
                     break;

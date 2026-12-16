@@ -25,6 +25,34 @@
     b.onclick = action;
     return b;
   }
+  // Only static paths enter SVG. All report text goes through el().
+  const glyphs = {
+    copy: 'M8 8h12v13H8z M15 5V3H3v13h2',
+    clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2',
+    keys: 'M2 5h20v14H2z M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8',
+    sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+    moon: 'M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z',
+    compare: 'M9 4 5 8l4 4M5 8h14M15 12l4 4-4 4M5 16h14',
+    back: 'M20 12H4m7-7-7 7 7 7',
+    file: 'M5 2h9l5 5v15H5z M14 2v6h5 M9 13l-2 2 2 2m6-4 2 2-2 2',
+    check: 'M4.5 12.5 10 18l10-12',
+    alert: 'M12 3 2 20h20Z M12 9v4m0 3v.1',
+    error: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v6m0 3v.1',
+    branch: 'M6 6v12m0-3c7 0 12-1 12-7M9 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    patch: 'M4 3h16v18H4z M9 9h6m-3-3v6m-3 4h6',
+    terminal: 'M4 6l6 6-6 6m9 0h7',
+    folder: 'M2 6a2 2 0 0 1 2-2h6l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z',
+  };
+  function icon(name) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', glyphs[name]);
+    svg.append(path);
+    return svg;
+  }
   function disclosure(title, ...children) {
     return el('details', '', el('summary', '', title), ...children);
   }
@@ -35,10 +63,10 @@
     timeout = setTimeout(() => ($('#notice').textContent = ''), 2400);
   }
   function copy(text, label) {
-    return button('copy', label, async () => {
+    const b = button('copy', icon('copy'), async () => {
       try {
         await navigator.clipboard.writeText(text);
-        notice('Copied');
+        notice(label.replace(/^Copy /, '') + ' copied');
       } catch {
         // A local file may not have clipboard access.
         const selection = el('textarea', 'manual-copy', text);
@@ -50,6 +78,10 @@
         notice('Press Ctrl+C or ⌘C, then click outside to close');
       }
     });
+    b.append(span('', label));
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    return b;
   }
   const report = JSON.parse($('#report').textContent);
   const items = [...report.cases, ...(report.other || [])];
@@ -58,14 +90,9 @@
     c.kind === 'audit'
       ? { public: 'Public API', private: 'Private signature', copy: 'Copy' }[c.category] || 'Audit'
       : c.code || (c.kind === 'send' ? 'Send' : c.kind);
-  const applicable = (f) =>
-    Number.isSafeInteger(f.number) &&
-    f.number > 0 &&
-    f.check === 'ok' &&
-    f.tier !== 'blocked' &&
-    !f.tests?.new_failures &&
-    !f.tests?.incomplete;
-  const tier = (f) => (!applicable(f) ? 2 : f.tier === 'review' ? 1 : 0);
+  const applicable = (f) => Number.isSafeInteger(f.number) && f.number > 0 &&
+    (f.permission === 'can-apply' || f.permission === 'read-first');
+  const tier = (f) => (!applicable(f) ? 2 : f.permission === 'read-first' ? 1 : 0);
   const handle = (f) => applicable(f) ? String(f.number) : f.review_id || '';
   const rank = (f) => applicable(f) ? '#' + f.number : handle(f) || '–';
   const options = (c) =>
@@ -102,9 +129,16 @@
     $('#revision').title = 'Git HEAD' + (report.git.dirty ? ' with changes to tracked files' : '');
   }
   $('#compiler').textContent = 'rustc ' + report.by.version;
+  $('#workspace').before(icon('folder'));
+  $('#age').before(icon('clock'));
+  $('#keys').prepend(icon('keys'));
+  $('#keys').append(el('kbd', '', '?'));
   const theme = (dark) => {
     document.documentElement.dataset.mode = dark ? 'dark' : 'light';
-    $('#theme').textContent = dark ? 'Light mode' : 'Dark mode';
+    const b = $('#theme');
+    b.title = dark ? 'Light mode' : 'Dark mode';
+    b.setAttribute('aria-label', b.title);
+    b.replaceChildren(icon(dark ? 'sun' : 'moon'));
   };
   const mode = recorded ? report.tone : initial.get('mode');
   theme(mode ? mode === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
@@ -144,7 +178,7 @@
     const { state, numbers, timestamp } = report.application;
     const changed = (numbers || []).map((n) => '#' + n).join(', ');
     const when = timestamp ? ' · ' + new Date(timestamp * 1000).toLocaleString() : '';
-    const title = state === 'unavailable' ? 'Local state directory unavailable' : state === 'undone' ? 'Undid ' + changed : state === 'stale' ? 'Sources changed after undo' :
+    const title = state === 'unavailable' ? 'Local state directory unavailable' : state === 'undone' ? 'Undid ' + changed : state === 'stale' ? 'Sources changed' :
       'Applied ' + changed + when;
     status.hidden = false;
     status.append(el('strong', '', title), span('', 'Read-only snapshot. Run BorrowMap again before applying.'));
@@ -154,6 +188,11 @@
     } else if (state === 'forgotten') status.append(span('', 'Undo record discarded.'));
   }
   const selection = report.selection;
+  if (report.subset) {
+    const s = report.subset;
+    $('#coverage').append(div('warning', 'Filtered snapshot · ' + s.matches + ' of ' + s.total + ' findings · ' + s.query +
+      ' · All alternatives retained for each match.'));
+  }
   if (selection) {
     const names = selection.selected || [];
     const scope = [names.length <= 4 ? names.join(', ') : names.length + ' packages',
@@ -161,8 +200,15 @@
     if (selection.profile) scope.unshift('Profile ' + selection.profile);
     if (report.tests) scope.push('Tests · ' + report.tests.scope + (report.invocation?.unit_only ? ' · unit only' : ''));
     else scope.push('No tests requested');
-    const panel = disclosure(scope.filter(Boolean).join(' · '), code(selection.effective));
-    panel.className = 'coverage';
+    const panel = div('coverage', div('', scope.filter(Boolean).join(' · ')), code(selection.effective));
+    const run = $('#run');
+    run.hidden = false;
+    if (!recorded) panel.append(div('muted', 'Saved snapshot. Run BorrowMap again after editing.'));
+    function expand(open) {
+      panel.hidden = !open;
+      run.setAttribute('aria-expanded', String(open));
+    }
+    run.onclick = () => expand(panel.hidden);
     if (names.length > 4) panel.append(div('', 'Selected packages · ' + names.join(', ')));
     for (const [field, title] of [['omitted', 'Outside the selection'], ['inactive_features', 'Inactive features']]) {
       if (selection[field]?.length) panel.append(div('omitted', title + ' · ' + selection[field].join(', ')));
@@ -174,13 +220,13 @@
     }
     const coverage = $('#coverage');
     coverage.append(panel);
-    if (report.ok && !items.length && (selection.omitted?.length || selection.inactive_features?.length)) panel.open = true;
+    expand(!!(report.ok && !items.length && (selection.omitted?.length || selection.inactive_features?.length)));
     if (report.tests?.incomplete || (report.ok && report.tests?.unsuccessful)) {
       const reason = report.tests.incomplete
         ? 'Baseline tests incomplete. Check the errors above before comparing results.'
         : 'The compiler check passed. Some tests failed or could not run.';
       coverage.append(div('warning', reason));
-      panel.open = true;
+      expand(true);
     }
   }
   if (report.audit_counts) {
@@ -208,9 +254,6 @@
   if (report.audit) $('#case').setAttribute('aria-label', 'Selected audit finding');
   const nav = createTriage(items, report.audit, consumed, show,
     { $, el, span, button, code, label, where, primary, applicable });
-  function stepLabel(index) {
-    return (index >= 26 ? stepLabel(Math.floor(index / 26) - 1) : '') + String.fromCharCode(65 + index % 26);
-  }
   const accent = (p) =>
     p.role === 'signature'
       ? 'tie'
@@ -241,82 +284,140 @@
     remember();
     for (const b of document.querySelectorAll('.step')) b.setAttribute('aria-current', b === step ? 'step' : 'false');
     const target = $('#pin-' + n).closest('.row');
+    for (const b of document.querySelectorAll('.tag'))
+      b.setAttribute('aria-pressed', String(b.closest('.row') === target));
     for (const row of document.querySelectorAll('.row')) row.classList.toggle('focused', target === row);
+    const token = target.querySelector('[data-pin="' + n + '"]');
+    for (const mark of document.querySelectorAll('.source mark'))
+      mark.classList.toggle('selected', mark === token);
     if (scroll) {
       const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
       target.scrollIntoView({ behavior, block: 'nearest', inline: 'nearest' });
-      const token = target.querySelector('mark');
       if (token) token.scrollIntoView({ behavior, block: 'nearest', inline: 'center' });
     }
+  }
+  // Colour is decorative. Preserve the compiler's Unicode offsets and text even
+  // for partial snippets, macros or tokens we don't recognise.
+  function rust(node, src) {
+    const tokens = /\/\/.*|"(?:[^"\\]|\\.)*"|\b(?:fn|pub|use|let|mut|if|else|match|for|in|while|impl|async|await|struct|enum|trait|move|return|mod|const|static|type|where|ref|true|false|as|loop|break|continue|self)\b|\b[A-Z]\w*|\b[a-z_]\w*!(?=[([{])|\b[a-z_]\w*(?=\()|\b\d+\b/g;
+    let pos = 0;
+    for (const match of src.matchAll(tokens)) {
+      const t = match[0];
+      const style = t.startsWith('//') ? 'comment' : t.startsWith('"') ? 'string'
+        : t.endsWith('!') ? 'macro' : /^[A-Z0-9]/.test(t) ? 'type'
+        : src[match.index + t.length] === '(' ? 'fn' : 'keyword';
+      node.append(visible(src.slice(pos, match.index)), span('syn-' + style, t));
+      pos = match.index + t.length;
+    }
+    node.append(visible(src.slice(pos)));
+  }
+  function rich(s) {
+    return s.split('`').map((part, i) => i % 2 ? code(part) : part);
+  }
+  function cause(c) {
+    return c.cause ? div('cause', c.cause) : null;
+  }
+  // Rust toolchain directories can occupy more space than the diagnostic.
+  // Keep the full location in the tooltip and the original compiler output.
+  function shortPath(file) {
+    if (file.length <= 56) return file;
+    const tail = file.split(/[\\/]/).slice(-3).join('/');
+    return tail.length < file.length ? '…/' + tail : file;
+  }
+  function describePin(p, lens) {
+    if (p.role === 'signature' && lens?.argument)
+      return 'Return lifetime tied to `' + lens.argument + '`';
+    const note = p.label?.match(/^move occurs because (`[^`]+` has type `[^`]+`), which does not implement the `Copy` trait$/);
+    if (note) return note[1] + ' and cannot be copied implicitly';
+    const token = Array.from(p.text || '').slice(p.col - 1, p.end_col - 1).join('');
+    if (p.label === 'in this function' && /^[a-zA-Z_]\w*$/.test(token))
+      return 'Function `' + token + '`';
+    if (p.label === 'this parameter takes ownership of the value' && /^[a-zA-Z_]\w*$/.test(token))
+      return 'Takes ownership through a `' + token + '` parameter';
+    return p.label || stepName(p);
   }
   function source(c) {
     const area = el('section', 'evidence');
     const nav = div('steps');
     const files = new Map([[primary(c).file, []]]);
     const audit = c.kind === 'audit';
-    area.append(div('bar', el('h2', '', audit ? 'Source' : 'Source trace'), span('muted', c.package)));
+    area.append(div('bar', el('h2', '', audit ? 'Source' : 'Source trace'),
+      span('muted', c.package)));
     c.pins.forEach((p, i) => {
       if (!files.has(p.file)) files.set(p.file, []);
-      files.get(p.file).push({ ...p, number: i + 1 });
-      if (c.pins.length < 2) return;
-      const b = button('step ' + accent(p), span('number', stepLabel(i)), () => focusStep(i));
+      files.get(p.file).push({ ...p, index: i });
+      const msg = describePin(p, c.lens);
+      const b = button('step ' + (audit ? 'tail' : accent(p)), span('point'), () => focusStep(i));
       b.id = 'step-' + i;
-      b.title = visible(where(p) + ' · ' + p.label);
+      b.title = visible(where(p) + ' · ' + msg);
       b.setAttribute('aria-controls', 'pin-' + i);
-      b.append(span('', audit ? 'Line ' + p.line : stepName(p)));
-      nav.append(b);
+      b.append(span('line-ref', p.file_only ? 'File' : 'L' + p.line), span('annotation', ...rich(msg.replace(/^[a-z]/, ch => ch.toUpperCase()))));
+      if (p.file !== primary(c).file) b.append(span('file-ref', shortPath(p.file)));
+      const prev = c.pins[i - 1];
+      if (p.role === 'context' && prev?.role === 'context' && prev.file === p.file && prev.line === p.line) {
+        const prior = nav.lastElementChild;
+        if (!prior.classList.contains('related')) nav.append(div('related', prior, b));
+        else prior.append(b);
+      } else nav.append(b);
     });
-    if (nav.childElementCount) area.append(nav);
     for (const [file, pins] of files) {
       const pin = pins.find((p) => p.macro_call) || pins.find((p) => p.primary) || pins[0];
       const lines = new Map();
       for (const p of pins) for (const row of p.context || []) lines.set(row.line, row.text);
       for (const p of pins) lines.set(p.line, p.text);
       const target = where(pin);
-      const head = div('strip', code(target));
+      const location = code(where({ ...pin, file: shortPath(file) }));
+      location.title = visible(target);
+      const head = div('strip', icon('file'), location);
       const box = div('source', head);
       const external = /^([\\/]rustc[\\/]|[A-Za-z]:[\\/]|\/)/.test(file);
       if (lines.size > new Set(pins.map((p) => p.line)).size) {
-        const toggle = button('expand', '+ Context', () => {
-          const open = box.classList.toggle('expanded');
-          toggle.textContent = open ? '− Context' : '+ Context';
+        // Keep small, single-file examples readable as a continuous function.
+        const toggle = button('expand', '', () => expand(!box.classList.contains('expanded')));
+        function expand(open) {
+          box.classList.toggle('expanded', open);
+          toggle.textContent = open ? 'Less context' : 'More context';
           toggle.setAttribute('aria-expanded', String(open));
-        });
-        toggle.setAttribute('aria-expanded', 'false');
+        }
+        expand(files.size === 1 && lines.size <= 12);
         toggle.setAttribute('aria-label', 'Toggle surrounding lines in ' + visible(file));
         head.append(toggle);
       }
       if (!external) head.append(copy(target, 'Copy location'));
-      let last = 0;
+      let last = 0, prev = 0;
       for (const [line, raw] of [...lines].sort(([a], [b]) => a - b)) {
         const marks = pins.filter((p) => p.line === line);
         if (marks.length && last && line > last + 1) box.append(div('gap', '⋯'));
+        if (prev && line > prev + 1) box.append(div('gap context', '⋯'));
+        prev = line;
         if (marks.length) last = line;
-        const text = Array.from(raw || ''),
-          src = code('');
+        const text = Array.from(raw || ''), src = code('');
         let cursor = 0;
         for (const p of marks.sort((a, b) => a.col - b.col)) {
           const begin = Math.max(cursor, p.col - 1);
           const end = Math.min(text.length, p.end_line > line ? text.length : p.end_col - 1);
           if (!(end > begin)) continue;
           const token = el('mark', audit ? 'tail' : accent(p), text.slice(begin, end).join(''));
-          src.append(visible(text.slice(cursor, begin).join('')), token);
+          token.dataset.pin = p.index;
+          rust(src, text.slice(cursor, begin).join(''));
+          src.append(token);
           cursor = end;
         }
-        src.append(visible(text.slice(cursor).join('')));
+        rust(src, text.slice(cursor).join(''));
         if (!raw && external) src.append(el('em', 'muted', 'External source unavailable locally'));
         else if (!raw && pin.file_only) src.append(el('em', 'muted', 'File-level diagnostic'));
         const tone = marks.find((p) => p.macro_call || p.primary) || marks[0];
         const stamp = span('gutter', pin.file_only ? '·' : String(line));
         const row = div('row ' + (tone ? (audit ? 'tail' : accent(tone)) : 'context'), stamp, src);
         for (const p of marks) {
-          const msg =
-            p.role === 'signature' && c.lens?.argument
-              ? 'The return lifetime is tied to ' + c.lens.argument + '.'
-              : p.label;
-          const note = div('annotation ' + (audit ? 'tail' : accent(p)), span('number', stepLabel(p.number - 1)), msg);
-          note.id = 'pin-' + (p.number - 1);
-          row.append(note);
+          const pinId = span('');
+          pinId.id = 'pin-' + p.index;
+          stamp.append(pinId);
+        }
+        if (tone) {
+          const tag = button('tag', stepName(tone), () => focusStep(tone.index, false));
+          tag.setAttribute('aria-label', 'Trace ' + visible(where(tone)));
+          row.append(tag);
         }
         box.append(row);
       }
@@ -327,61 +428,68 @@
     if (c.lens?.type && !c.pins.some((p) => p.role === 'signature')) {
       const ties = c.lens.result_borrows_from;
       area.append(
-        div(
-          'signature',
-          code(c.lens.callee + ' · ' + c.lens.type),
-          ties.length ? div('', 'The return may borrow from ' + ties.join(' or ') + '.') : null,
-        ),
-      );
+        div('signature', code(c.lens.callee + ' · ' + c.lens.type),
+          ties.length ? div('', 'The return may borrow from ' + ties.join(' or ') + '.') : null));
     }
     if (c.borrow_hint && fixes[0]?.kind !== 'Signature') {
       const h = c.borrow_hint;
       area.append(div('signature', 'Consider letting ', code(h.function), ' borrow ', code(h.parameter),
         ' as ', code(h.type), ' at ', code(h.file + ':' + h.line), '.'));
     }
+    if (nav.childElementCount) area.append(nav);
     if (c.rendered) area.append(disclosure('Original compiler diagnostic', el('pre', '', c.rendered)));
     return area;
   }
+  // The original unified diff stays untouched for copying. Display both line
+  // numbers so a moved or inserted statement is easy to locate in the editor.
   function patch(f) {
     const box = div('patch');
     const lines = (f.patch || '').replace(/\n$/, '').split('\n');
+    const many = lines.filter((s, i) => s.startsWith('--- a/') && lines[i + 1]?.startsWith('+++ b/')).length > 1;
+    let before, after;
+    function append(line, change) {
+      const cls = line[0] === '-' ? 'remove' : line[0] === '+' ? 'insert' : '';
+      const row = code('');
+      row.className = cls;
+      const prefix = span('diff-numbers', span('', cls === 'insert' ? '' : String(before++)),
+        span('', cls === 'remove' ? '' : String(after++)), span('', line[0]));
+      prefix.setAttribute('aria-hidden', 'true');
+      row.append(prefix);
+      if (cls) row.append(span('sr-only', cls === 'insert' ? 'Added ' : 'Removed '));
+      if (change) {
+        const [start, end] = change;
+        const chars = Array.from(line);
+        row.append(visible(chars.slice(1, start).join('')),
+          el('strong', '', chars.slice(start, chars.length - end).join('')),
+          visible(chars.slice(chars.length - end).join('')));
+      } else row.append(visible(line.slice(1)));
+      box.append(row);
+    }
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      const cls = /^(--- |\+\+\+ |@@)/.test(line)
-        ? 'hunk'
-        : line[0] === '-'
-          ? 'remove'
-          : line[0] === '+'
-            ? 'insert'
-            : '';
-      // For a single-line substitution, show the smallest changed span.
-      // Never pair up different statements in a multi-line edit.
-      if (
-        cls === 'remove' &&
-        !lines[i - 1]?.startsWith('-') &&
-        lines[i + 1]?.startsWith('+') &&
-        !lines[i + 2]?.startsWith('+')
-      ) {
-        const old = Array.from(line),
-          next = Array.from(lines[++i]);
-        let start = 1,
-          end = 0;
-        const common = Math.min(old.length, next.length);
-        while (start < common && old[start] === next[start]) start++;
-        while (start + end < common && old.at(-end - 1) === next.at(-end - 1)) end++;
-        for (const row of [old, next]) {
-          const to = row.length - end;
-          box.append(
-            el(
-              'code',
-              row === old ? 'remove' : 'insert',
-              row.slice(0, start).join(''),
-              el('strong', '', row.slice(start, to).join('')),
-              row.slice(to).join(''),
-            ),
-          );
-        }
-      } else box.append(el('code', cls, line));
+      if (line.startsWith('--- a/') && lines[i + 1]?.startsWith('+++ b/') && lines[i + 2]?.startsWith('@@ ')) {
+        if (many) box.append(div('filename', code(line.slice(6))));
+        before = undefined;
+        i++;
+        continue;
+      }
+      const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (hunk) {
+        if (before !== undefined) box.append(div('hunk', '⋯'));
+        before = Number(hunk[1]);
+        after = Number(hunk[2]);
+      } else if (before === undefined || !/^[+ -]/.test(line)) {
+        box.append(el('code', 'raw', line));
+      } else if (line.startsWith('-') && !lines[i - 1]?.startsWith('-') &&
+          lines[i + 1]?.startsWith('+') && !lines[i + 2]?.startsWith('+')) {
+        const next = lines[++i], a = Array.from(line), b = Array.from(next);
+        let start = 1, end = 0;
+        const common = Math.min(a.length, b.length);
+        while (start < common && a[start] === b[start]) start++;
+        while (start + end < common && a.at(-end - 1) === b.at(-end - 1)) end++;
+        append(line, [start, end]);
+        append(next, [start, end]);
+      } else append(line);
     }
     return box;
   }
@@ -391,9 +499,9 @@
     const fresh = t.new_failure_details || [];
     const old = baseline ? t.failure_details : t.existing_failure_details;
     const problem = [...new Set(t.errors || [])];
-    for (const result of fresh.slice(0, 3)) box.append(div('failed', el('b', '', 'New failure'), code(failure(result))));
+    for (const result of fresh.slice(0, 3)) box.append(div('failed', el('b', '', result.baseline_passed === false ? 'Failed after edit · no baseline' : 'New failure'), code(failure(result))));
     if (fresh.length > 3)
-      box.append(disclosure((fresh.length - 3) + ' more new failures',
+      box.append(disclosure((fresh.length - 3) + ' more failures with this edit',
         el('pre', 'reason', fresh.slice(3).map(failure).join('\n'))));
     if (problem.length) box.append(el('pre', 'reason', problem.join('\n')));
     if (old?.length) box.append(disclosure('Already failing (' + old.length + ')', el('pre', '', old.map(failure).join('\n'))));
@@ -428,24 +536,7 @@
     return summary;
   }
   function testStatus(f) {
-    const t = f.tests;
-    if (!t) return 'Tests not run';
-    if (t.timed_out) return 'Tests timed out';
-    if (t.lost_features?.length) return 'Test feature mismatch';
-    if (t.outside_selection?.length) return 'Edited package outside test scope';
-    if (t.new_failures) return t.new_failures + ' new test failure' + (t.new_failures === 1 ? '' : 's');
-    if (t.incomplete) return 'Tests incomplete';
-    if (t.after_failures?.length) return 'Existing failures';
-    if (t.after_skipped?.length) return 'Some tests skipped';
-    if (t.empty_edited?.length && t.passed) return t.empty_edited.length === 1 ?
-      'No tests ran in ' + t.empty_edited[0] : 'No tests ran in ' + t.empty_edited.length + ' edited packages';
-    if (t.custom?.length) return 'Custom harness · limited counts';
-    if (!t.passed) return 'No tests ran';
-    if (t.edited_tested_after_only?.length) return (t.edited_tested_after_only.length === 1 ?
-      t.edited_tested_after_only[0] : t.edited_tested_after_only.length + ' edited packages') + ' tested only after the edit';
-    if (t.scope === 'affected') return 'Affected tests passed';
-    if (t.untested_dependents?.length || t.notes?.length) return 'Selected tests passed';
-    return 'Tests passed';
+    return f.tests_label || 'Test evidence unavailable';
   }
   function testTone(t) {
     if (!t) return 'muted';
@@ -464,11 +555,25 @@
   function preview(f) {
     const files = [...new Set(f.edits.map((e) => e.file))].join(', ') || (f.patch || '').split('\n')
       .filter((line) => line.startsWith('--- a/')).map((line) => line.slice(6)).join(', ');
-    const title = span('diff-title', (applicable(f) ? 'Diff ' : 'Review only · ') + rank(f));
-    const strip = div('strip', title, code(files), copy(f.patch, 'Copy patch'));
-    const panel = div('selection', strip, patch(f));
-    const details = div('scope', span('', 'Checked · ' + (f.scope || 'selected target')), span(testTone(f.tests), testStatus(f)));
+    const title = span('diff-title', (applicable(f) ? 'Patch ' : 'Review only · ') + rank(f));
+    const strip = div('strip', icon('patch'), title, code(files), copy(f.patch, 'Copy patch'));
+    const diff = patch(f);
+    if (diff.querySelector('.diff-numbers')) {
+      const after = button('after', 'After edit', () => {
+        const on = diff.classList.toggle('after-edit');
+        after.setAttribute('aria-pressed', String(on));
+        after.textContent = on ? 'Show diff' : 'After edit';
+      });
+      after.setAttribute('aria-pressed', 'false');
+      after.title = 'Toggle the edited lines in these excerpts';
+      strip.insertBefore(after, strip.lastChild);
+    }
+    const panel = div('selection', strip, diff);
+    const details = div('scope', span('', 'Checked · ' + (f.scope || 'selected target')),
+      span(testTone(f.tests), testStatus(f)));
     panel.append(details);
+    if (f.summary_warning && !f.advisory)
+      panel.insertBefore(div('reorder', icon('alert'), span('', f.summary_warning)), strip);
     if (f.advisory) panel.append(div('risk', f.advisory));
     if (f.components?.length)
       panel.append(div('risk', 'Combined changes · ' + f.components.map((v) => v.title).join(' + ')));
@@ -481,17 +586,34 @@
     if (f.batch > 1)
       panel.append(div('note', 'Checked in a batch of ' + f.batch +
         '. The count includes other baseline errors. Apply rechecks the selection.'));
-    for (const risk of f.risks || []) panel.append(div('risk', risk));
+    for (const risk of f.risks || []) {
+      if (panel.querySelector('.reorder') && risk ===
+          'Statements run in a different order. Output, mutations and observed values can change.') continue;
+      panel.append(div('risk', risk));
+    }
     if (f.new_warnings?.length)
       panel.append(disclosure('Newly reported warnings (' + f.new_warnings.length + ')',
         ...f.new_warnings.map((w) => div('hint', code(w.file + ':' + w.line), span('', '[' + w.code + '] ' + w.message)))));
-    if (f.tests) panel.append(tests(f));
+    if (f.tests) {
+      const t = f.tests;
+      const evidence = tests(f);
+      if (t.incomplete || t.new_failures || t.after_failures?.length || t.errors?.length) {
+        panel.append(evidence);
+      } else {
+        const counts = t.by_kind && Object.entries(t.by_kind).filter(([, n]) => n.passed)
+          .map(([k, n]) => n.passed + ' ' + (k === 'doc' ? 'doctest' : k)).join(', ');
+        const detail = disclosure(counts ? 'Test details · ' + counts : 'Test details', evidence);
+        detail.className = 'test-details';
+        panel.append(detail);
+      }
+    }
     if (items[active].kind === 'audit' && items[active].category === 'copy')
       panel.append(div('risk', 'A removed copy can change observable behavior. Review before applying.'));
     const cmd = command(f);
     if (cmd) {
       const style = recorded || !applicable(f) ? 'inspect' : 'apply';
-      panel.append(div(style, code(cmd), copy(cmd, style === 'apply' ? 'Copy command' : 'Copy preview')));
+      panel.append(div(style, icon('terminal'), code(cmd),
+        copy(cmd, style === 'apply' ? 'Copy apply command' : 'Copy preview')));
     }
     return panel;
   }
@@ -505,6 +627,13 @@
     if (comparing) return compare();
     $('#preview').replaceChildren(preview(fixes[pick]));
   }
+  function decision(f) {
+    const level = tier(f);
+    const status = consumed ? 'Read only' : recorded ? 'Example' : 'Can apply';
+    return span('group tier' + level, icon(['check', 'alert', 'error'][level]),
+      [status, 'Read first', 'Review only'][level]);
+  }
+  let showMatches = false;
   function compare() {
     remember();
     const panel = $('#comparison');
@@ -559,13 +688,31 @@
     row('Checked packages', (f) => f.scope);
     row('Compiler', compilerProof);
     row('Tests', testStatus);
-    const cards = pair.map((f) => div('side', el('h3', '', rank(f) + '  ' + f.title), preview(f)));
+    // Never hide the compiler or test verdict, even if both choices failed.
+    const matches = [...matrix.querySelectorAll('tr.same')].filter(tr => tr.rowIndex < matrix.rows.length - 2);
+    if (matches.length && matrix.querySelector('.different')) {
+      const reveal = button('matches', '', () => {
+        showMatches = !showMatches;
+        update();
+      });
+      function update() {
+        for (const tr of matches) tr.hidden = !showMatches;
+        reveal.textContent = (showMatches ? 'Hide' : 'Show') + ' matching rows (' + matches.length + ')';
+        reveal.setAttribute('aria-expanded', String(showMatches));
+      }
+      update();
+      const cell = el('td', '', reveal);
+      cell.colSpan = 3;
+      matrix.append(el('tr', 'matches-row', cell));
+    }
+    const cards = pair.map(f => div('side', div('bar', el('h3', '', rank(f) + '  ' + f.title), decision(f)), preview(f)));
     panel.replaceChildren(controls, matrix, div('pair', ...cards));
   }
   function toggle() {
     if (!$('#compare')) return;
     comparing = !comparing;
     $('.grid').hidden = comparing;
+    $('.jump-fixes').hidden = comparing;
     $('#comparison').hidden = !comparing;
     if (comparing) {
       secondary = pick === 0 ? 1 : 0;
@@ -574,10 +721,17 @@
       $('#comparison').replaceChildren();
       choose(pick);
     }
-    $('#compare').textContent = comparing ? '← Back to fixes' : 'Compare alternatives (' + fixes.length + ')';
+    $('#compare').replaceChildren(icon(comparing ? 'back' : 'compare'),
+      comparing ? 'Back to fixes' : 'Compare fixes', el('kbd', '', comparing ? 'Esc' : 'D'));
     $('#compare').setAttribute('aria-pressed', String(comparing));
     $('#compare').focus({ preventScroll: true });
     $('#compare').scrollIntoView({ block: 'nearest' });
+  }
+  function jumpToSection(selector) {
+    const heading = $(selector + ' h2');
+    heading.tabIndex = -1;
+    heading.focus({preventScroll: true});
+    heading.scrollIntoView({block: 'start'});
   }
   function changes(c) {
     const area = el('section', 'changes');
@@ -587,6 +741,7 @@
       div(
         'bar',
         el('h2', '', audit ? 'Audit result' : fixes.length ? 'Checked fixes' : 'Next step'),
+        button('jump-source', '↑ Source', () => jumpToSection('.evidence')),
         span('muted', consumed ? 'Read only' : fixes.length ? fixes.filter(applicable).length + ' applicable' : ''),
       ),
     );
@@ -608,24 +763,14 @@
         area.append(div('risk guidance', c.guidance));
       }
       const list = div('choices');
-      let last = -1;
+
       fixes.forEach((f, i) => {
-        if (last !== tier(f)) {
-          last = tier(f);
-          list.append(
-            el(
-              'h3',
-              'group tier' + last,
-              [consumed ? 'Previously available' : recorded ? 'Example fixes' : 'Can apply',
-                'Read first · behavior or API', 'Review only'][last],
-            ),
-          );
-        }
-        const b = button('option', span('name', span('rank', rank(f)), span('', f.title)), () => choose(i));
-        const proof = span('proof', compilerProof(f));
+        const tag = decision(f);
+        const b = button('option', span('rank', rank(f)), () => choose(i));
+        const proof = span('proof', compilerProof(f) === 'rustc ok' ? 'Compiles' : compilerProof(f));
         if (f.tests) proof.append(span(testTone(f.tests), ' · ' + testStatus(f)));
         if (f.advisory && f.new_warnings?.length) proof.append(span('warning', ' · Compiler warning'));
-        b.append(span('expense', f.cost), proof);
+        b.append(span('name', ...rich(f.title)), tag, span('expense', f.cost, ' · ', proof));
         list.append(b);
       });
       const panel = div('preview');
@@ -665,15 +810,18 @@
       'h1',
       '',
       span(c.kind === 'audit' ? 'badge audit' : 'badge', label(c)),
-      span('title', ...c.title.split('`').map((part, k) => (k % 2 ? code(part) : part))),
+      span('title' + (/^[a-z]/.test(c.title) ? ' sentence' : ''), ...rich(c.title)),
     );
-    const title = div('headline', heading);
+    const title = div('headline', div('diagnosis', heading, cause(c)));
+    heading.querySelector('.badge').prepend(icon(c.kind === 'audit' ? 'branch' : 'error'));
+    title.append(button('jump-fixes', fixes.length ? 'See fixes ↓' : 'Next step ↓', () => jumpToSection('.changes')));
     const comparison = el('section', '');
     comparison.id = 'comparison';
     comparison.hidden = true;
     comparison.setAttribute('aria-label', 'Compare two candidate changes');
     if (fixes.length > 1 && fixes.every((f) => f.patch)) {
-      const b = button('compare', 'Compare alternatives (' + fixes.length + ')', toggle);
+      const b = button('compare', icon('compare'), toggle);
+      b.append('Compare fixes', el('kbd', '', 'D'));
       b.id = 'compare';
       b.setAttribute('aria-controls', 'comparison');
       b.setAttribute('aria-pressed', 'false');
@@ -707,7 +855,7 @@
       el(
         'h1',
         '',
-        report.ok ? (report.audit ? 'No audit findings' : 'No ownership errors found') : 'Compiler check incomplete',
+        report.subset ? 'No matching findings' : report.ok ? (report.audit ? 'No audit findings' : 'No ownership errors found') : 'Compiler check incomplete',
       ),
       el(
         'p',
@@ -768,7 +916,7 @@
     }
     if (e.target.closest('select') && e.target !== nav.select && !(comparing && e.key === 'd')) return;
     if (e.key === 'j' || e.key === 'k') {
-      if (active < 0) return;
+      if (active < 0 || !nav.select.isConnected) return;
       e.preventDefault();
       nav.move(e.key === 'j' ? 1 : -1);
       nav.select.focus({ preventScroll: true });
@@ -783,9 +931,10 @@
     if (e.key === 'd') return toggle();
     if (e.key === 'c') {
       if (consumed) return notice('Read-only snapshot. Run BorrowMap again.');
+      if (comparing) return notice('Use the copy button beside the fix you want.');
       const f = fixes[pick];
       if (!f || !command(f)) return notice('No command for this choice');
-      return copy(command(f), '').click();
+      return copy(command(f), 'Copy command').click();
     }
     if (e.target.closest('select')) return;
     if (comparing || e.target.closest('pre, .patch, .row code')) return;

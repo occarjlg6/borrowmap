@@ -3,8 +3,9 @@ use std::{env, path::PathBuf};
 
 mod help;
 mod profiles;
+mod spec;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Request {
     pub numbers: Vec<usize>,
     pub handles: Vec<String>,
@@ -42,13 +43,91 @@ impl TestScope {
 }
 
 impl Options {
+    pub fn saved(&self) -> bool {
+        self.request
+            .as_ref()
+            .is_some_and(|r| r.compare && r.handles.is_empty())
+    }
+
+    pub fn screen(&self) -> Result<bool> {
+        if self.plain
+            || self.short
+            || self.summary
+            || self.json
+            || self.report
+            || self.open
+            || self.html
+            || (self.request.is_some() && !self.saved())
+        {
+            return Ok(false);
+        }
+        if !self.tui && env::var("BORROWMAP_UI").as_deref() == Ok("plain") {
+            return Ok(false);
+        }
+        if !terminal_available() {
+            if self.tui {
+                return Err(
+                    "--tui needs an interactive terminal. Use --plain or remove --tui.".into(),
+                );
+            }
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    pub fn plain_command(&self) -> String {
+        let mut v = vec![];
+        if self.audit {
+            v.push("audit".to_owned());
+        }
+        v.push("--plain".into());
+        if self.public {
+            v.push("--public".into());
+        }
+        if let Some(diff) = &self.diff {
+            v.extend(["--diff".into(), diff.clone()]);
+        }
+        if self.tests {
+            v.push("--verify-tests".into());
+            if self.test_scope != TestScope::Selected {
+                v.extend(["--test-scope".into(), self.test_scope.as_str().into()]);
+            }
+            if self.unit_only {
+                v.push("--unit-only".into());
+            }
+            if let Some(timeout) = self.test_timeout {
+                v.extend(["--test-timeout".into(), timeout.to_string()]);
+            }
+        }
+        if let Some(path) = &self.manifest {
+            v.extend([
+                "--manifest-path".into(),
+                path.to_string_lossy().into_owned(),
+            ]);
+        }
+        if self.max != 8 {
+            v.extend(["--max-family".into(), self.max.to_string()]);
+        }
+        if !self.flags.is_empty() {
+            v.push("--".into());
+            v.extend(self.flags.clone());
+        }
+        command("cargo borrowmap", v)
+    }
     pub fn timeout(&self) -> u64 {
         self.test_timeout.unwrap_or(300)
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Options {
+    pub run: crate::runner::Run,
+    pub plain: bool,
+    pub tui: bool,
+    pub report: bool,
+    pub redacted: bool,
+    pub filter: Option<String>,
+    pub gaps: bool,
     pub json: bool,
     pub short: bool,
     pub summary: bool,
@@ -73,6 +152,24 @@ pub(super) fn parse() -> Result<Options> {
     if args.peek().is_some_and(|s| s == "borrowmap") {
         args.next();
     }
+    if args.peek().is_some_and(|s| s == "completions") {
+        args.next();
+        let shell = args.next();
+        if args.next().is_some() {
+            return Err("Expected one shell. See cargo borrowmap help completions.".into());
+        }
+        let adapter = match shell.as_deref() {
+            Some("zsh") => include_str!("args/completion/zsh.sh"),
+            Some("bash") => include_str!("args/completion/bash.sh"),
+            Some("--help" | "-h") | None => {
+                help::print("completions")?;
+                std::process::exit(0)
+            }
+            _ => return Err("Choose cargo borrowmap completions zsh or bash.".into()),
+        };
+        print!("{}", spec::completion(adapter));
+        std::process::exit(0)
+    }
     let mut o = Options {
         max: 8,
         ..Default::default()
@@ -81,6 +178,14 @@ pub(super) fn parse() -> Result<Options> {
     let mut scoped = false;
     let mut topic = "";
     while let Some(a) = args.next() {
+        if !pass && a == "--report" && o.request.is_none() {
+            return Err(help::unexpected(&a));
+        }
+        if !pass && spec::takes_value(&a) && args.peek().is_none_or(|v| v.starts_with("--")) {
+            return Err(format!(
+                "{a} needs a value. See cargo borrowmap {topic} --help."
+            ));
+        }
         let next = |arg: Option<String>| arg.ok_or_else(|| format!("{a} needs a value"));
         match a.as_str() {
             "--" if !pass => pass = true,
@@ -95,15 +200,25 @@ pub(super) fn parse() -> Result<Options> {
                 std::process::exit(0)
             }
             "check" if topic.is_empty() => topic = "check",
+            "report" if topic.is_empty() => {
+                o.report = true;
+                topic = "report";
+            }
+            "--tui" => o.tui = true,
+            "--plain" => o.plain = true,
+            "--redacted" => o.redacted = true,
+            "--gaps" => o.gaps = true,
+            "--filter" => o.filter = Some(next(args.next())?),
+            s if s.starts_with("--filter=") => o.filter = Some(s["--filter=".len()..].to_string()),
             "-V" | "--version" => {
                 println!("cargo-borrowmap {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0)
             }
-            "audit" if !o.audit && o.request.is_none() => {
+            "audit" if topic.is_empty() => {
                 o.audit = true;
                 topic = "audit";
             }
-            "undo" if !o.audit && o.request.is_none() => {
+            "undo" if topic.is_empty() => {
                 o.request = Some(Request {
                     undo: true,
                     ..Default::default()
@@ -113,7 +228,7 @@ pub(super) fn parse() -> Result<Options> {
             "--forget" if o.request.as_ref().is_some_and(|r| r.undo) => {
                 o.request.as_mut().unwrap().forget = true
             }
-            "apply" | "show" | "diff" if !o.audit && o.request.is_none() => {
+            "apply" | "show" | "diff" if topic.is_empty() => {
                 let preview = a != "apply";
                 topic = if preview { "show" } else { "apply" };
                 o.request = Some(Request {
@@ -122,13 +237,16 @@ pub(super) fn parse() -> Result<Options> {
                     ..Default::default()
                 });
             }
-            "--dry-run" if o.request.is_some() => o.request.as_mut().unwrap().preview = true,
+            "--dry-run" if o.request.as_ref().is_some_and(|r| !r.compare) => {
+                o.request.as_mut().unwrap().preview = true
+            }
             s if s.starts_with("--report=") && o.request.is_some() => {
                 o.request.as_mut().unwrap().token = Some(s["--report=".len()..].to_string())
             }
             "--report" if o.request.is_some() => {
                 o.request.as_mut().unwrap().token = Some(next(args.next())?)
             }
+            _ if o.request.is_some() && a.starts_with('-') => return Err(help::unexpected(&a)),
             _ if o.request.is_some() => {
                 let req = o.request.as_mut().unwrap();
                 if req.undo {
@@ -238,6 +356,41 @@ pub(super) fn parse() -> Result<Options> {
             _ => return Err(help::unexpected(&a)),
         }
     }
+    if o.tui && (o.json || o.short || o.open || o.html || o.summary || o.plain || o.report) {
+        return Err("Use one output mode. Remove --tui to print text, JSON or HTML.".into());
+    }
+    if o.report && o.open && o.html {
+        return Err("Choose report --open or report --html.".into());
+    }
+    if o.plain && o.json {
+        return Err("Choose --plain or --json.".into());
+    }
+    if o.report
+        && (o.summary
+            || o.json
+            || o.short
+            || o.tests
+            || o.profile.is_some()
+            || !o.flags.is_empty()
+            || o.max != 8
+            || o.plain)
+    {
+        return Err(
+            "Use cargo borrowmap report [--html | --open] [--redacted] for the saved report."
+                .into(),
+        );
+    }
+    if o.redacted && !o.report {
+        return Err(
+            "Use cargo borrowmap report --redacted to export a source-free summary.".into(),
+        );
+    }
+    if o.gaps && !o.saved() {
+        return Err("Use cargo borrowmap show --gaps to list unconfirmed audit sites.".into());
+    }
+    if o.filter.is_some() && (!o.report && !o.saved() || o.gaps) {
+        return Err("Use --filter with show or report on a saved analysis.".into());
+    }
     if o.summary && (o.json || o.short) {
         return Err("Use one output format. Choose --summary, --format short or --json.".into());
     }
@@ -254,10 +407,11 @@ pub(super) fn parse() -> Result<Options> {
         if req.undo && req.preview && req.forget {
             return Err("Use either undo --dry-run or undo --forget.".into());
         }
-        if !req.undo && req.handles.is_empty() {
+        if !req.undo && !req.compare && req.handles.is_empty() {
             return Err("Select at least one positive fix number.".into());
         }
         if o.audit
+            || ((o.tui || o.plain) && !o.saved())
             || o.summary
             || o.profile.is_some()
             || o.json
@@ -293,6 +447,15 @@ pub(super) fn parse() -> Result<Options> {
         }
     }
     Ok(o)
+}
+
+pub(super) fn terminal_available() -> bool {
+    use std::io::{self, IsTerminal};
+    io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && !matches!(env::var("TERM").as_deref(), Ok("dumb" | "unknown" | ""))
+        && !env::var("CI")
+            .is_ok_and(|s| !matches!(s.to_ascii_lowercase().as_str(), "" | "0" | "false"))
 }
 
 pub(super) fn display_command() -> String {

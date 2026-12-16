@@ -177,7 +177,12 @@ fn known(meta: &Value, debug: &Path) -> BTreeSet<PathBuf> {
     found
 }
 
-pub(super) fn cold_start(root: &Path, scratch: &Path, target: &Path) -> Option<usize> {
+pub(super) fn cold_start(
+    run: &crate::runner::Run,
+    root: &Path,
+    scratch: &Path,
+    target: &Path,
+) -> Option<usize> {
     let debug = target.join("debug");
     if target != root.join("target")
         || scratch
@@ -192,7 +197,8 @@ pub(super) fn cold_start(root: &Path, scratch: &Path, target: &Path) -> Option<u
     command
         .args(["metadata", "--format-version=1", "--offline", "--locked"])
         .env("CARGO_TARGET_DIR", scratch.join("target"));
-    let output = crate::runner::run(command, "Check dependency identities", true, None).ok()?;
+    let output =
+        crate::runner::run(run, command, "Check dependency identities", true, None).ok()?;
     if !output.status.success() {
         return None;
     }

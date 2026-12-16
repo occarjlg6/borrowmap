@@ -18,7 +18,7 @@ mod testing;
 
 use crate::Result;
 use crate::{collect, Options};
-use cargo_borrowmap::list;
+use cargo_borrowmap::{actions, list};
 use cargo_borrowmap::{apply, workspace};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -384,8 +384,14 @@ impl<'a> Lab<'a> {
         if self.root != self.scratch {
             command.env("CARGO_TARGET_DIR", self.scratch.join("target"));
         }
-        let out = crate::runner::run(command, purpose, self.opt.json || self.opt.short, None)
-            .map_err(|e| format!("Cannot run cargo check: {e}"))?;
+        let out = crate::runner::run(
+            &self.opt.run,
+            command,
+            purpose,
+            self.opt.json || self.opt.short,
+            None,
+        )
+        .map_err(|e| format!("Cannot run cargo check: {e}"))?;
         self.trace.push(json!({"command":format!("cargo {}",args.join(" ")),"purpose":purpose,"ms":now.elapsed().as_millis(),"ok":out.status.success()}));
         Ok(Execution { out })
     }
@@ -965,6 +971,7 @@ impl Lab<'_> {
             .collect::<Vec<_>>();
         order.sort_by_key(|i| depth[*i]);
         for (pos, &index) in order.iter().enumerate() {
+            self.opt.run.checkpoint()?;
             if !work[index].fix["check"].is_null() {
                 continue;
             }
@@ -1015,7 +1022,7 @@ impl Lab<'_> {
                 );
                 fix["risks"].as_array_mut().unwrap().push(json!(risk));
             }
-            let mut blocked = !accepted || testing::blocked(&fix["tests"]);
+
             let ids = job
                 .related
                 .iter()
@@ -1024,14 +1031,18 @@ impl Lab<'_> {
             fix["addresses"] = json!(ids);
             if self.opt.audit && report["cases"][job.idx]["category"] != "copy" {
                 // Signature audit is deliberately advisory.
-                fix["advisory"]=json!("Signature audits are suggestions for manual review. Other callers may rely on the current interface.");
+                let note = if report["cases"][job.idx]["category"] == "public" {
+                    "Public signature. External callers were not checked. Review compatibility by hand."
+                } else {
+                    "Private signature. A different method may be called, or unsafe code may require exclusive access. Review callers by hand."
+                };
+                fix["advisory"] = json!(note);
             }
             if fix["advisory"].is_string() {
                 // Keep the readable diff and remove the write instructions.
                 fix["edits"] = json!([]);
-                blocked = true;
             }
-            if blocked {
+            if !actions::eligible(&fix) {
                 fix["tier"] = json!(rank::SafetyTier::Blocked.label());
             }
             for &idx in &job.related {
@@ -1056,7 +1067,7 @@ impl Lab<'_> {
                 )
             });
             for (_, f) in &mut fixes {
-                if f["tier"] != "blocked" {
+                if actions::eligible(f) {
                     let n = numbers
                         .entry(name(&f["patch_id"]).to_owned())
                         .or_insert_with(|| {
@@ -1071,6 +1082,10 @@ impl Lab<'_> {
                         .or_insert(next);
                     f["review_id"] = json!(format!("r{id}"));
                 }
+                actions::annotate(f, self.opt.tests);
+            }
+            if let Some(cause) = actions::cause(case) {
+                case["cause"] = json!(cause);
             }
             let available = fixes.iter().any(|(_, f)| f["number"].is_u64());
             case["fixes"] = Value::Array(fixes.into_iter().map(|(_, f)| f).collect());
@@ -1083,6 +1098,15 @@ impl Lab<'_> {
         }
         if self.opt.audit {
             report["examined"] = json!(total);
+            // Keep a compact explanation even for sites without a patch.
+            report["audit_gaps"] = Value::Array(list(&report["cases"]).iter()
+                .filter(|c|c["fixes"][0]["check"]!="ok")
+                .map(|c| {
+                    let f=&c["fixes"][0];
+                    let p=&c["pins"][0];
+                    json!({"id":c["id"],"package":c["package"],"file":p["file"],"line":p["line"],"col":p["col"],
+                        "title":c["title"],"category":c["category"],"check":f["check"],"reason":f["proof"]})
+                }).collect());
             let inactive = list(&report["cases"])
                 .iter()
                 .filter(|case| {

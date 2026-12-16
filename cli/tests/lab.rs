@@ -99,7 +99,7 @@ pub fn shelf_label<'a>(catalog: &'a Catalog, sku: &'a str) -> &'a str {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
-    let report = cli(&root, &["--tests"]);
+    let report = cli(&root, &["--tests", "--html"]);
     let cases = list(&report["cases"]);
     assert_eq!(cases.len(), 1);
     let lens = &cases[0]["lens"];

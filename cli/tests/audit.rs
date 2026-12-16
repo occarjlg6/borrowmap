@@ -164,3 +164,60 @@ pub fn check(r:Result<(),()>) -> Result<(),String>{
     assert!(f["cost"].as_str().unwrap().contains("may still allocate"));
     assert!(f["number"].is_number());
 }
+
+#[test]
+fn expression_probes_distinguish_active_calls_from_disabled_siblings() {
+    let dir = Project::new(
+        r#"pub fn take(x:String)->String {
+        #[cfg(all())] { x.clone() }
+        #[cfg(any())] { x.clone() }
+    }
+    pub fn one(x:String)->String {
+        match true {
+            #[cfg(any())] true => x.to_owned(),
+            _ => x.clone()
+        }
+    }
+    fn count(x:&mut String)->usize { #![allow(unused)] x.len() }
+    "#,
+    );
+    let r = dir.audit(&[]);
+    let active = r["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["pins"][0]["line"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(active, [2, 8, 11], "{r}");
+    assert_eq!(r["audit_counts"]["unconfirmed"], 2);
+    assert_eq!(r["audit_gaps"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn an_unrelated_passing_test_cannot_authorize_a_signature_audit() {
+    let dir = Project::new(
+        r#"
+        trait Select { fn select(&self) -> u8; }
+        pub struct V;
+        impl Select for V { fn select(&self) -> u8 { 1 } }
+        impl V { #[allow(dead_code)] fn select(&mut self) -> u8 { 2 } }
+        pub fn read(v:&V)->u8 { v.select() }
+        mod inner { pub fn length(x:&mut String)->usize {x.len()} }
+        struct Slot(*mut u32);
+        impl Slot { fn get(&mut self)->&mut u32 {unsafe { &mut *self.0 }} }
+        #[test] fn math() {assert_eq!(1+2,3);}
+    "#,
+    );
+    let r = dir.audit(&["--verify-tests"]);
+    let cases = r["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 3, "{r}");
+    for c in cases {
+        let f = &c["fixes"][0];
+        assert_eq!(c["category"], "private");
+        assert_eq!(f["dimensions"]["api"], "Internal signature");
+        assert_eq!(f["tests"]["passed"], 1);
+        assert!(f["number"].is_null());
+        assert_eq!(f["permission"], "review-only");
+        assert_eq!(f["edits"].as_array().unwrap().len(), 0);
+    }
+}

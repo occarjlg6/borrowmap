@@ -1,0 +1,262 @@
+"""Drive the shipped binary on a real POSIX terminal, with no test-only CLI.
+
+Run with python3 cli/tests/tui.py cli/target/release/cargo-borrowmap
+The rendering tests in Rust cover spatial layout. This suite checks effects,
+raw mode, process cancellation and terminal detection using only the stdlib.
+"""
+import fcntl
+import json
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+BIN = Path(sys.argv[1]).resolve()
+ALT = b"\033[?1049h"
+LEAVE = b"\033[?1049l"
+ANSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
+ENV = dict(os.environ, TERM="xterm-256color", CARGO_TERM_COLOR="never")
+for key in ("CI", "BORROWMAP_UI", "NO_COLOR"):
+    ENV.pop(key, None)
+
+
+class Session:
+    def __init__(self, root, *args, size=(86, 26), **extra):
+        self.master, self.slave = pty.openpty()
+        self.original = termios.tcgetattr(self.slave)
+        self.data = bytearray()
+        self.at = 0
+        self.resize(*size)
+        self.proc = subprocess.Popen(
+            [BIN, "borrowmap", *args], cwd=root,
+            stdin=self.slave, stdout=self.slave, stderr=self.slave,
+            env={**ENV, **extra}, start_new_session=True,
+        )
+
+    def resize(self, width, height):
+        size = struct.pack("HHHH", height, width, 0, 0)
+        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, size)
+        if hasattr(self, "proc"):
+            self.proc.send_signal(signal.SIGWINCH)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        os.close(self.master)
+        os.close(self.slave)
+
+    def drain(self, timeout):
+        if select.select([self.master], [], [], timeout)[0]:
+            self.data.extend(os.read(self.master, 65536))
+            return True
+        return False
+
+    def wait(self, text, timeout=60):
+        end = time.monotonic() + timeout
+        word = text if isinstance(text, bytes) else text.encode()
+        while True:
+            data = bytes(self.data[self.at:])
+            if word in data or word.replace(b" ", b"") in ANSI.sub(b"", data).replace(b" ", b""):
+                return
+            if time.monotonic() > end or (not self.drain(0.05) and self.proc.poll() is not None):
+                raise AssertionError((word, self.proc.poll(), ANSI.sub(b"", data)[-1000:]))
+
+    def send(self, keys):
+        while self.drain(0):
+            pass
+        self.at = len(self.data)
+        os.write(self.master, keys.encode())
+
+    def done(self, code, screen=True):
+        end = time.monotonic() + 20
+        while self.proc.poll() is None and time.monotonic() < end:
+            self.drain(0.05)
+        while self.drain(0):
+            pass
+        assert self.proc.poll() == code, (self.proc.poll(), code, self.data[-300:])
+        assert termios.tcgetattr(self.slave) == self.original, "terminal settings leaked"
+        assert (ALT in self.data) == screen and (LEAVE in self.data) == screen
+        if screen:
+            assert self.data.index(ALT) < self.data.index(LEAVE)
+            assert b"\033[?25h" in self.data, "cursor was left hidden"
+
+
+def main(base):
+    root = base / "demo dir"
+    ENV["XDG_STATE_HOME"] = str(base / "state")
+    (root / "src").mkdir(parents=True)
+    (root / "Cargo.toml").write_text(
+        '[workspace]\n[package]\nname="salute"\nversion="0.1.0"\nedition="2021"\n'
+    )
+    main = root / "src/main.rs"
+    before = b'''fn log_name(name: String) {
+    println!("logging: {name}");
+}
+
+fn main() {
+    let user = String::from("Ada");
+    log_name(user);
+    println!("done: {user}");
+}
+'''
+    main.write_bytes(before)
+    data = root / "target/borrowmap"
+    report = data / "latest.json"
+    with Session(root, "--offline", size=(80, 24)) as ui:
+        ui.wait(ALT)
+        ui.wait("Read first")
+        assert report.exists() and not (data / "index.html").exists()
+        ui.send("jj")
+        ui.wait('Runs println!')
+        ui.send("a")
+        ui.wait("Type 3 then Enter")
+        ui.send("y2\r")
+        ui.wait("numbers must match")
+        assert main.read_bytes() == before
+        ui.send("\033")
+        ui.wait("Can apply")
+        ui.send("kkd")
+        ui.wait("Enter chooses this fix")
+        ui.send("a")
+        ui.send("\033")
+        ui.wait("Can apply")
+        ui.send("a")
+        ui.wait("y confirm")
+        ui.resize(35, 8)
+        ui.wait("Enlarge")
+        ui.send("y")
+        ui.resize(125, 36)
+        ui.wait("y confirm")
+        assert main.read_bytes() == before
+        ui.send("y")
+        ui.wait("Applied")
+        assert b"log_name(&user)" in main.read_bytes()
+        ui.send("u")
+        ui.wait("Undo last apply")
+        ui.send("y")
+        ui.wait("Undone")
+        assert main.read_bytes() == before
+        ui.send("q")
+        ui.done(1)
+    print("PASS interactive check, compare, typed risk, resize, apply, undo and terminal restoration")
+
+    with Session(root, "--offline", "--tui", NO_COLOR="1", BORROWMAP_UI="plain") as ui:
+        ui.wait("Read first")
+        ui.send("a")
+        ui.wait("y confirm")
+        new = before + b"\n// saved by the editor\n"
+        main.write_bytes(new)
+        ui.send("y")
+        ui.wait("changed")
+        assert main.read_bytes() == new
+        ui.send("\033")
+        ui.wait("q quit")
+        ui.send("q")
+        ui.done(1)
+        assert not re.search(rb"\033\[(?:38|48);", ui.data)
+    print("PASS edits between preview and confirmation are protected")
+
+    marker = base / "cargo-ran"
+    tool = base / "bin"
+    tool.mkdir()
+    fake = tool / "cargo"
+    fake.write_text('#!/bin/sh\ntouch "$MARKER"\nexit 77\n')
+    fake.chmod(0o755)
+    env = dict(PATH=str(tool) + os.pathsep + ENV["PATH"], MARKER=str(marker))
+    with Session(root, "show", size=(60, 20), **env) as ui:
+        ui.wait("Read only")
+        ui.send("r")
+        ui.wait("y start")
+        ui.send("\033")
+        ui.wait("q quit")
+        ui.send("q")
+        ui.done(0)
+    for options, extra in [
+        (["show", "--plain"], {}), (["show"], {"CI":"true"}),
+        (["show"], {"TERM":"dumb"}), (["show"], {"BORROWMAP_UI":"plain"}),
+        (["report", "--html"], {}), (["--help"], {}), (["--version"], {}),
+    ]:
+        with Session(root, *options, **env, **extra) as ui:
+            ui.done(0, screen=False)
+    assert not marker.exists()
+    assert (data / "index.html").exists()
+    print("PASS stale snapshot, saved HTML without Cargo, plain, CI, TERM and env overrides")
+
+    # Arm from a run that explicitly executed tests. Each automatic refresh
+    # must drop that permission. A rapid save burst should yield one report.
+    def new_report(ui, previous):
+        end = time.monotonic() + 60
+        while time.monotonic() < end:
+            ui.drain(.03)
+            if report.exists():
+                try:
+                    saved = json.loads(report.read_text())
+                except FileNotFoundError:
+                    continue
+                if saved["report_id"] != previous:
+                    return saved
+        raise AssertionError(("refresh did not complete", ui.data[-300:]))
+
+    with Session(root, "--offline", "--verify-tests") as ui:
+        ui.wait("Read first")
+        first = json.loads(report.read_text())
+        assert first["invocation"]["tests"]
+        ui.send("W")
+        ui.wait("start watch")
+        ui.send("y")
+        auto = new_report(ui, first["report_id"])
+        assert not auto["invocation"]["tests"] and "tests" not in auto
+        # Generated output must never create a refresh loop.
+        (root / "target/irrelevant.rs").write_text("ignored")
+        for i in range(6):
+            main.write_bytes(new + f"// save {i}\n".encode())
+            ui.drain(.04)
+        refreshed = new_report(ui, auto["report_id"])
+        assert not refreshed["invocation"]["tests"] and "tests" not in refreshed
+        end = time.monotonic() + 1.4
+        while time.monotonic() < end:
+            ui.drain(.05)
+        assert json.loads(report.read_text())["report_id"] == refreshed["report_id"]
+        ui.send("W")
+        ui.wait("Watch off")
+        ui.send("q")
+        ui.done(1)
+    new = main.read_bytes()
+    print("PASS repeated saves coalesce, generated output ignored, no tests on save")
+
+    token = json.loads(report.read_text())["report_id"]
+    fake.write_text('#!/bin/sh\ntouch "$MARKER"\nsleep 40\n')
+    with Session(root, "--offline", **env) as ui:
+        ui.wait(ALT)
+        end = time.monotonic() + 8
+        while not marker.exists():
+            assert time.monotonic() < end
+            ui.drain(.02)
+        ui.send("\x03")
+        ui.wait("Cancelled", 10)
+        ui.send("q")
+        ui.done(130)
+    assert json.loads(report.read_text())["report_id"] == token
+    assert main.read_bytes() == new
+    print("PASS Ctrl+C stops a live child, preserves previous report and restores terminal")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="borrowmap-pty-") as temp:
+        main(Path(temp))
