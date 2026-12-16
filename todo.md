@@ -43,21 +43,156 @@ Once the archives and update process are reliable, assess demand for WinGet, Sco
 
 - [ ] In [greeting](cli/README.md#repair-a-moved-string), a user can tell from the terminal alone that fix 3 compiles but prints “done” before “logging”.
 
-## BM-004 · Make terminal review interactive
+## BM-004 · Make Ratatui the primary interactive experience
 
 **Open · High · Recommended before public release**
 
-Build BorrowMap’s optional interactive terminal interface in Rust **using [Ratatui](https://ratatui.rs/)**. Use Lazygit solely as a design reference for keyboard navigation, coordinated panes and contextual shortcuts. Do not copy its code, embed it, invoke its executable or depend on it. BorrowMap must work without Lazygit installed.
+### Product decision
 
-Use the same interactions across compiler diagnostics, audit findings and saved reports, from a single crate to a multi-package workspace. Drive every pane and action from the current report and BorrowMap’s existing checks. Never assume a particular project, filename, diagnostic, fix number or number of alternatives.
+Build the main interactive BorrowMap experience in Rust with **[Ratatui](https://ratatui.rs/)**. A developer in a terminal should be able to move from a compiler error or audit finding to a reviewed, verified change and back to a clean check without memorizing flags or opening a browser. Today the developer has to carry information between terminal output, a browser snapshot and a command prompt. That becomes particularly error-prone when several crates have similar errors or a new report reuses fix numbers.
+
+Use Lazygit solely as a reference for keyboard navigation, coordinated panes and contextual shortcuts. Design the interactions around Rust diagnostics and evidence. Do not copy Lazygit code, embed it, invoke its executable or depend on it. BorrowMap must work without Lazygit installed.
+
+Keep **HTML as an optional, portable, read-only report**. Concentrate new interactive design work on the terminal. Maintain accurate and accessible HTML exports while deferring a separate browser application. Keep plain text for quick checks and scripting, and the versioned JSON protocol for automation, CI and editor integrations.
+
+### 1. Entry points and compatibility
+
+The following table describes proposed behavior. New commands and flags remain design proposals until implemented.
+
+| Invocation | Expected behavior |
+| --- | --- |
+| `cargo borrowmap` | In a supported interactive terminal, enter the diagnostics view and start the normal check. Show scope and progress immediately. |
+| `cargo borrowmap audit` | Enter the same interface in audit mode. Keep audit categories and review restrictions visible. |
+| `cargo borrowmap --plain` | Force ordinary text even in an interactive terminal. Support the same option with `audit`. |
+| `--json`, `--summary`, `--format short` | Preserve the requested output and existing exit behavior. Never enter the full-screen interface. |
+| `show`, `diff`, `apply`, `undo`, help and version commands | Retain direct, scriptable behavior. The interactive equivalents delegate to the same operations. |
+| `cargo borrowmap --html` or `--open` | Run a fresh analysis, then print the HTML path or open it in the default browser. Preserve these shortcuts for audit runs too. |
+| `cargo borrowmap report --html` | Export the latest saved analysis and print the path without rerunning Cargo checks or tests. |
+| `cargo borrowmap report --open` | Open the latest saved snapshot in the system browser. Coordinate with BM-005 so bare `report` is the same shortcut. |
+
+- Select Ratatui only when both input and output are interactive, full-screen control is supported, and no explicit output mode takes precedence. Default to plain output for pipes, redirected streams, CI and unsupported terminals. Reject conflicting modes with a short correction. Never mix progress frames, prompts or escape sequences into JSON.
+- Retain Cargo package, manifest, feature, target, profile, offline and lockfile settings, arguments after `--` and test policies. Show the effective invocation and let the user copy a reproducible plain command. Help should explain how to opt out before the default changes.
+- Opening a saved result, navigating, searching, comparing and exporting must not run analysis or tests. Label the snapshot with the workspace, report ID, revision when known, time, configuration and freshness. A missing, stale or incompatible report should explain the next safe action.
+- Preserve the [documented exit codes](cli/README.md#use-the-json-report) for scripts. Define interactive exit behavior for a completed run, cancellation and a failed refresh. Quitting the interface must not silently convert a compiler failure into success.
+
+### 2. One workspace, one selection
+
+Use consistent navigation across single files in Cargo projects, libraries, binaries, examples, tests and multi-crate workspaces. Never hard-code a project, error code, file, fix number or number of alternatives. Make a clean check, an audit with no findings, a failed analysis and an empty filter result visibly different. Use a single package as the initial scope when appropriate and collapse redundant workspace navigation for small projects.
+
+Illustrative wide layout, with pane sizes driven by available space.
+
+```text
+Workspace / active package      Diagnostics | Audit | Tests | Changes      Run state
++---------------------------+-----------------------------------------------------+
+| Packages and files        | Source and compiler evidence                        |
+| Matching / total counts   | Active location, related spans and callers           |
++---------------------------+-----------------------------------------------------+
+| Findings                  | Alternatives, verification and trade-offs           |
+| Search and active filters +-----------------------------------------------------+
+| Selected diagnostic       | Selected patch, changed files and affected crates   |
++---------------------------+-----------------------------------------------------+
+Scope / checks / tests / warnings                 Keys for the focused pane / Back
+```
+
+- **Workspace and findings.** Show packages, targets and files with matching and total counts. Group or sort by package, file, diagnostic code, category, risk or verification state. Jump to a source location, fix number or review ID. Keep compiler diagnostics distinct from optional audit findings. Switching views must not silently start an audit.
+- **Source.** Start at the relevant expression. Connect the owning value, move or borrow, conflicting use, later use and function signature when the report provides them. Navigate across files, expand nearby context, inspect the original rustc diagnostic and copy a location. Label external or unavailable sources. Never invent missing lifetime boundaries.
+- **Alternatives.** Show the selected fix, affected files, risk, checked packages, outstanding errors and reason for its eligibility. Update the source, diff, tests and visible actions together. Preserve the active finding when changing alternatives. A finding with no verified fix still needs its cause and a useful next step.
+- **Diff and comparison.** Support unified and side-by-side views, before/after excerpts, file and hunk navigation, horizontal scrolling and optional wrapping. Compare two alternatives on allocation, effect ordering, API impact, synchronization, panic risk, checked consumers and test changes. Keep warnings and verdicts visible when matching rows are collapsed. Make the intended side explicit before copying or applying.
+- **Tests and changes.** Drill down from totals to configuration, package, target, test kind and individual failure. Show the selected patch set, overlaps, pending verification, last successful apply and available undo. Distinguish the saved report from current files on disk.
+- **Small terminals.** Collapse secondary panes first. Offer a single-pane view with a visible path back, a persistent selection summary and a way to maximize or restore a pane. Preserve focus and scroll positions through resizing. Long paths, Unicode, tabs and long Rust lines must remain inspectable.
+
+### 3. Keyboard and discoverability
+
+| Proposed keys | Interaction |
+| --- | --- |
+| `Tab` / `Shift+Tab` | Move focus forward or backward through visible panes. |
+| Arrows or `j` / `k` | Move within the focused list or scroll the focused pane. |
+| `Enter` / `Esc` | Open the selected item or return one level. Close overlays before leaving a view. |
+| `/` / `f` | Search or open the structured filter picker. |
+| `g` / `d` | Go to a finding, fix or review ID, or compare alternatives. |
+| `?` / `Ctrl+P` | Open contextual help or a searchable command palette. |
+| `r` / `a` / `u` | Request a refresh, preview an apply or preview an undo. |
+| `q` | Quit from the top level, handling active work explicitly. |
+
+Expose pane maximize and restore, copy location, copy patch, change sort, switch mode, export and verification actions in the palette. Keep a visible focus marker and a short footer of relevant keys. Include action names, shortcuts and disabled reasons in the palette. Every essential action must be reachable without a mouse. Text entry takes priority over shortcuts. Typing a letter in a search field must never trigger a write or run. Restore the last selection, query, sort order and scroll position when backing out of a comparison or drill-down. Use text and symbols alongside color. Support reduced-color terminals and `NO_COLOR`.
+
+### 4. Advanced search and filters
+
+Provide one filter model shared by the picker, typed queries and saved views. Beginners can discover values without remembering syntax. Advanced users can combine predicates, edit the resulting query and reuse it across runs.
+
+| Field | Supported distinctions |
+| --- | --- |
+| `package`, `target`, `path` | Workspace member, Cargo target, file, directory prefix or glob. Distinguish diagnostic location from files edited by a patch. |
+| `error`, `kind` | Rust error code, move, borrowing, lifetime, clone, conversion or signature finding. |
+| `status`, `eligibility` | Compiler verification state and separate action states such as can apply, read first, review only or no verified fix. |
+| `tests`, `test-kind` | Not requested, no tests ran, passed, pre-existing failure, new failure, skipped, timeout or incomplete. Unit, integration and documentation tests. |
+| `allocation`, `effects`, `api` | Evidence about copies or allocations, ordering, synchronization, panic hazards, internal or public signatures, unchanged APIs and unknowns. |
+| `feature`, `profile`, `triple` | Recorded feature sets, requested profile and compilation target. Distinguish default, explicit and unchecked configurations. Integrate BM-009 results when available. |
+| `git` | Changed files or lines relative to a recorded revision or branch comparison. State the base and whether untracked files were excluded. |
+| `confidence` | Explainable evidence such as individually verified, checked in a batch, incomplete or unconfirmed. Keep confidence separate from severity and usefulness. |
+
+**Example queries for the proposed interface**
+
+```text
+package:checkout status:verified allocation:none
+kind:clone tests:passed api:private
+error:E0502 path:src/services/
+package:api package:worker -tests:passed
+path:"crates/shared types/**" eligibility:review-only
+```
+
+- Combine different fields with AND and repeated positive values of one field with OR. A leading `-` excludes matches. Support quoted values, literal search and optional fuzzy matching of names, paths, codes and messages. Keep structured predicates exact unless a documented pattern is used. Normalize path separators across platforms.
+- Evaluate alternative-level conditions against **the same alternative**. A finding with one tested patch and a different allocation-free patch must not match a query requiring both properties. Likewise, keep configuration-specific evidence together. Show matching alternatives first and make other choices discoverable.
+- Use only recorded evidence. `status:verified` must explain the scope of compiler verification. Test success requires evidence of executed tests. `allocation:none` requires support for that claim. Unknown allocation cost, missing test data or an unobserved feature must never become a positive guarantee. Disable unavailable filters with an explanation.
+- Offer incremental results, matching counts, value suggestions, visible active filters, remove-one and clear-all actions. Preserve the last valid result set during a syntax error and point to the invalid field or value. Distinguish zero matches from zero findings. Keep a stable order and retain the selection while it matches.
+- Allow users to save, name, rename, delete and recall common filter sets and sort orders locally. Provide built-in views for newly failing tests, review-only changes and findings without a verified fix. Separate workspace-specific views from reusable presets. Never store commands, credentials or source excerpts in a preset. Make it clear when a saved view hides findings.
+- Filtering changes what is displayed. It must not alter Cargo scope, start another run, suppress a selected patch’s risks, grant apply eligibility or change a pending selection silently. Show hidden selected edits before confirmation and offer to reveal them.
+
+### 5. Verification, editing and recovery
+
+1. **Orient.** Show the project, effective Cargo scope, excluded packages and whether tests were requested. Explain that checking trusted projects can run build scripts and procedural macros. Show which stage is running, elapsed time, progress when measurable and a cancel action. Keep browsing and scrolling responsive.
+2. **Inspect.** Put a short explanation beside each outcome, following BM-003. Show why a change might affect behavior or callers. Separate compiler success, coverage of dependent crates, test results and eligibility. Review-only IDs may be inspected or copied as previews. Explain the blocker and what additional evidence could resolve it.
+3. **Verify.** Let the user choose scope and request test verification explicitly. Show the planned packages and targets, estimated passes when available, exclusions, timeouts and possible interaction with data or services. Respect existing test policies. Compare the baseline and candidate by test identity and kind. Preserve existing failures and call out missing tests, newly failing tests, skipped crates and feature mismatches. Passing tests do not establish that the edited line ran.
+4. **Preview.** Before a write, show the exact patch, every affected file, selected report ID, remaining errors, warnings and any checks or tests the operation will run. Selecting multiple fixes must detect duplicate patches, overlapping edits and competing alternatives. A batch or combined selection must pass the same joint verification required by the CLI. Keep review-only signature findings subject to BM-008.
+5. **Apply.** Require deliberate confirmation and allow cancellation. Delegate to the existing apply path, including report authentication, input freshness, permission checks, staging and recovery. Never authorize a write from a row number, an exported snapshot or cached UI state. A stale report, edited file or workspace change must block the write and offer refresh. Show what changed and make consumed reports read-only.
+6. **Undo.** Preview the reverse diff and explain the one-step recovery limit before replacing a previous undo record. Preserve unrelated edits when the existing recovery checks allow it. On conflicts, leave all files untouched and show the recovery location and next step. Keep discarding an undo record separate from reversing a patch.
+7. **Reanalyze.** Provide manual refresh and an opt-in watch mode for saved workspace changes. Debounce edits, coalesce pending work and ignore generated output. Prevent concurrent writers and stale results from replacing a newer report. Never repeat tests on save without explicit consent. Restore the selected finding by stable identity when possible, and say when it was resolved or is outside the new scope. Preserve the last usable snapshot on failure or cancellation.
+
+### 6. Shared architecture and terminal reliability
+
+- Keep one analysis engine and [versioned report model](docs/Protocol.md). The engine owns diagnostics, compiler probes, test comparisons, ranking, scope, patch identity and edit authorization. Share filtering, sorting and evidence formatting where applicable. Ratatui, plain text, HTML and JSON must agree about the same report.
+- Separate UI state from evidence. Track the report ID, active mode, stable finding and patch identifiers, focused pane, filter expression, navigation history, scroll offsets and pending action. Never persist a fix number as a durable identity across reports. Avoid a second interpretation of compiler rules in the UI.
+- Keep Cargo work off the input and redraw path. Send progress, completion, cancellation and errors through a bounded event stream tagged by run. Stop child processes on cancellation. Only publish a completed result for the current run. Restore cursor, input mode, colors and the original terminal screen after quit, errors, interrupts or a panic.
+- Render visible rows, index searchable metadata once per report, cache expensive diffs and load long logs on demand. Treat all source, paths, compiler output and test logs as untrusted display text. Escape terminal control sequences and never execute strings taken from a report.
+- Measure time to first useful view separately from compilation. Benchmark navigation, filtering, comparison, redraw latency and memory with thousands of findings and large test suites. As an initial target, keep the 95th percentile of keypress-to-visible-update time below 100 ms for ordinary navigation and filtering over 10,000 indexed findings on a documented reference machine. Report measurements and regressions.
+
+### 7. Optional HTML and automation
+
+- Keep HTML self-contained, offline and read-only. Support code review, CI artifacts, team handoff, historical comparisons and people who prefer browser navigation. Include source references, side-by-side patches, risks, basic search and filtering, checked scope, tests, limitations and the time and revision of the snapshot.
+- Export from saved evidence without a running terminal session, local server or backend. Preserve a clear distinction between a full export and an explicitly filtered subset. Show omitted counts and active filters on a subset. Never drop relevant warnings or failures. Opening an export cannot run Cargo, write files, apply changes, undo them or start a watcher.
+- Treat reports as potentially sensitive. Warn before sharing and offer a redacted export that removes source, patches, absolute paths and sensitive command or log content from the embedded data as well as the visible page. Explain what remains. Never upload automatically or include local edit credentials.
+- Generate HTML on explicit request in the target design. Keep the local evidence needed by `show`, `apply` and `undo` independent of HTML generation. Preserve existing `--html` and `--open` workflows. Document the transition for users and CI jobs that currently read an automatically generated `target/borrowmap/index.html`. Avoid leaving an older page looking current. If the browser launcher fails, retain the file and print its path.
+- Preserve clean machine-readable stdout, the JSON schema contract and scriptable commands for automation and editor integrations. A separate IDE client can consume the same evidence later. No browser or editor integration is required to complete the terminal workflow.
+
+### 8. Delivery order
+
+- **P0 — Trust and core workflow.** Establish the shared report and action interfaces, terminal lifecycle, plain fallback, keyboard navigation, source evidence, comparison, test verification, safe apply and undo. Prototype behind explicit opt-in while parity is being checked.
+- **P1 — Daily use at scale.** Complete advanced filters, saved views, workspace navigation, the command palette, reanalysis, cancellation, accessibility and performance testing. Promote Ratatui to the default on supported interactive terminals after the core and scale checks pass. Document migration and the plain-text escape hatch.
+- **P2 — Portable reporting.** Maintain offline snapshots and compatibility throughout the transition. Prioritize export, redaction and review usability over new browser-only workflows. Coordinate saved-report opening with BM-005.
+- **P3 — Integrations.** Keep the protocol suitable for future editor clients. Separate IDE work from this terminal deliverable.
 
 ### Acceptance checks
 
-- [ ] Navigate findings, source locations and alternatives entirely by keyboard. Show the focused pane, available actions and shortcuts. Pressing `Esc` returns to the previous view with the selection, filters and scroll position intact.
-- [ ] Search and filter across crates and files. Selecting a finding or fix updates the relevant source, diff, risks and verification results together. On narrow terminals, let users switch panes without losing their place.
-- [ ] Compare alternatives and explain relevant trade-offs such as changed execution order, possible allocations or public API impact. Explain why a change is review-only and what to do when no verified fix exists.
-- [ ] Show the scope of compiler and test checks. Distinguish tests not requested, zero tests run, passing tests, pre-existing failures, new failures and incomplete verification.
-- [ ] Verify the same workflows on unrelated single-crate and multi-crate projects, including clean reports, many findings and edits spanning files. Run with Lazygit absent. Preserve plain text, JSON and exit codes for scripts and CI.
+- [ ] With Lazygit absent, start a check and an audit from supported terminals on macOS, Linux and Windows. Verify default mode, explicit plain mode, CI, redirected input and output, help, JSON parsing, exit codes and terminal restoration after interruption.
+- [ ] Complete the full review workflow using only the keyboard on unrelated single-crate and multi-crate projects. Follow a cross-file diagnostic, compare two fixes, inspect tests, return to the same selection, preview, apply, undo and recheck without opening a browser.
+- [ ] Exercise narrow and wide layouts, resizing during a diff, long paths, Unicode, keyboard-only navigation, reduced color, a clean project, no verified fix, failed analysis and empty search. The active pane, next action and way back stay discoverable.
+- [ ] Validate filter composition, quoted paths, exclusions, same-alternative and same-configuration matching, missing evidence, malformed queries, saved views, clear-all and stable selection. Confirm that filtering never starts Cargo or hides a selected patch’s risks.
+- [ ] Compare outcomes against plain CLI and JSON for individual and grouped changes, partial checks, conflicting edits, public API risks, stale reports and review-only candidates. Changing sort order or refreshing a report must never redirect an action to a different patch.
+- [ ] Distinguish zero tests from successful execution in a workspace with hundreds of unit, integration and documentation tests. Cover existing failures, a new failure, missing tests, policy exclusions, timeouts and interrupted verification. No unrequested test run occurs during navigation or refresh.
+- [ ] Exercise multi-file apply and undo with unrelated and overlapping local edits, a replaced report and an interrupted operation. Confirm that each UI action respects the CLI’s write and recovery safeguards.
+- [ ] Measure a large report during background analysis and repeated file saves. Publish the benchmark fixture, environment and latency results. Verify cancellation, stale-event handling, bounded resource use and recovery after rapid edits.
+- [ ] Export and reopen a saved report offline with no new analysis. Verify full and filtered views, browser-launch failure, stale snapshot labeling and redaction of embedded data. Check that the normal terminal workflow still works with no HTML file.
+- [ ] Before enabling the default, observe first-time and experienced Rust developers on unfamiliar projects. Record wrong selections, navigation dead ends, misread test evidence and time to a correctly reviewed change. Resolve any path to unintended edits or misleading verification claims.
 
 ## BM-005 · Open the saved report in the default browser
 
