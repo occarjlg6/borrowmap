@@ -243,7 +243,12 @@ pub(super) fn translated(file: &str, n: usize, c: &Candidate) -> usize {
     (n as i64 + shift).max(0) as usize
 }
 pub(super) fn issues(report: &Value) -> impl Iterator<Item = &Value> {
-    list(&report["cases"]).iter().chain(list(&report["other"]))
+    // Audit candidates also live in cases. They are hypotheses about
+    // compiling code and must never count as outstanding diagnostics.
+    list(&report["cases"])
+        .iter()
+        .filter(|c| c["kind"] != "audit")
+        .chain(list(&report["other"]))
 }
 // A joint check cannot establish a solo error count. Report original
 // diagnostics outside this function separately from observed batch errors.

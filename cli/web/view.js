@@ -199,6 +199,7 @@
       selection.features, selection.targets?.join(' ') || 'default targets'];
     if (selection.profile) scope.unshift('Profile ' + selection.profile);
     if (report.tests) scope.push('Tests · ' + report.tests.scope + (report.invocation?.unit_only ? ' · unit only' : ''));
+    else if (report.matrix?.verify_tests) scope.push('Tests requested per build');
     else scope.push('No tests requested');
     const panel = div('coverage', div('', scope.filter(Boolean).join(' · ')), code(selection.effective));
     const run = $('#run');
@@ -218,8 +219,19 @@
       panel.append(div('', 'Baseline tests · ' + report.tests.summary));
       testDetails(panel, report.tests, true);
     }
+    if (report.matrix) {
+      for (const row of report.matrix.rows) {
+        const build = div('coverage', div('', row.name + ' · ' + row.status + ' · ' + row.reason), code(row.command));
+        if (row.problem) build.append(div('warning', row.problem));
+        if (row.tests) testDetails(build, row.tests, true);
+        panel.append(build);
+      }
+      panel.append(div('muted', report.matrix.omitted_count + ' proposals outside the plan · review only'));
+    }
     const coverage = $('#coverage');
     coverage.append(panel);
+    if (report.matrix?.partial)
+      coverage.append(div('warning', 'Partial comparison. Open build details to inspect incomplete configurations.'));
     expand(!!(report.ok && !items.length && (selection.omitted?.length || selection.inactive_features?.length)));
     if (report.tests?.incomplete || (report.ok && report.tests?.unsuccessful)) {
       const reason = report.tests.incomplete
@@ -574,6 +586,10 @@
     panel.append(details);
     if (f.summary_warning && !f.advisory)
       panel.insertBefore(div('reorder', icon('alert'), span('', f.summary_warning)), strip);
+    if (f.configuration) {
+      const row = report.matrix?.rows.find((r) => r.name === f.configuration);
+      if (row) panel.append(div('muted', 'Build ' + row.name, code(row.check)));
+    }
     if (f.advisory) panel.append(div('risk', f.advisory));
     if (f.components?.length)
       panel.append(div('risk', 'Combined changes · ' + f.components.map((v) => v.title).join(' + ')));
@@ -745,7 +761,7 @@
         span('muted', consumed ? 'Read only' : fixes.length ? fixes.filter(applicable).length + ' applicable' : ''),
       ),
     );
-    if (audit && c.category !== 'copy') {
+    if (audit && !report.matrix && c.category !== 'copy') {
       const f = fixes[0],
         pub = c.category === 'public';
       const info = div('empty', el('b', '', pub ? 'Public API decision' : 'Review the private signature'));

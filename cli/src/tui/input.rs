@@ -501,6 +501,10 @@ impl App {
             o.audit = !o.audit;
             o.diff = None;
             o.public = false;
+            o.matrix = false;
+            o.max_configs = None;
+            o.max_trials = None;
+            o.matrix_timeout = None;
         }
         if self.saved {
             // Previous Cargo arguments may select a different package or
@@ -588,6 +592,7 @@ impl App {
             'y' => self.prompt(Prompt::Copy),
             'h' => self.prompt(Prompt::Export),
             'G' => self.gaps(),
+            'M' => self.configurations(),
             'T' => self.test_browser(),
             'i' => self.info("Workspace and run", detail::scope(self.report())),
             'o' => {

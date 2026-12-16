@@ -111,7 +111,7 @@ fn changed(root: &Path, revision: &str) -> Result<Lines> {
     Ok(files)
 }
 
-fn files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
+pub(crate) fn files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let e = entry.map_err(|e| e.to_string())?;
         let ty = e.file_type().map_err(|e| e.to_string())?;

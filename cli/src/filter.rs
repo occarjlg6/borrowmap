@@ -131,6 +131,7 @@ fn choice(f: &Value, package: &str, r: &Value) -> Facts {
     out.text(&f["title"]);
     out.text(&f["cost"]);
     out.add("id", &handle(f));
+    out.add("config", string(&f["configuration"]));
     out.add("fix", &slug(string(&f["kind"])));
     out.add("eligibility", string(&f["permission"]));
     out.add(
@@ -178,6 +179,14 @@ fn choice(f: &Value, package: &str, r: &Value) -> Facts {
         out.add("confidence", "unconfirmed");
     }
     let mut enabled = &f["checked_features"][package];
+    if !enabled.is_array() && f["configuration"].is_string() {
+        if let Some(row) = list(&r["matrix"]["rows"])
+            .iter()
+            .find(|row| row["name"] == f["configuration"])
+        {
+            enabled = &row["active_features"][package];
+        }
+    }
     if !enabled.is_array() && f.is_null() {
         enabled = &r["active_features"][package];
     }
@@ -350,7 +359,9 @@ pub fn parts(raw: &str) -> Vec<String> {
 }
 
 pub fn can_save(query: &str) -> bool {
-    Query::parse(query).is_ok_and(|q| q.words.is_empty() && !q.groups.contains_key("id"))
+    Query::parse(query).is_ok_and(|q| {
+        q.words.is_empty() && !q.groups.contains_key("id") && !q.groups.contains_key("config")
+    })
 }
 
 fn standard(field: &str, value: &str) -> bool {

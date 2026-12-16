@@ -225,7 +225,17 @@ pub(super) fn evidence(app: &App) -> Vec<String> {
     field(&mut lines, "Checked", &f["scope"]);
     field(&mut lines, "Files", &f["modified_files"]);
     if let Some(n) = f["remaining"].as_u64() {
-        lines.push(format!("Other diagnostics remaining  {n}"));
+        let basis = match string(&f["remaining_basis"]) {
+            "baseline_outside_function" => "Baseline estimate outside the function",
+            "checked_plus_unchecked_baseline" => "Observed plus baseline outside the selection",
+            _ => "Other diagnostics observed",
+        };
+        lines.push(format!("{basis}  {n}"));
+        if let Some(observed) = f["batch_remaining"].as_u64() {
+            lines.push(format!(
+                "Other diagnostics in the combined check  {observed}"
+            ));
+        }
     }
     if f["verified_solo"] == true {
         lines.push("Checked individually.".into());
@@ -250,13 +260,16 @@ pub(super) fn evidence(app: &App) -> Vec<String> {
             string(&c["result"])
         ));
     }
-    if let Some(rows) = f["matrix_evidence"].as_array() {
+    if let Some(rows) = app.current()["matrix_evidence"].as_array() {
+        lines.push("› Configurations · M opens all builds".into());
         for slice in rows {
             lines.push(format!(
                 "{} · {} · {}",
-                string(&slice["name"]),
+                string(&slice["configuration"]),
                 string(&slice["result"]),
-                string(&slice["tests_label"])
+                slice["tests"]
+                    .as_str()
+                    .unwrap_or_else(|| string(&slice["reason"]))
             ));
         }
     }
@@ -393,7 +406,22 @@ pub(super) fn scope(r: &Value) -> Vec<String> {
     for hint in list(&s["hints"]) {
         out.push(format!("Try  {}", string(hint)));
     }
-    if r["tests"].is_object() {
+    if r["matrix"].is_object() {
+        let m = &r["matrix"];
+        out.push(format!(
+            "M opens all builds · {} completed · {} omitted · {} compiler checks",
+            m["completed"], m["omitted_count"], m["cargo_checks"]
+        ));
+        if m["partial"] == true {
+            out.push("! Some planned builds failed or stopped before completion.".into());
+        }
+        out.extend(list(&m["notes"]).iter().map(|v| string(v).into()));
+        out.push(if m["verify_tests"] == true {
+            "T opens test evidence for the selected build.".into()
+        } else {
+            "No tests requested. Press t to choose scope.".into()
+        });
+    } else if r["tests"].is_object() {
         out.push("T opens test targets and failures.".into());
         out.extend(tests(&r["tests"]));
     } else {
@@ -417,6 +445,12 @@ pub(super) fn consent(o: &Options, app: &App) -> Vec<String> {
     field(&mut rows, "Last selection", &s["selected"]);
     field(&mut rows, "Outside selection", &s["omitted"]);
     field(&mut rows, "Targets", &s["targets"]);
+    if app.saved && app.report()["matrix"].is_object() {
+        rows.push("! This saved comparison will be replaced by one build using the current defaults. M shows each command.".into());
+    }
+    if o.matrix {
+        rows.push(format!("Up to {} configurations · {} checks total · {}s. Tests repeat per configuration when requested.",o.max_configs.unwrap_or(8),o.max_trials.unwrap_or(512),o.matrix_timeout.unwrap_or(180)));
+    }
     if o.tests {
         rows.push("! Tests can change data and contact services.".into());
         rows.push(format!(

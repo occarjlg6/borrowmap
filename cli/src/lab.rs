@@ -1,5 +1,5 @@
 //! Compiler-backed repair search. A candidate is a hypothesis until checked.
-mod audit;
+pub(crate) mod audit;
 mod companion;
 mod config;
 mod guards;
@@ -818,10 +818,14 @@ impl Lab<'_> {
                         let count = proof::outside_function(report, target, cache);
                         v["remaining"] = json!(count);
                         v["remaining_basis"] = json!("baseline_outside_function");
-                        v["proof"] = json!(format!(
+                        v["proof"] = if self.opt.audit && count == 0 && v["batch_remaining"] == 0 {
+                            json!("rustc ok · checked in batch")
+                        } else {
+                            json!(format!(
                             "resolved · {count} other error{} (baseline estimate, checked in batch)",
                             if count == 1 { "" } else { "s" }
-                        ));
+                        ))
+                        };
                     } else if scope.narrow(self) {
                         let outside = proof::outside_packages(report, &scope.selected);
                         let count = v["remaining"].as_u64().unwrap_or(0) + outside as u64;

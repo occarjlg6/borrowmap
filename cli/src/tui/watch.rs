@@ -65,6 +65,8 @@ impl App {
     pub fn toggle_watch(&mut self) {
         if self.watch.take().is_some() {
             self.note = "Watch off. Press r to refresh manually.".into();
+        } else if self.opt.matrix || self.report()["matrix"].is_object() {
+            self.note = "Use r for a matrix refresh. Watch runs single configurations only.".into();
         } else if self.worker.is_some() || self.data.is_none() || self.saved {
             self.note = "Watch needs a completed live check. Refresh with r first.".into();
         } else {

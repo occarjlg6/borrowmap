@@ -330,7 +330,7 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     if app.query.is_empty() {
         let tests = if app.report()["tests"].is_object() {
             format!("tests {}", string(&app.report()["tests"]["scope"]))
-        } else if app.opt.tests {
+        } else if app.report()["matrix"]["verify_tests"] == true || app.opt.tests {
             "tests requested".into()
         } else {
             "tests not requested".into()
@@ -391,6 +391,14 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         "r retry   u preview last undo".into()
     } else if app.hits.is_empty() && !app.query.is_empty() {
         "Esc clear filters   / edit query".into()
+    } else if app.report()["matrix"].is_object() {
+        let m = &app.report()["matrix"];
+        format!(
+            "M builds {}/{}{}   e evidence   G gaps   / config:m1   ·   review only",
+            m["completed"],
+            list(&m["rows"]).len(),
+            if m["partial"] == true { " partial" } else { "" }
+        )
     } else if app.hits.is_empty() {
         "i scope   t verify tests   x switch check / audit   u undo".into()
     } else if !app.marks.is_empty() {
@@ -857,6 +865,7 @@ const HELP: &str = "› Review a finding
     g                  Jump to #1, r1, :line, a path or finding text
     S / v / V          Sort / views / save workspace view
     G                  Unconfirmed and unsuccessful audit sites
+    M                  Compare configurations and see omitted builds
     Ctrl+P             Search commands    y copy    h HTML export
 › Change the workspace
     T                  Browse test targets and failures by name or package

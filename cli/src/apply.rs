@@ -426,6 +426,11 @@ pub fn snapshot(root: &Path, token: Option<&str>) -> Result<Value> {
 
 pub fn load(root: &Path, numbers: &[usize], token: Option<&str>) -> Result<Plan> {
     let report = snapshot(root, token)?;
+    if report["matrix"].is_object() {
+        return Err(
+            "Configuration comparisons are review only. Run a single audit before applying.".into(),
+        );
+    }
     if report["application"].is_object() {
         return Err(
             "This report is read-only after an apply or undo. Run cargo borrowmap again.".into(),

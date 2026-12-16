@@ -50,6 +50,7 @@ Use --tui to require the interface. It fails if the terminal is unsupported.
   W                      Watch saved Rust inputs. Never run tests on save.
   r / t / x              Refresh without tests, choose tests or switch modes.
   h / y / G              Export HTML, copy, inspect audit coverage gaps.
+  M                      Review configuration builds. See help matrix.
   ? / Ctrl+P             Keyboard guide or searchable commands.
   Ctrl+C / q             Cancel active work or quit from the main screen.
 
@@ -80,8 +81,8 @@ match any value. Different fields must match together on the same alternative.
 Use * or ? inside a path component, ** across directories, or a trailing /.
 A match selects a finding. Its other alternatives remain available for review.
 
-Finding     package target path error kind profile triple config git
-Fix         fix id edits status eligibility confidence feature
+Finding     package target path error kind profile triple git
+Fix         fix id edits status eligibility confidence feature config
 Evidence    tests test-kind allocation effects api sync panic
 
 Use values recorded in the current report. No explicit copy does not prove
@@ -127,6 +128,10 @@ your Rust files. Select packages and features as you would with Cargo.
   --all-features          Enable all features, even mutually exclusive ones.
   --no-default-features   Disable the default feature set.
   --all-targets           Include tests, examples and benchmarks in cargo check.
+  --lib / --bins          Check the library or all binaries.
+  --examples / --benches  Check all examples or all benchmarks.
+  --bin NAME / --test NAME  Select a binary or integration test.
+  --example NAME / --bench NAME  Select an example or benchmark.
   --target TRIPLE         Select a compilation target.
   --offline               Disallow network access by Cargo itself.
   --locked / --frozen     Require the lockfile. Frozen also implies offline.
@@ -276,6 +281,7 @@ cargo borrowmap show --gaps to inspect unconfirmed sites.
   --plain / --tui         Force text or request full-screen review.
   --diff REV              Inspect changed lines in tracked files since REV.
   --public                Include public signatures for review only.
+  --matrix [--plan]       Sample feature builds. See help matrix.
   --verify-tests          Execute tests for the baseline and candidates.
   --format short          Print one finding per line.
   --summary / --json      Group by package or emit schema 4 JSON.
@@ -285,6 +291,38 @@ cargo borrowmap show --gaps to inspect unconfirmed sites.
   --profile NAME          Use named flags. See help profiles.
 
 See help tests for scope, --unit-only and --test-timeout.
+"#;
+
+const MATRIX: &str = r#"cargo borrowmap audit --matrix [--plan] [OPTIONS]
+
+Compare Cargo feature selections. This is a bounded, read-only experiment.
+Use it on trusted projects. The first build uses your requested flags.
+
+  cargo borrowmap audit --matrix --plan
+  cargo borrowmap audit --matrix -p core_lib --max-configs 4
+  cargo borrowmap show --plain --filter 'config:m2'
+  cargo borrowmap show --gaps
+
+  --plan              Preview exact builds from sources and Cargo metadata.
+                      No checks, tests or reports. Add --json for tooling.
+  --max-configs N     1..16 builds including the first. Default 8.
+  --max-trials N      1..4096 Cargo checks across builds. Default 512.
+                      Includes baselines, activity probes and retries.
+  --matrix-timeout S  1..3600 seconds shared across builds. Default 180.
+  --verify-tests      Tests can repeat per build and edit, including side
+                      effects. The check count excludes test commands.
+
+Package and target selectors stay fixed. Features you specify stay enabled.
+--all-features requests one build. Omit it to explore alternatives. Feature
+and cfg hints guide sampling. Only actual checks count as evidence.
+
+M inspects builds, G shows gaps and T inspects tests for the selected build.
+A finding keeps one review-only patch per successful observation. To apply
+an eligible edit, run a single audit using that build's command.
+
+Exit 2 signals incomplete planned builds or an error. When no build finishes
+or you cancel, the last report stays in place. Omitted proposals are outside
+the plan. The report never establishes complete coverage.
 "#;
 
 const PROFILES: &str = r#"cargo borrowmap --profile NAME [OPTIONS]
@@ -341,6 +379,7 @@ pub(super) fn print(topic: &str) -> Result<()> {
         "apply" => APPLY,
         "undo" => UNDO,
         "audit" => AUDIT,
+        "matrix" => MATRIX,
         "profiles" | "profile" => PROFILES,
         _ => return Err(unexpected(topic)),
     };

@@ -31,6 +31,7 @@ const COMMANDS: &[(char, &str)] = &[
     ('t', "Verify with tests"),
     ('x', "Switch check / audit"),
     ('G', "Show audit coverage gaps"),
+    ('M', "Inspect build configurations"),
     ('h', "Export HTML"),
     ('?', "Keyboard help"),
     ('q', "Quit BorrowMap"),

@@ -367,6 +367,7 @@ impl App {
         self.stored = std::mem::take(&mut p.views);
         let key = string(&self.current()["id"]).to_owned();
         let patch = string(&self.selected()["patch_id"]).to_owned();
+        let config = self.selected()["configuration"].clone();
         let package = string(&self.current()["package"]).to_owned();
         let had_marks = !self.marks.is_empty();
         self.close();
@@ -375,6 +376,9 @@ impl App {
         self.project = display_name(&p.view.root);
         self.scope = scope_line(&p.view.report["selection"]);
         self.note = p.view.warning.clone().unwrap_or_default();
+        if self.note.is_empty() && p.view.report["matrix"]["partial"] == true {
+            self.note = "Partial audit · M inspect failed or unfinished configurations".into();
+        }
         if self.saved {
             // Browsing is offline. A fresh check must be requested explicitly.
             // Never execute a command copied out of a report.
@@ -399,7 +403,10 @@ impl App {
                 if let Some(idx) = self
                     .matches()
                     .iter()
-                    .find(|i| self.fixes()[**i]["patch_id"] == patch)
+                    .find(|i| {
+                        self.fixes()[**i]["patch_id"] == patch
+                            && self.fixes()[**i]["configuration"] == config
+                    })
                     .copied()
                 {
                     self.cursor.fix = idx;

@@ -124,7 +124,14 @@ def main():
         first = advisory["cases"][0]["fixes"][0]
         assert first["review_id"] == "r1" and first["tier"] == "blocked"
         assert first["advisory"] and advisory["audit_counts"]["findings"] == 1
-    print("Schema checks passed for fixes, coverage, recovery, unrelated errors and audit previews.")
+        source.write_text("pub fn owned(x:String)->String{x.clone()}")
+        comparison = report(sample, "audit", "--matrix", "--verify-tests", status=0)
+        assert comparison["matrix"]["review_only"]
+        candidate = comparison["cases"][0]["fixes"][0]
+        assert candidate["permission"] == "review-only"
+        candidate["permission"] = "can-apply"
+        assert not validate.is_valid(comparison), "matrix unexpectedly granted edit eligibility"
+    print("Schema checks passed for fixes, coverage, recovery, unrelated errors, audit and matrix.")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ mod cache;
 mod engine;
 mod filter;
 mod lab;
+mod matrix;
 mod tui;
 use args::{parse, Options};
 mod runner;
@@ -115,6 +116,9 @@ fn run(run: &runner::Run) -> Result<i32> {
         Some(_) => return Err("--manifest-path must name a Cargo.toml file".into()),
         None => cwd,
     };
+    if opt.plan {
+        return matrix::preview(&start, opt);
+    }
     if opt.report {
         let path = engine::export(&start, None, opt.redacted, opt.filter.as_deref())?;
         println!("{}", terminal::clean(&path.to_string_lossy()));

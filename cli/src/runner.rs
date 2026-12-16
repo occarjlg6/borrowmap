@@ -35,7 +35,16 @@ pub enum Event {
     },
 }
 
+// A matrix has one budget across all rows, including their baselines,
+// activity probes, compiler retries and dependency checks.
+struct Budget {
+    max: u64,
+    seconds: u64,
+    checks: AtomicU64,
+    denied: AtomicBool,
+}
 struct State {
+    budget: std::sync::OnceLock<Budget>,
     signal: u64,
     cancel: AtomicBool,
     next_log: AtomicU64,
@@ -54,12 +63,57 @@ impl Default for Run {
 impl Run {
     pub fn new(events: Option<mpsc::SyncSender<Event>>) -> Self {
         Self(Arc::new(State {
+            budget: std::sync::OnceLock::new(),
             signal: signal(),
             cancel: AtomicBool::new(false),
             next_log: AtomicU64::new(5),
             started: Instant::now(),
             events,
         }))
+    }
+    pub fn set_budget(&self, max: u64, seconds: u64) -> crate::Result<()> {
+        self.0
+            .budget
+            .set(Budget {
+                max,
+                seconds,
+                checks: AtomicU64::new(0),
+                denied: AtomicBool::new(false),
+            })
+            .map_err(|_| "This analysis already has a configuration budget.".to_owned())
+    }
+    pub fn bound_reason(&self) -> Option<&'static str> {
+        let b = self.0.budget.get()?;
+        if b.denied.load(Ordering::Relaxed) {
+            Some("Cargo check limit reached")
+        } else if self.elapsed().as_secs() >= b.seconds {
+            Some("Matrix time limit reached")
+        } else {
+            None
+        }
+    }
+    pub fn trial_count(&self) -> u64 {
+        self.0
+            .budget
+            .get()
+            .map_or(0, |b| b.checks.load(Ordering::Relaxed))
+    }
+    fn reserve(&self, cmd: &Command) -> io::Result<()> {
+        if let Some(b) = self.0.budget.get() {
+            if let Some(reason) = self.bound_reason() {
+                return Err(io::Error::other(reason));
+            }
+            // One worker issues commands sequentially. Keep the counter
+            // stable when the next reservation would exceed the limit.
+            if cmd.get_args().next().is_some_and(|arg| arg == "check") {
+                if b.checks.load(Ordering::Relaxed) >= b.max {
+                    b.denied.store(true, Ordering::Relaxed);
+                    return Err(io::Error::other("Cargo check limit reached"));
+                }
+                b.checks.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        Ok(())
     }
     pub fn cancel(&self) {
         self.0.cancel.store(true, Ordering::Relaxed);
@@ -186,6 +240,7 @@ pub fn run(
     if run.cancelled() {
         return Err(stop());
     }
+    run.reserve(&cmd)?;
     let started = Instant::now();
     let mut progress = Progress::new(run, purpose, quiet);
     cmd.stdin(std::process::Stdio::null());
@@ -216,11 +271,16 @@ pub fn run(
     let mut ended = None;
     let mut status = None;
     loop {
-        if run.cancelled() || test_timeout.is_some_and(|d| started.elapsed() >= d) {
+        if run.cancelled()
+            || run.bound_reason().is_some()
+            || test_timeout.is_some_and(|d| started.elapsed() >= d)
+        {
             let _ = child.start_kill();
             let _ = child.wait();
             return Err(if run.cancelled() {
                 stop()
+            } else if let Some(reason) = run.bound_reason() {
+                io::Error::other(reason)
             } else {
                 io::Error::new(io::ErrorKind::TimedOut, format!("Tests timed out after {}s. Increase --test-timeout or narrow the test selection.",test_timeout.unwrap().as_secs()))
             });

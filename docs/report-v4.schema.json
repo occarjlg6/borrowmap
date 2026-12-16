@@ -65,6 +65,47 @@
     "cases": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
     "other": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
     "audit": {"type": "boolean"},
+    "audit_gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "package", "file", "line", "col", "title", "category", "check", "reason"],
+        "properties": {
+          "check": {"type":"string"}, "reason":{"type":"string"},
+          "configuration":{"$ref":"#/$defs/configName"}
+        }
+      }
+    },
+    "matrix": {
+      "type":"object",
+      "required":["kind","rows","completed","partial","omitted_count","review_only","cargo_checks","limits"],
+      "properties":{
+        "kind":{"const":"borrowmap-matrix"},
+        "review_only":{"const":true},
+        "completed":{"$ref":"#/$defs/position"},
+        "partial":{"type":"boolean"},
+        "omitted_count":{"$ref":"#/$defs/count"},
+        "cargo_checks":{"$ref":"#/$defs/count"},
+        "limits":{"type":"object","required":["configurations","cargo_checks","seconds"]},
+        "rows":{
+          "type":"array", "minItems":1, "maxItems":16,
+          "items":{
+            "type":"object",
+            "required":["name","status","reason","flags","command","check","cargo_checks"],
+            "properties":{
+              "name":{"$ref":"#/$defs/configName"},
+              "status":{"enum":["complete","failed","skipped","incomplete"]},
+              "cargo_checks":{"$ref":"#/$defs/count"},
+              "flags":{"$ref":"#/$defs/names"},
+              "command":{"type":"string"},
+              "check":{"type":"string"},
+              "tests":{"$ref":"#/properties/tests"},
+              "active_features":{"$ref":"#/$defs/featureSets"}
+            }
+          }
+        }
+      }
+    },
     "examined": {"$ref": "#/$defs/count"},
     "audit_counts": {
       "type": "object",
@@ -129,7 +170,24 @@
     },
     "compiled_packages": {"$ref": "#/$defs/names"}
   },
+  "if":{"required":["matrix"]},
+  "then":{
+    "required":["audit"],
+    "properties":{
+      "audit":{"const":true},
+      "cases":{"items":{"properties":{"fixes":{"items":{
+        "required":["configuration","permission"],
+        "not":{"required":["number"]},
+        "properties":{
+          "permission":{"enum":["review-only","not-offered"]},
+          "tier":{"const":"blocked"},
+          "edits":{"maxItems":0}
+        }
+      }}}}}
+    }
+  },
   "$defs": {
+    "configName":{"type":"string","pattern":"^m[1-9][0-9]*$"},
     "count": {"type": "integer", "minimum": 0},
     "position": {"type": "integer", "minimum": 1},
     "names": {"type": "array", "items": {"type": "string"}},
@@ -206,6 +264,16 @@
         "rendered": {"type": ["string", "null"]},
         "category": {"enum": ["copy", "private", "public"]},
         "guidance": {"type": "string"},
+        "matrix_evidence": {
+          "type":"array",
+          "items":{
+            "type":"object","required":["configuration","result"],
+            "properties":{
+              "configuration":{"$ref":"#/$defs/configName"},
+              "result":{"enum":["compiled","unconfirmed","unsuccessful"]}
+            }
+          }
+        },
         "borrow_hint": {
           "type": "object",
           "required": ["file", "line", "function", "parameter", "type"],
@@ -301,6 +369,12 @@
         "error": {"type": ["null", "string"]},
         "number": {"$ref": "#/$defs/position"},
         "review_id": {"type": "string", "pattern": "^r[1-9][0-9]*$"},
+        "configuration":{"$ref":"#/$defs/configName"},
+        "permission":{"enum":["can-apply","read-first","review-only","not-offered"]},
+        "reasons":{"$ref":"#/$defs/names"},
+        "summary_warning":{"type":["string","null"]},
+        "tests_label":{"type":"string"},
+        "tests_verdict":{"enum":["not-requested","not-run","timeout","feature-mismatch","outside-scope","failed-after","new-failure","incomplete","existing-failures","skipped","none-ran","custom-harness","after-only","passed"]},
         "advisory": {"type": "string"},
         "compiler_proof": {"type": "string"},
         "checked_features": {"$ref": "#/$defs/featureSets"},

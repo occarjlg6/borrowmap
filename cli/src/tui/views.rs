@@ -53,7 +53,8 @@ impl Views {
         }
         if query.chars().any(char::is_control) || !filter::can_save(query) {
             return Err(
-                "Save structured filters only. Remove literal text and report-specific IDs.".into(),
+                "Save structured filters only. Remove literal text, fix IDs and configuration IDs."
+                    .into(),
             );
         }
         Ok(())

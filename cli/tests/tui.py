@@ -83,6 +83,15 @@ class Session:
         self.at = len(self.data)
         os.write(self.master, keys.encode())
 
+    def back(self):
+        # Let the terminal consume Esc before sending another character.
+        # Otherwise the pair can be decoded as an Alt chord. The footer
+        # may stay untouched, so synchronise on the end of the redraw.
+        self.send("\033")
+        assert self.drain(3)
+        while self.drain(.12):
+            pass
+
     def done(self, code, screen=True):
         end = time.monotonic() + 20
         while self.proc.poll() is None and time.monotonic() < end:
@@ -255,6 +264,52 @@ fn main() {
     assert json.loads(report.read_text())["report_id"] == token
     assert main.read_bytes() == new
     print("PASS Ctrl+C stops a live child, preserves previous report and restores terminal")
+
+    with Session(root, "show", **env) as ui:
+        ui.wait("Read first")
+        ui.proc.send_signal(signal.SIGTERM)
+        ui.done(130)
+    print("PASS termination restores cursor, alternate screen and input settings")
+
+    # A private comparison has multiple observations per site. Opening a
+    # saved one must never evaluate the commands printed in the build list.
+    (root / "Cargo.toml").write_text(
+        '[workspace]\n[package]\nname="salute"\nversion="0.1.0"\nedition="2021"\n'
+        '[features]\nremote=[]\n'
+    )
+    body = b'pub fn shared(s:String)->String {s.clone()}\n' + (
+        b'#[cfg(feature="remote")]\npub fn remote(s:String)->String {s.to_owned()}\n'
+        b'#[test]fn unit(){assert_eq!(shared("a".into()),"a");}\nfn main() {}\n'
+    )
+    main.write_bytes(body)
+    run = subprocess.run([BIN, "audit", "--matrix", "--verify-tests", "--offline", "--json"],
+                         cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV, check=True)
+    assert json.loads(run.stdout)["matrix"]["completed"] == 2
+    marker.unlink()
+    with Session(root, "show", size=(115, 34), **env) as ui:
+        ui.wait("M builds")
+        ui.send("M")
+        ui.wait("Configurations")
+        ui.send("remote\r")
+        ui.wait("Recheck this build")
+        ui.send("\033")
+        ui.wait("Configurations")
+        ui.back()
+        ui.send("G")
+        ui.wait("Audit coverage")
+        ui.back()
+        ui.send("T")
+        ui.wait("Test evidence")
+        ui.back()
+        ui.send("/config:m2\r")
+        ui.wait("config:m2")
+        ui.send("a")
+        ui.wait("Cannot apply")
+        ui.back()
+        ui.send("q")
+        ui.done(0)
+    assert not marker.exists() and main.read_bytes() == body
+    print("PASS configuration explorer, gaps, per-build tests and read-only navigation without Cargo")
 
 
 if __name__ == "__main__":

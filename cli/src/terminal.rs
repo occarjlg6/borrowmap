@@ -907,6 +907,40 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
         }
         return;
     }
+    if let Some(rows) = report["matrix"]["rows"].as_array() {
+        let m = &report["matrix"];
+        line(
+            "",
+            &format!(
+                "Configurations · {}/{} completed · {} omitted · {} Cargo checks · review only",
+                m["completed"],
+                rows.len(),
+                m["omitted_count"],
+                m["cargo_checks"]
+            ),
+            "1",
+        );
+        for row in rows {
+            let status = text(&row["status"]);
+            let result = if let Some(problem) = row["problem"].as_str() {
+                clean(problem)
+            } else {
+                format!("{} findings", row["audit_counts"]["findings"])
+            };
+            line(
+                "  ",
+                &format!(
+                    "{}  {status} · {result} · {}",
+                    text(&row["name"]),
+                    text(&row["command"])
+                ),
+                if status == "complete" { "" } else { "33" },
+            );
+        }
+        if m["partial"] == true {
+            line("","Partial comparison. Inspect the incomplete builds before relying on these findings.","33");
+        }
+    }
     let mut seen = BTreeSet::new();
     if opt.summary {
         table(&items, report["application"].is_object());
@@ -1078,7 +1112,11 @@ pub fn saved(view: &crate::engine::Snapshot, opt: &Options) {
             line(
                 "  ",
                 &format!(
-                    "{}:{} · {} · {}",
+                    "{}{}:{} · {} · {}",
+                    site["configuration"]
+                        .as_str()
+                        .map(|s| format!("{} · ", clean(s)))
+                        .unwrap_or_default(),
                     text(&site["file"]),
                     site["line"],
                     text(&site["title"]),

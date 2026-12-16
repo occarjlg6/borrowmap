@@ -80,6 +80,18 @@ impl Options {
         if self.audit {
             v.push("audit".to_owned());
         }
+        if self.matrix {
+            v.push("--matrix".to_owned());
+            for (flag, value) in [
+                ("--max-configs", self.max_configs.map(|n| n as u64)),
+                ("--max-trials", self.max_trials),
+                ("--matrix-timeout", self.matrix_timeout),
+            ] {
+                if let Some(value) = value {
+                    v.extend([flag.into(), value.to_string()]);
+                }
+            }
+        }
         v.push("--plain".into());
         if self.public {
             v.push("--public".into());
@@ -139,6 +151,11 @@ pub(super) struct Options {
     pub test_scope: TestScope,
     pub unit_only: bool,
     pub audit: bool,
+    pub matrix: bool,
+    pub plan: bool,
+    pub max_configs: Option<usize>,
+    pub max_trials: Option<u64>,
+    pub matrix_timeout: Option<u64>,
     pub public: bool,
     pub diff: Option<String>,
     pub request: Option<Request>,
@@ -203,6 +220,33 @@ pub(super) fn parse() -> Result<Options> {
             "report" if topic.is_empty() => {
                 o.report = true;
                 topic = "report";
+            }
+            "--matrix" => o.matrix = true,
+            "--plan" => o.plan = true,
+            s if matches!(
+                s.split('=').next(),
+                Some("--max-configs" | "--max-trials" | "--matrix-timeout")
+            ) =>
+            {
+                let (flag, v) = match a.split_once('=') {
+                    Some((k, v)) => (k, v.to_owned()),
+                    None => (a.as_str(), next(args.next())?),
+                };
+                let max = match flag {
+                    "--max-configs" => 16,
+                    "--max-trials" => 4096,
+                    _ => 3600,
+                };
+                let n = v
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| (1..=max).contains(n))
+                    .ok_or_else(|| format!("Use {flag} with an integer from 1 to {max}."))?;
+                match flag {
+                    "--max-configs" => o.max_configs = Some(n as usize),
+                    "--max-trials" => o.max_trials = Some(n),
+                    _ => o.matrix_timeout = Some(n),
+                }
             }
             "--tui" => o.tui = true,
             "--plain" => o.plain = true,
@@ -334,27 +378,38 @@ pub(super) fn parse() -> Result<Options> {
                     .filter(|n: &u8| *n <= 8)
                     .ok_or("Use a family number from 0 to 8")?
             }
-            "-p" | "--package" | "--target" | "-F" | "--features" | "--exclude" => {
-                o.flags.extend([a.clone(), next(args.next())?])
+            s if spec::SELECTION.split_whitespace().any(|k| s == k) => {
+                if spec::takes_value(s) {
+                    let value = next(args.next())?;
+                    o.flags.extend([a, value]);
+                } else {
+                    o.flags.push(a);
+                }
             }
-            "--workspace"
-            | "--all-features"
-            | "--no-default-features"
-            | "--locked"
-            | "--frozen"
-            | "--offline"
-            | "--all-targets" => o.flags.push(a),
-            s if s.starts_with("--package=")
-                || s.starts_with("--features=")
-                || s.starts_with("--exclude=")
-                || s.starts_with("-F")
+            s if s.starts_with("-F")
                 || s.starts_with("-p")
-                || s.starts_with("--target=") =>
+                || s.split_once('=').is_some_and(|(k, _)| {
+                    spec::takes_value(k) && spec::SELECTION.split_whitespace().any(|f| f == k)
+                }) =>
             {
                 o.flags.push(a)
             }
             _ => return Err(help::unexpected(&a)),
         }
+    }
+    if (o.matrix && !o.audit)
+        || (!o.matrix
+            && (o.plan
+                || o.max_configs.is_some()
+                || o.max_trials.is_some()
+                || o.matrix_timeout.is_some()))
+    {
+        return Err(
+            "Use cargo borrowmap audit --matrix [--plan]. See cargo borrowmap help matrix.".into(),
+        );
+    }
+    if o.plan && (o.open || o.html || o.short || o.summary || o.tui) {
+        return Err("A matrix plan is text or --json only. Omit --plan to run it.".into());
     }
     if o.tui && (o.json || o.short || o.open || o.html || o.summary || o.plain || o.report) {
         return Err("Use one output mode. Remove --tui to print text, JSON or HTML.".into());

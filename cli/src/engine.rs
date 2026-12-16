@@ -10,7 +10,9 @@ pub struct Snapshot {
 }
 impl Snapshot {
     pub fn status(&self) -> i32 {
-        if self.report["audit"] != true && !list(&self.report["cases"]).is_empty() {
+        if self.report["matrix"]["partial"] == true {
+            2
+        } else if self.report["audit"] != true && !list(&self.report["cases"]).is_empty() {
             1
         } else if !list(&self.report["other"]).is_empty() {
             3
@@ -58,7 +60,6 @@ fn first_cause(root: &Path, opt: &Options, report: &Value) {
 }
 
 pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
-    let started = SystemTime::now();
     let original = metadata(start, &opt.run)?;
     opt.resolve_profile(&original)?;
     let root = Path::new(
@@ -72,6 +73,47 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
     let initial = workspace::inventory(root, || opt.run.cancelled()).ok();
     opt.run.checkpoint()?;
 
+    let (mut report, inputs) = if opt.matrix {
+        matrix::execute(start, root, &original, &opt)?
+    } else {
+        analyze_row(start, root, &original, &opt, false)?
+    };
+    if let Some(initial) = &initial {
+        report["input_names"] = json!(initial.names);
+        if inputs.is_empty() {
+            report["input_stamps"] = json!(initial.stamps);
+        }
+    }
+    report["inputs"] = json!(inputs);
+    let warning = apply::publish(root, &mut report, opt.open || opt.html, || {
+        opt.run.checkpoint()?;
+        if let Some(initial) = &initial {
+            if &workspace::inventory(root, || opt.run.cancelled())? != initial {
+                return Err(
+                    "Workspace inputs changed during analysis. Refresh to check the saved files."
+                        .into(),
+                );
+            }
+        }
+        workspace::verify_inputs(root, &inputs)?;
+        opt.run.checkpoint()
+    })?;
+    Ok(Snapshot {
+        root: root.to_owned(),
+        report,
+        warning,
+    })
+}
+
+// Matrix rows share the workspace lock and only publish after merging.
+pub fn analyze_row(
+    start: &Path,
+    root: &Path,
+    original: &Value,
+    opt: &Options,
+    matrix_row: bool,
+) -> Result<(Value, workspace::Inputs)> {
+    let started = SystemTime::now();
     // On Windows a canonical --manifest-path may carry the extended
     // path prefix while Cargo returns an ordinary drive path.
     let relative = match start.strip_prefix(root) {
@@ -86,12 +128,12 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
     };
     let relative = relative.as_path();
     if !opt.short && !opt.json {
-        let start_ctx = lab::Lab::new(root, root, start, &original, &opt);
+        let start_ctx = lab::Lab::new(root, root, start, original, opt);
         let selection = start_ctx.selection(&Value::Null);
         if opt.run.interactive() {
             opt.run.event(runner::Event::Scope(selection));
         } else {
-            terminal::scope(&selection, &opt);
+            terminal::scope(&selection, opt);
         }
     }
     let locked = root
@@ -100,7 +142,8 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
         .is_ok_and(|m| m.is_file());
     // Workspace build scripts and proc macros may write files next to
     // their manifest. Keep those, and unlocked builds, in the private copy.
-    let warm = if locked
+    let warm = if !matrix_row
+        && locked
         && !list(&original["packages"])
             .iter()
             .flat_map(|p| list(&p["targets"]))
@@ -109,14 +152,14 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
                     .iter()
                     .any(|k| k == "custom-build" || k == "proc-macro")
             }) {
-        lab::Lab::new(root, root, start, &original, &opt)
+        lab::Lab::new(root, root, start, original, opt)
             .warm_baseline()
             .ok()
     } else {
         None
     };
     if let Some((report, _, _)) = &warm {
-        first_cause(root, &opt, report);
+        first_cause(root, opt, report);
     }
     let needs_scratch = opt.audit
         || opt.tests
@@ -125,7 +168,7 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
             .is_none_or(|(report, _, _)| !list(&report["cases"]).is_empty());
     let mut retained_units = 0;
     let (scratch, inputs, info, seeded) = if needs_scratch {
-        let (scratch, inputs) = workspace::sync_project(root, &original)?;
+        let (scratch, inputs) = workspace::sync_project(root, original)?;
         if warm.is_some() {
             // A second editor may save between the real check and the mirror.
             // Do not generate patches against offsets from that older input.
@@ -174,7 +217,7 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
         .nth(1)
         .unwrap_or("unknown")
         .to_string();
-    let mut ctx = lab::Lab::new(root, &scratch, &inside, &info, &opt);
+    let mut ctx = lab::Lab::new(root, &scratch, &inside, &info, opt);
     let mut report = match warm {
         Some((mut baseline, _, trace)) => {
             baseline["baseline"] = json!("workspace-locked");
@@ -184,7 +227,7 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
         None => {
             let mut r = ctx.analyze()?;
             r["baseline"] = json!("scratch");
-            first_cause(root, &opt, &r);
+            first_cause(root, opt, &r);
             r
         }
     };
@@ -230,31 +273,7 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
     if let Some(checked) = report["trace"][0]["command"].as_str() {
         report["by"]["check"] = json!(checked);
     }
-    if let Some(initial) = &initial {
-        report["input_names"] = json!(initial.names);
-        if inputs.is_empty() {
-            report["input_stamps"] = json!(initial.stamps);
-        }
-    }
-    report["inputs"] = json!(inputs);
-    let warning = apply::publish(root, &mut report, opt.open || opt.html, || {
-        opt.run.checkpoint()?;
-        if let Some(initial) = &initial {
-            if &workspace::inventory(root, || opt.run.cancelled())? != initial {
-                return Err(
-                    "Workspace inputs changed during analysis. Refresh to check the saved files."
-                        .into(),
-                );
-            }
-        }
-        workspace::verify_inputs(root, &inputs)?;
-        opt.run.checkpoint()
-    })?;
-    Ok(Snapshot {
-        root: root.to_owned(),
-        report,
-        warning,
-    })
+    Ok((report, inputs))
 }
 
 pub fn commit(root: &Path, plan: &apply::Plan, run: &runner::Run) -> Result<()> {
