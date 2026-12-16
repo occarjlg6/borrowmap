@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             ext: ''
           - os: macos-latest
             ext: ''
@@ -52,6 +52,9 @@ jobs:
       - run: python bench/safety/run.py cli/target/release/cargo-borrowmap${{ matrix.ext }}
       - if: runner.os != 'Windows'
         run: python cli/tests/progress.py cli/target/release/cargo-borrowmap
+      - name: Exercise terminal keys, cancellation, offline navigation and restoration
+        if: runner.os != 'Windows'
+        run: python -B cli/tests/tui.py cli/target/release/cargo-borrowmap --panic-probe
       - if: runner.os == 'Linux'
         run: |
           python -B -m unittest discover -s bench/everyday
@@ -80,3 +83,15 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/report" --ignore-scripts --no-audit playwright@1.62.1
           "$RUNNER_TEMP/report/node_modules/.bin/playwright" install --with-deps chromium
           NODE_PATH="$RUNNER_TEMP/report/node_modules" node cli/tests/view.cjs
+      - name: Check a private native ZIP outside the checkout
+        if: github.event.repository.private == true
+        run: python -B .github/scripts/preview.py preview-artifact
+      - name: Save the verified private preview and checksum
+        if: github.event.repository.private == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: borrowmap-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          path: preview-artifact/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
