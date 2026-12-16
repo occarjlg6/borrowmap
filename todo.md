@@ -42,3 +42,11 @@ Once the archives and update process are reliable, assess demand for WinGet, Sco
 **Open · Medium** — Keep results easy to scan. When a fix needs review, use one short line to explain what could change. Put details in `show` and define the status labels in CLI help.
 
 - [ ] In [greeting](cli/README.md#repair-a-moved-string), a user can tell from the terminal alone that fix 3 compiles but prints “done” before “logging”.
+
+## BM-004 · Make terminal review interactive
+
+**Open · High · Recommended before public release**
+
+Evaluate Ratatui for an optional terminal view that keeps the source, selected diff and test results together. Make navigation and the way back visible so developers can compare fixes without memorizing commands.
+
+- [ ] In `greeting`, use the keyboard to compare fixes, see why execution order matters and distinguish zero tests run from passing tests. Preserve plain text and JSON for scripts and CI.
