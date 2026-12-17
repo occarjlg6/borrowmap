@@ -95,6 +95,48 @@ def check(binary, base):
     preview = invoke(binary, "show", first, "--report", report["report_id"])
     assert "m1 · compiled" in preview and "m2 · compiled" in preview
     assert "1 new test failure" in preview and "cargo borrowmap apply" not in preview
+
+    # Simulate a package that would contact a service and another with a
+    # known failing test. These sentinels never leave the temporary project.
+    marker = base / "contacted"
+    excluded = root / "packages/audit/src/lib.rs"
+    path_literal = json.dumps(str(marker), ensure_ascii=False)
+    excluded.write_text(excluded.read_text() + f"""
+#[test] fn contact_service() {{
+    std::fs::write({path_literal}, "contact").unwrap();
+}}
+""")
+    failed = original + '\n#[test] fn existing_failure() { panic!("already failing") }\n'
+    source.write_text(failed)
+    untested = json.loads(invoke(binary, *(s for s in flags if s != "--verify-tests")))
+    assert not marker.exists()
+    assert all("tests" not in row for row in untested["matrix"]["rows"])
+
+    manifest = root / "Cargo.toml"
+    manifest.write_text(manifest.read_text() + """
+[workspace.metadata.borrowmap.tests]
+exclude-packages = ["hub_audit"]
+""")
+    protected = json.loads(invoke(binary, *flags))
+    assert not marker.exists()
+    site, = (c for c in protected["cases"] if c.get("function") == "serial")
+    assert len(protected["matrix"]["rows"]) == len(site["fixes"]) == 2
+    for index, row in enumerate(protected["matrix"]["rows"]):
+        tests = row["tests"]
+        assert tests["protected"] == ["hub_audit"]
+        assert set(tests["ran"]) == packages - {"hub_audit"}
+        assert len(tests["failures"]) == tests["by_kind"]["unit"]["failed"] == 1
+        expected = sum(n for (pkg, _, _), (n, _) in references[index].items() if pkg != "hub_audit")
+        assert tests["passed"] == expected
+        assert any(t["passed"] == t["failed"] == t["ignored"] == 0 for t in tests["targets"])
+        fix, = (f for f in site["fixes"] if f["configuration"] == row["name"])
+        existing, = fix["tests"]["existing_failure_details"]
+        assert "existing_failure" in existing["name"]
+        assert fix["tests"]["new_failures"] == index
+        assert fix["permission"] == "review-only"
+        print(row["name"], expected, "passed, 1 existing failure,",
+              index, "new failures, protected", tests["protected"])
+    assert source.read_text() == failed
     invoke(binary, "clean", "--all")
     assert (root / "target/debug").is_dir() and not (root / "target/borrowmap").exists()
 

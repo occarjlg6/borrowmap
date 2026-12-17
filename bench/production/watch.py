@@ -2,6 +2,7 @@
 
 python3 -B bench/production/watch.py /path/to/cargo-borrowmap
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "cli/tests"))
-from tui import BIN, Session
+from tui import Session
 
 COUNT = 500
 
@@ -31,7 +32,7 @@ def source(revision):
     return "".join(cases)
 
 
-def exercise(base):
+def project(base):
     root = base / "shop"
     (root / "src").mkdir(parents=True)
     (root / "Cargo.toml").write_text(
@@ -39,11 +40,42 @@ def exercise(base):
     )
     main = root / "src/lib.rs"
     main.write_text(source(0))
-    report = root / "target/borrowmap/latest.json"
     env = dict(XDG_STATE_HOME=str(base / "state"), CARGO_NET_OFFLINE="true")
+    return root, main, env
+
+
+def compare(base, prior, current):
+    # Separate, identically generated checkouts avoid sharing state between
+    # versions. Each binary warms its own cache, then the samples alternate.
+    saved = None
+    builds = []
+    for tag, binary in (("before", prior), ("after", current)):
+        root, _, env = project(base / tag)
+        builds.append((tag, binary, root, env))
+    for trial in range(4):
+        for tag, binary, root, env in builds:
+            start = time.monotonic()
+            out = subprocess.run(
+                [binary, "borrowmap", "--json", "--max-family", "0", "--offline"],
+                cwd=root, env={**os.environ, **env}, stdout=subprocess.PIPE, timeout=180,
+            )
+            elapsed = time.monotonic() - start
+            assert out.returncode == 1, out.returncode
+            cases = json.loads(out.stdout)["cases"]
+            assert len(cases) == COUNT and not any(c["fixes"] for c in cases)
+            if saved is None:
+                saved = cases
+            assert cases == saved, "compiler findings changed"
+            print(tag, trial or "cold", f"{elapsed:.3f}s", flush=True)
+
+
+def exercise(base, binary):
+    root, main, env = project(base)
+    report = root / "target/borrowmap/latest.json"
     # Only diagnostics. Keep optional candidate generation out of this timing.
+    argv = [binary, "borrowmap", "--max-family", "0", "--offline"]
     start = time.monotonic()
-    with Session(root, "--max-family", "0", "--offline", size=(120, 36), **env) as ui:
+    with Session(root, argv=argv, size=(120, 36), **env) as ui:
         ui.wait("Findings", 180)
         first = json.loads(report.read_bytes())
         assert len(first["cases"]) == COUNT
@@ -103,7 +135,7 @@ def exercise(base):
         ui.done(1)
         assert main.read_text() == source(16)
     # A fresh job must handle cancellation while rendering an older report.
-    with Session(root, "--max-family", "0", "--offline", size=(120, 36), **env) as ui:
+    with Session(root, argv=argv, size=(120, 36), **env) as ui:
         ui.wait("Findings", 180)
         before = report.read_bytes()
         ui.send("r")
@@ -115,11 +147,21 @@ def exercise(base):
         ui.send("q")
         ui.done(130)
         assert before == report.read_bytes()
-    subprocess.run([BIN, "borrowmap", "clean", "--all"], cwd=root, check=True,
+    subprocess.run([binary, "borrowmap", "clean", "--all"], cwd=root, check=True,
                    env={**os.environ, **env})
     assert not (root / "target").exists()
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run with Python assertions enabled")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--baseline", type=Path, help="also compare an earlier local release binary")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="borrowmap-watch-") as temp:
-        exercise(Path(temp).resolve())
+        folder = Path(temp).resolve()
+        executable = args.binary.resolve(strict=True)
+        if args.baseline:
+            compare(folder, args.baseline.resolve(strict=True), executable)
+        exercise(folder, executable)

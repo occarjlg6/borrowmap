@@ -35,7 +35,9 @@ python3 -B bench/production/matrix.py cli/target/release/cargo-borrowmap
 
 [The matrix check](matrix.py) adds a custom `Clone` implementation to the same workspace. It changes the serial number only with `hub_cli/admin`. Removing the call compiles in both builds. The ordinary build still passes, while the admin build must name the failing unit test.
 
-The script checks that planning leaves the project untouched, then independently runs Cargo for each build. It compares 569 passing tests across 48 targets and 570 across 49 targets, including ignored counts, package names and test kinds. Both versions of the patch must remain available for review with no apply number. Finally it checks that cleanup leaves Cargo's own builds, source and lockfile intact.
+The script checks that planning leaves the project untouched, then independently runs Cargo for each build. It compares 569 passing tests across 48 targets and 570 across 49 targets, including ignored counts, package names and test kinds. Both versions of the patch must remain available for review with no apply number.
+
+A second run adds a known failure and a test that writes a local marker if it runs. The marker must stay absent both when tests are off and when the package is excluded. The check distinguishes targets with zero tests, existing failures and new failures for each build. Finally it checks that cleanup leaves Cargo's own builds, source and lockfile intact.
 
 ## Triage 20 independent failures
 
@@ -114,8 +116,26 @@ Use an idle machine with a release binary. The first command builds a small crat
 ```sh
 python3 -B bench/production/storage.py cli/target/release/cargo-borrowmap
 python3 -B bench/production/storage.py cli/target/release/cargo-borrowmap --serde-json ../json
+python3 -B bench/production/storage.py cli/target/release/cargo-borrowmap --compare-matrix
 ```
 
 The script runs a check, tests, an audit and an audit of up to three configurations. For each job it clears the disposable cache, measures a cold and warm run, then starts low-storage mode from a clean cache. It uses `--offline`, a 900-second matrix budget and a counting `RUSTC_WRAPPER`. The wrapper counts compiler invocations with Rust inputs, including repeated trials. Each line of JSON reports seconds, compiler calls, sampled peak scratch bytes, final scratch bytes, findings and the baseline test summary when requested. Use `--budget N` to try another retention limit.
 
 The harness samples unique logical file bytes roughly every 50 ms and checks the final count against the report. Sampling can miss transient peaks. These numbers exclude normal builds, Cargo’s registry, filesystem metadata and BorrowMap’s reports. The harness requires equal diagnostic titles, fix permissions, compiler outcomes, audit counts, test summaries and matrix statuses across the three profiles. A first run can still use dependencies already cached by the toolchain.
+
+The third command compares two separate verified audits against one two-build matrix on the generated workspace. It records cold and warm timings, compiler invocations, test commands and disk usage. It checks the active features, patches, compiler and test results against the separate audits. The combined report keeps all changes review-only.
+
+## Navigate while Watch checks large files
+
+Run these separately with a release binary. The first requires a POSIX terminal driver and Python 3.10+. It generates 500 borrow conflicts offline, narrows candidate search to family zero, and confirms that this fixture produces no fixes.
+
+```sh
+python3 -B bench/production/watch.py cli/target/release/cargo-borrowmap
+cargo test --release --locked --offline --manifest-path cli/Cargo.toml --bin cargo-borrowmap review_latency -- --ignored --nocapture
+```
+
+The Watch benchmark waits for a changed identifier on a real pseudo-terminal after each of 16 keys. It replaces the source 16 times, verifies that every resulting location belongs to the last save, cancels a recheck, and compares the previous snapshot byte for byte. It also checks that automatic runs skip tests and that cleanup removes the private project's newly created target directory. On Linux it prints peak resident memory for the UI process. Key timings end when the terminal bytes arrive. A desktop terminal's painting time and Cargo child memory are outside these measurements.
+
+Add `--baseline /path/to/previous/cargo-borrowmap` to the Watch command to compare plain JSON runs. It alternates the binaries, measures a cold run and three warm runs apiece, and checks all 500 findings for equality.
+
+The second benchmark uses Ratatui's test backend. It measures indexing and rendering synthetic reports with 5,000 and 10,000 findings, 40 packages and 1,200 targets. Compare results from matching toolchains, builds and machine loads. Neither command needs a production checkout, network or credentials.
