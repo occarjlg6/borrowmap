@@ -108,8 +108,13 @@ def smoke(archive, expected, checksum, version, rev):
         env.pop("CARGO_TARGET_DIR", None)
         if os.name == "nt" and shutil.which("dlltool.exe", path=env["PATH"]):
             raise RuntimeError("Expected a Windows path without dlltool.exe")
-        if Path(shutil.which("cargo-borrowmap", path=env["PATH"]) or "").resolve() != installed:
-            raise RuntimeError("A different executable is shadowing the archive")
+        # A Windows temp directory can still use a short 8.3 spelling and
+        # macOS can expose both /var and /private/var. Compare file identities.
+        found = shutil.which("cargo-borrowmap", path=env["PATH"])
+        if not found:
+            raise RuntimeError("Installed cargo-borrowmap is missing from the test PATH")
+        if not installed.samefile(found):
+            raise RuntimeError(f"{found} shadows the installed executable {installed}")
         def cargo(*args, status=0):
             return run("cargo", *args, cwd=project, env=env, status=status)
         if "cargo-borrowmap " not in cargo("borrowmap", "--version") or "borrowmap audit" not in cargo("help", "borrowmap"):

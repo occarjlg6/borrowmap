@@ -4,6 +4,7 @@ Run with python3 cli/tests/tui.py cli/target/release/cargo-borrowmap
 The rendering tests in Rust cover spatial layout. This suite checks effects,
 raw mode, process cancellation and terminal detection using only the stdlib.
 """
+import faulthandler
 import fcntl
 import json
 import os
@@ -31,6 +32,9 @@ for key in ("CI", "BORROWMAP_UI", "NO_COLOR"):
 class Session:
     def __init__(self, root, *args, size=(86, 26), argv=None, **extra):
         self.master, self.slave = pty.openpty()
+        # Readiness on Darwin can change during a resize or mode change.
+        # A stale notification must not defeat the deadline in wait().
+        os.set_blocking(self.master, False)
         self.original = termios.tcgetattr(self.slave)
         self.data = bytearray()
         self.at = 0
@@ -57,16 +61,28 @@ class Session:
                 self.proc.wait(10)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
-                self.proc.wait()
+                self.proc.wait(10)
         if self.master is not None:
             os.close(self.master)
         os.close(self.slave)
 
     def drain(self, timeout):
         if select.select([self.master], [], [], timeout)[0]:
-            self.data.extend(os.read(self.master, 65536))
+            try:
+                chunk = os.read(self.master, 65536)
+            except BlockingIOError:
+                return False
+            if not chunk:
+                return False
+            self.data.extend(chunk)
             return True
         return False
+
+    def settle(self, quiet=0):
+        deadline = time.monotonic() + 5
+        while self.drain(quiet):
+            if time.monotonic() > deadline:
+                raise AssertionError(("terminal kept redrawing", self.data[-240:]))
 
     def wait(self, text, timeout=60):
         end = time.monotonic() + timeout
@@ -79,10 +95,12 @@ class Session:
                 raise AssertionError((word, self.proc.poll(), ANSI.sub(b"", data)[-1000:]))
 
     def send(self, keys):
-        while self.drain(0):
-            pass
+        self.settle()
         self.at = len(self.data)
-        os.write(self.master, keys.encode())
+        data = keys.encode()
+        assert select.select([], [self.master], [], 3)[1], "terminal input stalled"
+        written = os.write(self.master, data)
+        assert written == len(data), "terminal accepted partial input"
 
     def back(self):
         # Let the terminal consume Esc before sending another character.
@@ -90,15 +108,13 @@ class Session:
         # may stay untouched, so synchronise on the end of the redraw.
         self.send("\033")
         assert self.drain(3)
-        while self.drain(.12):
-            pass
+        self.settle(.12)
 
     def done(self, code, screen=True):
         end = time.monotonic() + 20
         while self.proc.poll() is None and time.monotonic() < end:
             self.drain(0.05)
-        while self.drain(0):
-            pass
+        self.settle()
         assert self.proc.poll() == code, (self.proc.poll(), code, self.data[-300:])
         assert termios.tcgetattr(self.slave) == self.original, "terminal settings leaked"
         assert (ALT in self.data) == screen and (LEAVE in self.data) == screen
@@ -154,8 +170,7 @@ fn main() {
         # A SIGWINCH can overtake input still queued on the PTY. Finish
         # the small-screen turn before sending the second resize.
         ui.send("y")
-        while ui.drain(.12):
-            pass
+        ui.settle(.12)
         assert main.read_bytes() == before
         ui.resize(125, 36)
         ui.wait("y confirm")
@@ -348,8 +363,7 @@ fn main() {
     # particular there is no controlling terminal in this test session.
     with Session(root, "show", **env) as ui:
         ui.wait("Can apply")
-        while ui.drain(.05):
-            pass
+        ui.settle(.05)
         os.close(ui.master)
         ui.master = None
         assert ui.proc.wait(5) == 130
@@ -368,7 +382,8 @@ fn main() {
     )
     main.write_bytes(body)
     run = subprocess.run([BIN, "audit", "--matrix", "--verify-tests", "--offline", "--json"],
-                         cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV, check=True)
+                         cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV,
+                         check=True, timeout=180)
     assert json.loads(run.stdout)["matrix"]["completed"] == 2
     marker.unlink()
     with Session(root, "show", size=(115, 34), **env) as ui:
@@ -389,8 +404,11 @@ fn main() {
         ui.send("/config:m2\r")
         ui.wait("config:m2")
         ui.send("a")
-        ui.wait("e evidence")
+        ui.wait("Inspect only")
         assert b"Cannot apply" not in ui.data
+        ui.send("e")
+        ui.wait("Configurations")
+        ui.back()
         ui.send("q")
         ui.done(0)
     assert not marker.exists() and main.read_bytes() == body
@@ -557,6 +575,8 @@ def check_panic():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(line_buffering=True)
+    faulthandler.dump_traceback_later(240, repeat=True)
     if "--panic-probe" in sys.argv:
         check_panic()
     with tempfile.TemporaryDirectory(prefix="borrowmap-pty-") as temp:
