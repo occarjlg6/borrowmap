@@ -433,3 +433,19 @@ In Check and Audit, put pane numbers in brackets and keep counts after the title
 
 - [ ] Start with two findings in different files. Without typing, select a path and narrow the list to one finding. Verify the equivalent typed query and Tab completion produce the same result.
 - [ ] Check Enter on an empty query with a highlighted suggestion, incomplete input, zero matches and combined filters. Verify cancel restores the previous selection and clearing filters brings back all findings.
+
+## BM-018 · Show when a patch needs manual review before offering Apply
+
+**Proposed · Medium · Terminal usability** · Related to BM-003 and BM-008
+
+**User impact.** In Audit, select a review-only signature change and focus Patch. The footer offers `a apply…`, then pressing it opens “Cannot apply” and repeats the warning. Users can mistake a deliberate safeguard for a failed edit.
+
+- Use the same eligibility decision for the footer, command palette and action handler in Check and Audit. Offer Apply only for eligible targets. Keep marked batches distinct from the current patch.
+- Replace repeated warnings with one short, specific reason beside the diff. For example, “Manual review · Changing this signature can change which method runs.” Offer useful actions such as `e Why` and `y Copy…`. Put technical detail in Evidence or the guide.
+- If someone presses `a` on a review-only suggestion, keep the patch in view and point to the reason inline. Preserve all write safeguards. Passing tests alone cannot unlock a signature audit.
+- Reduce clutter across the review flow. Remove redundant labels and irrelevant shortcuts before adding hints. Keep risks and the way back visible.
+
+### Acceptance checks
+
+- [ ] Switch between review-only, applicable, blocked and marked changes. Verify the advertised action matches its actual target, and a blocked shortcut starts no write or verification job.
+- [ ] Compare narrow and wide terminal captures. A user can see why a change needs review and what to do next without dismissing a dialog or reading the same warning twice.
