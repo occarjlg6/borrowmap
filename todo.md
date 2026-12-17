@@ -312,3 +312,22 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 - [ ] A no-op helper ranks below an actionable change. Moving a conversion into a callee produces no unsupported performance claim. Both findings remain inspectable.
 - [ ] Repeating the same inputs produces the same plan and ordering. Enforce limits on a large feature graph, show omitted rows and prove that cancellation and stale reports cannot overwrite user work. Record cold and warm timings, compiler invocations, test passes and peak disk use against manual runs.
 - [ ] Terminal, HTML and JSON agree on evidence, counts and eligibility. Cover `--plan`, mixed success, partial coverage and zero findings in CLI help, the guide and automated regression tests.
+
+## BM-010 · Reduce and control disk use across workspaces
+
+**Proposed · High · Address before public release**
+
+**User impact.** Developers need to know how much space a run can use, what stays on disk and how to reclaim it safely. Each workspace keeps its own build cache. Tests and feature combinations can leave hundreds of MiB per project, even after returning to ordinary checks.
+
+**Evidence from 0.5.0.** On Linux with `serde_json 1.0.157`, three identical checks each left 28.7 MiB in `target/borrowmap`. Two runs with `--verify-tests` each left 454.4 MiB. During a subsequent audit the scratch directory reached at least 662 MiB, then fell back to about 455 MiB. Repeated checks reused space. These figures illustrate temporary peaks and retained builds on one machine. Measure both separately.
+
+**Proposed changes**
+
+- Show retained and reclaimable space in Ratatui and a proposed `cargo borrowmap cache status` command. Offer `cargo borrowmap clean --dry-run` and a matching workspace-only cleanup action that reports bytes freed and explains the cost of rebuilding.
+- Set a configurable retention budget, evict unused build artifacts between runs and offer a low-storage mode. Warn before expensive work when free space is low. Reuse compatible Cargo artifacts only where trial builds remain isolated.
+- Restrict cleanup to verified BorrowMap scratch paths under the workspace lock. Preserve source, ordinary Cargo builds, saved reports, views, receipts and undo. Refuse unsafe links and concurrent cleanup.
+
+### Acceptance checks
+
+- [ ] Measure peak and retained bytes, cold and warm run times, and rebuilds across repeated checks, tests, audits and feature matrices on small and multi-crate projects. Confirm the cache settles within budget and verification results stay consistent.
+- [ ] Verify that preview and cleanup agree, a second cleanup is harmless, and saved review and undo still work. Cover interrupted runs, low disk space, concurrent sessions and unsafe paths on Linux, macOS and Windows.
