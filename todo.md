@@ -315,30 +315,32 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 
 ## BM-010 · Reduce and control disk use across workspaces
 
-**Proposed · High · Address before public release**
+**Implemented for private testing · High** · [Measurements and safeguards](docs/Review-terminal-storage.md#disk-use-in-an-existing-project) · [Storage controls](cli/README.md#manage-disk-use)
 
 **User impact.** Developers need to know how much space a run can use, what stays on disk and how to reclaim it safely. Each workspace keeps its own build cache. Tests and feature combinations can leave hundreds of MiB per project, even after returning to ordinary checks.
 
 **Evidence from 0.5.0.** On Linux with `serde_json 1.0.157`, three identical checks each left 28.7 MiB in `target/borrowmap`. Two runs with `--verify-tests` each left 454.4 MiB. During a subsequent audit the scratch directory reached at least 662 MiB, then fell back to about 455 MiB. Repeated checks reused space. These figures illustrate temporary peaks and retained builds on one machine. Measure both separately.
 
-**Proposed changes**
+**In the preview**
 
-- Show retained and reclaimable space in Ratatui and a proposed `cargo borrowmap cache status` command. Offer `cargo borrowmap clean --dry-run` and a matching workspace-only cleanup action that reports bytes freed and explains the cost of rebuilding.
-- Set a configurable retention budget, evict unused build artifacts between runs and offer a low-storage mode. Warn before expensive work when free space is low. Reuse compatible Cargo artifacts only where trial builds remain isolated.
+- `K` and `cargo borrowmap cache status` show this workspace’s reclaimable trial cache. Preview with `c` or `cargo borrowmap clean --dry-run`. Confirm with `y` or run `cargo borrowmap clean`. The next check may need to rebuild dependencies.
+- Keep up to 256 MiB of scratch after each run. Set `--cache-mib N` or `BORROWMAP_CACHE_MIB`, or choose `--low-storage` for zero retention. Warn below 512 MiB free. Active builds can exceed the retention budget. Trials reuse compatible artifacts by value.
 - Restrict cleanup to verified BorrowMap scratch paths under the workspace lock. Preserve source, ordinary Cargo builds, saved reports, views, receipts and undo. Refuse unsafe links and concurrent cleanup.
 
 ### Acceptance checks
 
-- [ ] Measure peak and retained bytes, cold and warm run times, and rebuilds across repeated checks, tests, audits and feature matrices on small and multi-crate projects. Confirm the cache settles within budget and verification results stay consistent.
-- [ ] Verify that preview and cleanup agree, a second cleanup is harmless, and saved review and undo still work. Cover interrupted runs, low disk space, concurrent sessions and unsafe paths on Linux, macOS and Windows.
+- [x] Measure peak and retained bytes, cold and warm run times, and rebuilds across repeated checks, tests, audits and feature matrices on small and multi-crate projects. Confirm the cache settles within budget and verification results stay consistent.
+- [x] On Linux, compare preview and removal, repeat cleanup, re-open reports and undo. Exercise cancellation, simulated low space, changed previews, locks, links and migration from a previous build.
+- [ ] Repeat on native macOS and Windows, including junctions on Windows. Exercise real near-full volumes in disposable environments before public release.
 
 ## BM-011 · Open the full BorrowMap guide from Ratatui
 
-**Proposed · Medium · Terminal usability**
+**Implemented for private testing · Medium** · [Guide controls](docs/Terminal.md) · [Validation](docs/Review-terminal-storage.md#security-scope-and-release-gates)
 
-Keep `?` for quick key reminders. Add `H` (Shift+H) to open the full BorrowMap manual in a searchable, scrollable terminal view. Advertise it in quick help and under **Open full guide** in the `Ctrl+P` command palette.
+`?` keeps the quick key reminders. `H` (Shift+H) opens the searchable manual. Quick help lists it, and `Ctrl+P` offers **Open full guide**. Use `Tab` for contents, `/` to search and `b` for the local browser edition.
 
 - Bundle the [crate guide](cli/README.md) used by Rustdoc and reuse the installed version’s Cargo help text. Explain each command, flag and result label with examples, trade-offs and limits. Include the equivalent shell command where useful.
 - Start at the topic for the current screen or selection. For example, on a **Review only** audit finding, explain why automatic application is unavailable and how to inspect the patch. Offer a table of contents, full-text search and an option to open the same guide in the default browser.
-- [ ] Verify offline access from an installed binary outside the BorrowMap checkout. Opening help must never run Cargo, build the user’s project or send project data anywhere.
-- [ ] Verify that `Esc` returns to the same pane, selection, filters, marks and scroll position. Keep the terminal guide usable if the browser cannot open. Test in VS Code and standalone terminals, including typing uppercase H in search fields.
+- [x] Verify offline access from an installed binary outside the BorrowMap checkout. Opening help must never run Cargo, build the user’s project or send project data anywhere.
+- [x] Verify that `Esc` returns to the same pane, selection, filters, marks and scroll position. Keep the terminal guide usable if the browser cannot open. Covered uppercase H as text in search fields and exercised navigation on Linux in a POSIX terminal and the Code OSS integrated terminal.
+- [ ] Repeat in desktop VS Code and standalone terminals on native macOS and Windows, including the OS browser handoff.

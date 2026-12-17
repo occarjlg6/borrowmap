@@ -17,6 +17,12 @@ Open `cli/target/doc/cargo_borrowmap/index.html` or add `--open` to `cargo doc`.
 
 For a personal set of projects run `python3 cli/tutorial.py ../borrowmap-practice` from the repository root. The [extractor](../cli/tutorial.py) requires a new destination. It writes the examples, the guide and the JSON reader. It never runs project code. Each ordinary project has a standalone manifest. The journal and stockroom workspaces supply all their manifests.
 
+## Keep in-app help synchronized
+
+`H` in Ratatui uses the [same Markdown](../cli/README.md) and the [actual CLI help pages](../cli/src/args/help.rs) bundled at compile time. The [reader](../cli/src/guide.rs) also generates the optional script-free browser file. It has no project data input. After changing headings, review the [context mapping](../cli/src/tui/guide.rs) and check every topic has useful opening text. Put copyable commands on their own lines.
+
+Use `python3 -B cli/tests/tui.py cli/target/release/cargo-borrowmap` to exercise the installed interface outside the checkout. The PTY test substitutes a Cargo marker and a failing browser launcher. On a real terminal, verify `?` → `H` → `Tab`, `/` search, `b` browser fallback and `Esc` back to the original selection. In a disposable project try `K` → `c`, then `Esc` to cancel or `y` to clean. Check the [storage benchmark](../bench/production/README.md#measure-cache-retention) before changing retention.
+
 ## Keep examples honest
 
 - Introduce the intended behavior before asking the reader to choose. Describe the risk of at least one plausible alternative. A compiler check is evidence for one configuration.

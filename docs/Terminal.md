@@ -4,7 +4,9 @@ Run `cargo borrowmap` in the same directory where you would run `cargo check`. U
 
 **You can explore without writing your source.** The highlighted border tells you which pane receives the keys. Start with the arrows. `Enter` opens detail, `Esc` backs out one step, `?` shows keys and `q` leaves the main screen. `Ctrl+P` lets you search for an action by name. You can leave without applying a fix.
 
-**The top row names both modes.** `● Check` is the mode you start in. `○ Audit` reviews code that already compiles, and `x` switches. If the check passes there is nothing to repair, so the screen says so and lists what you can do next. **Audit working code** is the first choice. Press `Enter` to take it, or use the arrows to pick another.
+**Read the guide in place.** Press `H` for the topic that matches your selection. On a review-only fix, start with why you can inspect a patch but cannot apply it. Use `Tab` for contents, `/` to search the manual and Cargo help, `Enter` to open a match, and `n` or `N` for the next or previous match. Press `b` inside the guide to request an offline browser copy. `Esc` backs out one level at a time, keeping your selection and marks.
+
+**The top row names both modes.** `● Check` is the mode you start in. `○ Audit` reviews code that already compiles, and `x` switches. After a clean check the first choice is **Audit working code**. If tests failed or none ran when you requested them, open **Test results** with `T` to see what happened. Press `Enter` to take it, or use the arrows to pick another.
 
 [Install or upgrade](../cli/README.md#install) · [All keys](../cli/README.md#find-the-next-action) · [Use plain output](../cli/README.md#terminal-and-help) · [Read the limitations](../cli/README.md#limits-and-local-data)
 
@@ -84,6 +86,20 @@ In this workspace the public edit is marked **Read first**. The terminal require
 - For separate errors, mark compatible choices with Space. `m` shows all marks, including hidden ones. `a` previews the full set. `C` clears it. Reread the plan, since combining patches requires another check.
 - After editing in your editor, `r` rechecks. On a live single-build review, `W` offers compiler checks on save. Project tests stay off until you request them explicitly with `t`. A check can still run build scripts and procedural macros.
 - In a [feature comparison](../cli/README.md#compare-feature-builds), use `M` for sampled builds and `G` for unconfirmed sites. Comparison reports are read-only.
+
+## Read a review-only suggestion
+
+A signature can pass the checks and still be unsuitable for callers outside the selection. Highlight a **Review only** row and press `H` to see why. Press `Esc`, then `p` for the actual patch. In the shell, use `cargo borrowmap show r1` with the ID from the row.
+
+![Contextual guide showing the reason for manual review and the preview command.](guide-review.png)
+
+## Reclaim disk space
+
+Press `K` to check how much of this workspace’s private build cache you can remove. `c` previews the cost. Confirm with `y` or cancel with `Esc`. This keeps reports, source, ordinary Cargo builds and undo. If the cache changed during preview, inspect it again.
+
+The default keeps up to **256 MiB after each run**. Builds and tests may temporarily need more. Use `cargo borrowmap --low-storage` to keep no scratch or choose a [custom budget](../cli/README.md#manage-disk-use). These actions are also in `Ctrl+P` under **Inspect storage** and **Open full guide**.
+
+![Storage for a sample project. The cache is reclaimable while reports and undo stay available.](cache-preview.png)
 
 ## Leave, share or automate
 

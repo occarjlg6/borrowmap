@@ -41,7 +41,8 @@ The first error is deliberate. In the terminal, move down to the third fix. It c
 | Open the latest local snapshot in a browser | `cargo borrowmap report` |
 | Review working code | `cargo borrowmap audit` |
 | Plan a [feature comparison](cli/README.md#compare-feature-builds) | `cargo borrowmap audit --matrix --plan` |
-| Read the help | `cargo help borrowmap` or `cargo borrowmap help filters` |
+| Look up a key or read the manual | `?` for keys, `H` for the searchable offline guide, `cargo help borrowmap` in a shell |
+| Inspect or free [scratch space](cli/README.md#manage-disk-use) | `K` in the terminal or `cargo borrowmap clean --dry-run` to preview |
 
 Supported interactive terminals use Ratatui. CI, pipes, redirection and explicit machine output keep their usual text or JSON. [Offline HTML](cli/README.md#read-the-report) is optional. Use `--html` to export after a new check or `--open` to also launch the browser.
 
@@ -84,6 +85,7 @@ A numbered choice passed the requested checks within their recorded scope. A lab
 ## Project guide
 
 - [CLI reference and troubleshooting](cli/README.md) · [Local data and security](SECURITY.md)
+- [Terminal and storage review](docs/Review-terminal-storage.md) · [Storage measurements](bench/production/README.md#measure-cache-retention)
 - [0.5 decisions, validation and remaining gates](docs/Review-0.5.md) · [Build the offline handbook](docs/Documentation.md#build-the-optional-offline-handbook)
 - [Maintaining the guide and checking the crate](docs/Documentation.md)
 - [Verification model and JSON schema 4](docs/Protocol.md)
