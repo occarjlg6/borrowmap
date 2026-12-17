@@ -4,6 +4,8 @@ Run `cargo borrowmap` in the same directory where you would run `cargo check`. U
 
 **You can explore without writing your source.** The highlighted border tells you which pane receives the keys. Start with the arrows. `Enter` opens detail, `Esc` backs out one step, `?` shows keys and `q` leaves the main screen. `Ctrl+P` lets you search for an action by name. You can leave without applying a fix.
 
+**The top row names both modes.** `● Check` is the mode you start in. `○ Audit` reviews code that already compiles, and `x` switches. If the check passes there is nothing to repair, so the screen says so and lists what you can do next. **Audit working code** is the first choice. Press `Enter` to take it, or use the arrows to pick another.
+
 [Install or upgrade](../cli/README.md#install) · [All keys](../cli/README.md#find-the-next-action) · [Use plain output](../cli/README.md#terminal-and-help) · [Read the limitations](../cli/README.md#limits-and-local-data)
 
 ## Try it without touching a real project
@@ -32,7 +34,11 @@ The fourth attempt is visible so you can tell what was tried. Only the three num
 
 Select **Let log_name borrow name as &str**. Press `p` and step through the patch with `]`. The function will read a string slice and the caller will pass `&user`. Press `a`. Verify the files and both edits, then confirm with `y`. To leave your files alone, press `Esc` at the preview.
 
-Press `r` to recheck. If you applied the borrow, the original error should be gone. Press `q` and try the program.
+Press `r` to recheck. If you applied the borrow, the original error is gone and a short result screen takes its place.
+
+![After the fix the screen reads No borrow or ownership errors. A list offers Audit working code first, then Check again, Watch for changes, Undo the last fix and Details.](clean-check.png)
+
+Press `q` and try the program.
 
 ```sh
 cargo run --offline
