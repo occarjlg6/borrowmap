@@ -182,7 +182,7 @@ pub(super) fn candidates(
         // An unresolved library module or re-export remains potentially public.
         let mut scan = Scan {
             public: true,
-            sites: vec![],
+            ..Scan::default()
         };
         scan.visit_file(&ast);
         let functions = rank::functions(&src);
@@ -246,8 +246,13 @@ pub(super) fn candidates(
             pin["primary"] = json!(true);
             pin["byte_start"] = json!(site.token.byte_range().start);
             pin["byte_end"] = json!(site.token.byte_range().end);
-            let case = json!({"kind":"audit","category":site.category,"code":"Audit","title":site.title,
+            let mut case = json!({"kind":"audit","category":site.category,"code":"Audit","title":site.title,
               "id":format!("{}:{}:{}:Audit",file,at.line,at.column+1),"package":package,"pins":[pin],"fixes":[],"suggestions":[]});
+            let impact = scan.context.get(&site.token.byte_range().start);
+            case["impact"] = json!(impact.map_or("direct", |s| s.0));
+            if let Some((_, reason)) = impact {
+                case["impact_reason"] = json!(reason);
+            }
             let family = if site.category == "copy" { 1 } else { 3 };
             out.push((
                 case,
@@ -264,7 +269,18 @@ pub(super) fn candidates(
             ));
         }
     }
+    // Keep source order within a group. This never changes the compiler
+    // evidence, whether the user may apply a change or how it is checked.
+    out.sort_by_key(|(case, _)| priority(case));
     Ok(out)
+}
+
+pub(crate) fn priority(case: &Value) -> u8 {
+    match case["impact"].as_str() {
+        Some("indirect") => 1,
+        Some("low") => 2,
+        _ => 0,
+    }
 }
 
 struct Site {
@@ -274,9 +290,11 @@ struct Site {
     range: Range<usize>,
     keep: Option<(Range<usize>, bool)>,
 }
+#[derive(Default)]
 struct Scan {
     public: bool,
     sites: Vec<Site>,
+    context: BTreeMap<usize, (&'static str, &'static str)>,
 }
 
 // A probe in the function body cannot tell whether an individual parameter
@@ -304,7 +322,7 @@ impl<'ast> Visit<'ast> for Lifetimes {
 }
 
 impl Scan {
-    fn signature(&mut self, sig: &Signature, vis: &Visibility) {
+    fn signature(&mut self, sig: &Signature, vis: &Visibility, block: &syn::Block) {
         // Public contracts are reviewed separately. Never mutate the
         // signature of a trait implementation or externally linked function.
         let mut conditional = Conditional::default();
@@ -322,6 +340,7 @@ impl Scan {
         };
         let mut times = Lifetimes::default();
         times.visit_signature(sig);
+        let first = self.sites.len();
         let mut offer = |label: &str, token: Span, range: Range<usize>| {
             self.sites.push(Site {
                 title: format!("{} · {label}", sig.ident),
@@ -332,6 +351,16 @@ impl Scan {
             })
         };
         for param in &sig.inputs {
+            if let FnArg::Typed(a) = param {
+                if matches!(a.pat.as_ref(), syn::Pat::Wild(_)) {
+                    if let Type::Reference(r) = a.ty.as_ref() {
+                        if let Some(token) = r.mutability {
+                            self.context.insert(token.span.byte_range().start, ("low",
+                                "The argument is ignored. The signature may match a callback contract."));
+                        }
+                    }
+                }
+            }
             let (lt, mutable) = match param {
                 FnArg::Receiver(r) => {
                     let Some((_, ref lt)) = r.reference else {
@@ -449,25 +478,46 @@ impl Scan {
                 });
             }
         }
+        if block.stmts.is_empty() {
+            for site in &self.sites[first..] {
+                self.context.insert(site.token.byte_range().start, ("low",
+                    "This function has an empty body. Check whether its signature matches a callback."));
+            }
+        }
+    }
+
+    fn arguments<'a>(&mut self, args: impl Iterator<Item = &'a Expr>) {
+        for arg in args {
+            if let Expr::MethodCall(call) = arg {
+                if matches!(
+                    call.method.to_string().as_str(),
+                    "to_owned" | "to_string" | "to_vec" | "into_owned"
+                ) {
+                    self.context.insert(call.method.span().byte_range().start, ("indirect",
+                        "The callee may still convert this argument. Check its implementation before claiming a saving."));
+                }
+            }
+        }
     }
 }
 
 impl<'ast> Visit<'ast> for Scan {
     fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
-        self.signature(&f.sig, &f.vis);
+        self.signature(&f.sig, &f.vis, &f.block);
         self.visit_block(&f.block);
     }
     fn visit_item_impl(&mut self, i: &'ast syn::ItemImpl) {
         for member in &i.items {
             if let syn::ImplItem::Fn(f) = member {
                 if i.trait_.is_none() {
-                    self.signature(&f.sig, &f.vis);
+                    self.signature(&f.sig, &f.vis, &f.block);
                 }
                 self.visit_block(&f.block);
             }
         }
     }
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        self.arguments(call.args.iter());
         let method = call.method.to_string();
         if call.args.is_empty()
             && call.turbofish.is_none()
@@ -487,6 +537,7 @@ impl<'ast> Visit<'ast> for Scan {
         syn::visit::visit_expr_method_call(self, call);
     }
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        self.arguments(call.args.iter());
         if let (Expr::Path(p), Some(Expr::Reference(r))) = (call.func.as_ref(), call.args.first()) {
             let mut parts = p.path.segments.iter().rev();
             if call.args.len() == 1
@@ -545,10 +596,7 @@ mod tests {
             impl Foo { pub(crate) fn read(&mut self){} }
             extern "C" fn linked(t:&mut u32){}
         "#;
-        let mut scan = Scan {
-            public: false,
-            sites: vec![],
-        };
+        let mut scan = Scan::default();
         scan.visit_file(&syntax::parse(src).unwrap());
         let edits = scan
             .sites
@@ -581,10 +629,7 @@ mod tests {
                     _ => x,
                 };
             }"#;
-        let mut scan = Scan {
-            public: false,
-            sites: vec![],
-        };
+        let mut scan = Scan::default();
         scan.visit_file(&syntax::parse(src).unwrap());
         assert_eq!(scan.sites.len(), 3);
         assert!(scan.sites.iter().all(|s| s.category == "copy"));
@@ -594,10 +639,7 @@ mod tests {
     fn copy_candidates_preserve_inner_expression_and_ignore_arguments() {
         let src =
             "fn f(){let s = Arc::clone(&κ,); let t = foo.to_owned(); let u = map.clone(arg);}";
-        let mut scan = Scan {
-            public: false,
-            sites: vec![],
-        };
+        let mut scan = Scan::default();
         scan.visit_file(&syntax::parse(src).unwrap());
         assert_eq!(scan.sites.len(), 2);
         let explicit = &scan.sites[0];

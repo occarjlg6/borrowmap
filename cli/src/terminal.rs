@@ -746,6 +746,9 @@ fn row(f: &Value, readonly: bool) {
 }
 
 fn diagnose(case: &Value, seen: &mut BTreeSet<String>, readonly: bool) {
+    if let Some(why) = case["impact_reason"].as_str() {
+        line("  ", &clean(why), "2");
+    }
     let all = list(&case["fixes"]);
     let options = all
         .iter()
@@ -854,6 +857,9 @@ fn table(items: &[&Value], readonly: bool) {
                 format!("manual · {}", text(&case["title"]))
             };
             line("  ", &format!("{} · {result}", location(primary(case))), "");
+            if let Some(why) = case["impact_reason"].as_str() {
+                line("    ", &clean(why), "2");
+            }
             if !readonly
                 && best.is_some_and(|f| actions::permission(f) == "review-only")
                 && case["guidance"].is_string()

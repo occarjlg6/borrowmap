@@ -259,3 +259,63 @@ pub fn client() -> bool {
         .unwrap()
         .contains("-F remote"));
 }
+
+#[test]
+fn ranking_is_separate_from_permissions_and_keeps_namesakes_distinct() {
+    let source = r#"
+fn callback(_: &mut String) {}
+fn convert(x: impl Into<String>) -> String { x.into() }
+pub fn pass(s: &str) -> String { convert(s.to_owned()) }
+mod left {
+    #[cfg(not(feature="write"))]
+    fn inspect(s:&mut String) -> usize {s.len()}
+    #[cfg(feature="write")]
+    fn inspect(s:&mut String) -> usize {s.push('a'); s.len()}
+}
+mod right {
+    fn inspect(s:&mut String) -> usize {s.len()}
+}
+pub fn direct(s:String) -> String { s.clone() }
+"#;
+    let p = Project::new("write=[]", source);
+    let r = p.audit(&[], 0);
+    let cases = r["cases"].as_array().unwrap();
+    let impacts = cases
+        .iter()
+        .map(|c| c["impact"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(impacts, ["direct", "direct", "direct", "indirect", "low"]);
+    let methods = cases
+        .iter()
+        .filter(|c| c["function"] == "inspect")
+        .collect::<Vec<_>>();
+    assert_eq!(methods.len(), 2);
+    assert_ne!(methods[0]["id"], methods[1]["id"]);
+    assert_eq!(methods[0]["fixes"].as_array().unwrap().len(), 1);
+    assert_eq!(methods[1]["fixes"].as_array().unwrap().len(), 2);
+    assert!(r["audit_gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|g| g["configuration"] == "m2" && g["line"] == 9));
+    assert!(cases[3]["impact_reason"]
+        .as_str()
+        .unwrap()
+        .contains("callee"));
+    assert!(cases[4]["impact_reason"]
+        .as_str()
+        .unwrap()
+        .contains("empty body"));
+    for c in cases {
+        for fix in c["fixes"].as_array().unwrap() {
+            assert_eq!(fix["permission"], "review-only");
+        }
+    }
+    let low = p.run(&["show", "--plain", "--filter", "impact:low"]);
+    let output = String::from_utf8_lossy(&low.stdout);
+    assert!(
+        output.contains("1 of 5") && output.contains("empty body"),
+        "{output}"
+    );
+    assert_eq!(fs::read_to_string(p.0.join("src/lib.rs")).unwrap(), source);
+}

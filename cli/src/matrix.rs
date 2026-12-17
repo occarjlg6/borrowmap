@@ -166,8 +166,9 @@ impl Observations {
         cases.sort_by(|a, b| {
             let by_position =
                 |c: &Value| (c["pins"][0]["line"].as_u64(), c["pins"][0]["col"].as_u64());
-            string(&a["package"])
-                .cmp(string(&b["package"]))
+            lab::audit::priority(a)
+                .cmp(&lab::audit::priority(b))
+                .then_with(|| string(&a["package"]).cmp(string(&b["package"])))
                 .then_with(|| string(&a["pins"][0]["file"]).cmp(string(&b["pins"][0]["file"])))
                 .then_with(|| by_position(a).cmp(&by_position(b)))
         });

@@ -10,6 +10,7 @@ pub const FIELDS: &[&str] = &[
     "path",
     "error",
     "kind",
+    "impact",
     "fix",
     "id",
     "edits",
@@ -212,6 +213,7 @@ impl Index {
             case.add("error", string(&c["code"]));
             case.add("kind", string(&c["kind"]));
             case.add("kind", string(&c["category"]));
+            case.add("impact", string(&c["impact"]));
             case.add("profile", string(&report["selection"]["profile"]));
             case.add("config", string(&c["configuration"]));
             if let Some(base) = report["audit_diff"]["revision"].as_str() {
@@ -285,6 +287,7 @@ impl Index {
                 matches!(
                     field.as_str(),
                     "status"
+                        | "impact"
                         | "eligibility"
                         | "tests"
                         | "test-kind"
@@ -311,7 +314,7 @@ impl Index {
             }
             if matches!(
                 field.as_str(),
-                "target" | "triple" | "profile" | "feature" | "config" | "git"
+                "target" | "triple" | "profile" | "feature" | "config" | "git" | "impact"
             ) && !self.values.contains_key(field.as_str())
             {
                 return Err(format!(
@@ -381,6 +384,7 @@ pub fn can_save(query: &str) -> bool {
 fn standard(field: &str, value: &str) -> bool {
     let allowed=match field {
         "status"=>"verified partial rejected unverified no-verified-fix",
+        "impact"=>"direct indirect low",
         "eligibility"=>"can-apply read-first review-only not-offered none",
         "tests"=>"passed not-requested not-run timeout feature-mismatch outside-scope failed-after new-failure incomplete existing-failures skipped none-ran custom-harness after-only",
         "test-kind"=>"unit integration doc example bench custom",

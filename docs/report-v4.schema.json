@@ -269,6 +269,8 @@
         "omitted_candidates": {"$ref": "#/$defs/count"},
         "rendered": {"type": ["string", "null"]},
         "category": {"enum": ["copy", "private", "public"]},
+        "impact": {"enum": ["direct", "indirect", "low"]},
+        "impact_reason": {"type": "string"},
         "guidance": {"type": "string"},
         "matrix_evidence": {
           "type":"array",

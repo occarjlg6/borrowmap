@@ -338,12 +338,21 @@ pub(super) fn evidence(app: &App) -> Vec<String> {
             "Checked in a batch of {n}. Applying a selection rechecks it."
         )));
     }
+    field(&mut lines, "Priority", &app.current()["impact_reason"]);
     if let Some(rows) = app.current()["matrix_evidence"].as_array() {
         section(&mut lines, "Configurations · M opens all builds");
-        for slice in rows {
+        for build in list(&app.report()["matrix"]["rows"]) {
+            let id = string(&build["name"]);
+            let Some(slice) = rows.iter().find(|row| row["configuration"] == id) else {
+                let status = match string(&build["status"]) {
+                    "complete" => "no probe recorded",
+                    state => state,
+                };
+                lines.push(format!("{id} · {status}"));
+                continue;
+            };
             lines.push(format!(
-                "{} · {} · {}",
-                string(&slice["configuration"]),
+                "{id} · {} · {}",
                 string(&slice["result"]),
                 slice["tests"]
                     .as_str()
