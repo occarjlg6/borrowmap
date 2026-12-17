@@ -404,3 +404,18 @@ In Check and Audit, put pane numbers in brackets and keep counts after the title
 
 - [ ] With two findings, one arrow press moves the entire highlight to the other finding. The counter, source, fixes and patch follow the selection. `Enter` opens that finding’s fixes.
 - [ ] Verify grouping stays clear with color disabled, long paths and narrow terminals.
+
+## BM-016 · Make terminal actions accessible across keyboard layouts
+
+**Proposed · Medium · Terminal usability**
+
+**User impact.** The Patch footer offers `|` for side-by-side view. Some layouts require Option or AltGr to type it, and the terminal may send a modified key that BorrowMap ignores. Today, `Ctrl+P` → `Split or unified diff` offers another route, but searching for “side by side” misses it.
+
+- Review shortcuts across all panes, dialogs and the guide. Give actions bound to symbols such as `|`, `[`, `]`, `/` and `?` a simple letter or navigation key alternative. Keep existing shortcuts as aliases where possible.
+- Show one accessible shortcut per action in the footer. List aliases in help and make palette actions searchable by the words users see on screen.
+- Keep text entry and modifier handling intact. Typing symbols in filters or search must never trigger commands.
+
+### Acceptance checks
+
+- [ ] With US and Spanish layouts, verify split view, change navigation, filtering and help without typing punctuation. Include VS Code on macOS and an AltGr layout on Windows or Linux.
+- [ ] Verify both “side by side” and “split” find the same command. Check that the selected patch stays visible when switching views.
