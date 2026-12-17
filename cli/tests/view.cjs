@@ -300,6 +300,34 @@ async function main() {
     assert.match(await audit.locator('.changes').innerText(), /Public API decision/);
     assert.equal(await audit.locator('.patch,.apply').count(), 0);
     await audit.close();
+    const builds = await open(390, {
+      ...report, audit: true, other: [],
+      cases: [{
+        ...auditCase, impact: 'low', impact_reason: 'This function has an empty body.',
+        matrix_evidence: [
+          {configuration: 'm1', result: 'compiled', review_id: 'r1', tests: 'Tests not requested'},
+          {configuration: 'm2', result: 'unconfirmed', reason: 'Probe absent'},
+        ],
+        fixes: [{...fixes[0], number: null, review_id: 'r1', edits: [], tier: 'blocked',
+          permission: 'review-only', configuration: 'm1', advisory: 'Comparison only'}],
+      }],
+      matrix: {partial: true, omitted_count: 0, rows: [
+        {name:'m1', status:'complete', reason:'Defaults', command:'cargo borrowmap audit'},
+        {name:'m2', status:'complete', reason:'Feature', command:'cargo borrowmap audit -F backend'},
+        {name:'m3', status:'failed', reason:'Unavailable', command:'cargo borrowmap audit -F extra',
+          problem:'<img src=x onerror=alert(1)>'},
+      ]},
+    });
+    await builds.getByText('Evidence by build').click();
+    const evidence = await builds.locator('.changes').innerText();
+    assert.match(evidence, /empty body/);
+    assert.match(evidence, /m1 · compiled · r1 · Tests not requested/);
+    assert.match(evidence, /m2 · unconfirmed · Probe absent/);
+    assert.match(evidence, /m3 · failed/);
+    assert.equal(await builds.locator('.changes img').count(), 0);
+    assert.doesNotMatch(evidence, /borrowmap apply/);
+    await fits(builds);
+    await builds.close();
     const warning = {
       ...fixes[0],
       tier: 'blocked', number: null, review_id: 'r1', edits: [],
