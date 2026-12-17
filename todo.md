@@ -390,3 +390,17 @@ In Check and Audit, put pane numbers in brackets and keep counts after the title
 
 - [ ] Switch between findings with zero, one and several fixes. Pane numbers stay fixed while the counts reflect the selection and active filters.
 - [ ] Verify titles remain unambiguous in narrow terminals and with color disabled.
+
+## BM-015 · Make each finding look like one selectable item
+
+**Proposed · Medium · Terminal usability**
+
+**User impact.** Highlighting only the file location makes the description look like a separate, disabled row. Two findings can look like four choices.
+
+- In Audit, lead with the concrete change, such as `Replace &mut self with &self`. In Check, lead with the diagnostic. Put the function name and source location on the second line.
+- Highlight both lines together. Give each finding one selection marker, indent its details and keep unselected findings readable.
+
+### Acceptance checks
+
+- [ ] With two findings, one arrow press moves the entire highlight to the other finding. The counter, source, fixes and patch follow the selection. `Enter` opens that finding’s fixes.
+- [ ] Verify grouping stays clear with color disabled, long paths and narrow terminals.
