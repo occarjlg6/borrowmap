@@ -58,7 +58,7 @@ pub(super) fn generate(ctx: &mut Lab<'_>, case: &Value, out: &mut Vec<Candidate>
         suspension,
         out,
     };
-    visit.visit_file(&syntax::parse(&src).ok()?);
+    visit.visit_file(ctx.trees.get(&src)?.as_ref());
     Some(())
 }
 struct Idioms<'a> {
@@ -70,7 +70,13 @@ struct Idioms<'a> {
 }
 impl<'a> Visit<'a> for Idioms<'_> {
     fn visit_block(&mut self, block: &'a Block) {
-        if !covers(block, self.at) {
+        if !block
+            .brace_token
+            .span
+            .join()
+            .byte_range()
+            .contains(&self.at)
+        {
             return;
         }
         if let Some(at) = self.suspension {

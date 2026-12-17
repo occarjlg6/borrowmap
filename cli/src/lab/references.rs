@@ -19,7 +19,7 @@ pub(super) fn generate(ctx: &mut Lab<'_>, case: &Value, out: &mut Vec<Candidate>
     let at = conflict["byte_start"].as_u64()? as usize;
     let file = conflict["file"].as_str()?;
     let src = ctx.original(file)?;
-    let ast = syntax::parse(&src).ok()?;
+    let ast = ctx.trees.get(&src)?;
     let mut scan = References {
         code,
         at,

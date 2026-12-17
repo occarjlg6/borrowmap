@@ -19,6 +19,19 @@ struct Guidance {
 }
 
 impl<'a> Visit<'a> for Guidance {
+    fn visit_block(&mut self, block: &'a Block) {
+        // Brace spans are already available from parsing. Only the block
+        // around the reported byte can contribute expressions to this hint.
+        if block
+            .brace_token
+            .span
+            .join()
+            .byte_range()
+            .contains(&self.pos)
+        {
+            syn::visit::visit_block(self, block);
+        }
+    }
     fn visit_expr_struct(&mut self, e: &'a syn::ExprStruct) {
         if e.span().byte_range().contains(&self.pos) {
             self.record = e.path.segments.last().map(|p| p.ident.to_string());
@@ -101,7 +114,7 @@ fn specific(ctx: &mut Lab<'_>, case: &Value) -> Option<String> {
         pos: pin["byte_start"].as_u64()? as usize,
         ..Default::default()
     };
-    g.visit_file(&syntax::parse(&src).ok()?);
+    g.visit_file(ctx.trees.get(&src)?.as_ref());
     if guard.is_some() {
         let binding = g.binding?;
         let line = pins.iter().find(|p| p["role"] == "await")?["line"].as_u64()?;
@@ -230,7 +243,7 @@ pub(super) fn generate(ctx: &mut Lab, case: &Value, out: &mut Vec<Candidate>) {
     let Some(src) = ctx.original(file) else {
         return;
     };
-    let Ok(ast) = syntax::parse(&src) else {
+    let Some(ast) = ctx.trees.get(&src) else {
         return;
     };
     let modern = ctx.supports(file, 86);

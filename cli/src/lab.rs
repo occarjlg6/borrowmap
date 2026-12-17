@@ -217,6 +217,7 @@ pub(crate) struct Lab<'a> {
     opt: &'a Options,
     trace: Vec<Value>,
     sources: BTreeMap<String, Source>,
+    trees: syntax::Trees,
     probes: lens::Probes,
     hashes: BTreeMap<String, String>,
     flags: Vec<String>,
@@ -346,6 +347,7 @@ impl<'a> Lab<'a> {
             package_specs: std::cell::OnceCell::new(),
             trace: vec![],
             sources: BTreeMap::new(),
+            trees: syntax::Trees::default(),
             probes: BTreeMap::new(),
             hashes: BTreeMap::new(),
         }
@@ -598,6 +600,7 @@ impl Lab<'_> {
             .iter_mut()
             .enumerate()
         {
+            self.opt.run.checkpoint()?;
             let pin = primary(case);
             let file = name(&pin["file"]).to_string();
             let start = pin["byte_start"].as_u64().unwrap_or_default() as usize;
@@ -1072,6 +1075,7 @@ impl Lab<'_> {
         let mut numbers = BTreeMap::new();
         let mut review_ids = BTreeMap::new();
         for (i, mut fixes) in results.into_iter().enumerate() {
+            self.opt.run.checkpoint()?;
             let case = &mut report["cases"][i];
             fixes.sort_by_key(|(priority, f)| {
                 (
