@@ -344,3 +344,20 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 - [x] Verify offline access from an installed binary outside the BorrowMap checkout. Opening help must never run Cargo, build the user’s project or send project data anywhere.
 - [x] Verify that `Esc` returns to the same pane, selection, filters, marks and scroll position. Keep the terminal guide usable if the browser cannot open. Covered uppercase H as text in search fields and exercised navigation on Linux in a POSIX terminal and the Code OSS integrated terminal.
 - [ ] Repeat in desktop VS Code and standalone terminals on native macOS and Windows, including the OS browser handoff.
+
+## BM-012 · Leave zero BorrowMap leftovers in a project
+
+**Proposed · High · Privacy and disk use**
+
+**User impact.** After reviewing a project, developers should be able to remove every BorrowMap artifact from the checkout in one command. Today `clean` and `--low-storage` clear scratch but leave reports that can contain source code, lock files and undo data.
+
+**Proposed command** — `cargo borrowmap clean --all` for the current workspace. Keep ordinary `clean` unchanged.
+
+- Preview with `cargo borrowmap clean --all --dry-run`. Show the workspace, total size and what will be lost. Require explicit confirmation before discarding undo history. Applied source changes stay in place.
+- Remove verified BorrowMap scratch, reports, HTML exports, recovery files, markers and locks. Leave no `target/borrowmap/` directory. Remove an empty `target/` only if BorrowMap can prove it created it.
+- Preserve user files, ordinary Cargo builds, other workspaces and settings outside the checkout. Never invoke `cargo clean`. Refuse unsafe paths or concurrent runs. Identify any leftovers and exit unsuccessfully if cleanup is incomplete.
+
+### Acceptance checks
+
+- [ ] Compare the full project tree, including ignored files, before and after a check, audit, HTML export and cleanup. Cover fresh and existing build directories, multi-crate workspaces and interrupted runs.
+- [ ] Verify dry-run and cancellation change nothing, undo loss requires consent, unknown files survive, and a second cleanup creates nothing and reports zero bytes.
