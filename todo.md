@@ -2,9 +2,9 @@
 
 **Current stage · Private preview (0.5.0)**
 
-[What shipped in the preview and what still needs validation](docs/Review-0.5.md) · [Try the terminal](docs/Terminal.md)
+[Current implementation and verification](docs/Production-Readiness-Review.md) · [Earlier 0.5 review](docs/Review-0.5.md) · [Try the terminal](docs/Terminal.md)
 
-Ratatui is the default on supported interactive terminals for private testing. Keep the public rollout gated on real use, native terminal testing and the safety checks below. The CLI guide documents actual behavior. Remaining proposals and unchecked acceptance criteria here are work to evaluate before release.
+Ratatui is the default on supported interactive terminals for private testing. Keep the public rollout gated on real use, native terminal testing and the safety checks below. The [CLI guide](cli/README.md) documents actual behavior. BM-020 supersedes earlier layout sketches. A checked box records a verified outcome in the private build. Remaining proposals and unchecked acceptance criteria here are work to evaluate before release.
 
 Use this file to track proposed improvements before a public release. Keep each item's ID stable as the idea evolves. Record the user impact, evidence, recommended severity, proposed change and how to verify it.
 
@@ -17,7 +17,7 @@ Use this file to track proposed improvements before a public release. Keep each 
 
 ## BM-001 · Install BorrowMap without compiling it from source
 
-**In verification · High** · The [private packaging procedure](docs/Private-preview.md) builds a native archive, checksum and notices. The Linux package passed its isolated install, repair and recovery exercise. Native Windows and macOS runs and independent downloads still need validation.
+**Native archive verification · High** · [Install or upgrade privately](docs/Private-preview.md). The packaging test runs the platform installer outside the checkout and checks hashes, changed archives, repeat installs, Cargo discovery, repair, undo and cleanup. Results and remaining platform checks are in the [readiness review](docs/Production-Readiness-Review.md).
 
 **What happened.** A Windows user ran `cargo install --locked --path ./cli` and hit `error calling dlltool 'dlltool.exe': program not found` while compiling Windows dependencies. This is consistent with a GNU target missing a required tool on `PATH`. The active target was never confirmed.
 
@@ -29,14 +29,14 @@ Prebuilt binaries remove the need to compile BorrowMap itself. Analyzing a proje
 
 ### Acceptance checks
 
-- [ ] Document supported OS and CPU combinations. Package `cargo-borrowmap.exe` on Windows and `cargo-borrowmap` on macOS and Linux.
-- [ ] Document download, checksum verification, user-level installation, upgrade and removal. Include Git Bash and PowerShell commands and guidance for the Windows `dlltool.exe` error.
-- [ ] On Windows with Cargo available and `dlltool.exe` absent from `PATH`, install the archive and run `cargo borrowmap --version` and `cargo help borrowmap` without changing the default Rust toolchain.
-- [ ] On each supported platform, verify the downloaded archive and run it outside the source checkout. In a working Rust environment, reproduce `E0382` in [greeting](cli/README.md#repair-a-moved-string), apply the borrowing fix, run the program and undo the edit.
+- [x] Document supported OS and CPU combinations. Package `cargo-borrowmap.exe` on Windows and `cargo-borrowmap` on macOS and Linux.
+- [x] Document download, checksum verification, user-level installation, upgrade and removal. Include Git Bash and PowerShell commands and guidance for the Windows `dlltool.exe` error.
+- [x] On Windows with Cargo available and `dlltool.exe` absent from `PATH`, install the archive and run `cargo borrowmap --version` and `cargo help borrowmap` without changing the default Rust toolchain.
+- [x] On each supported platform, verify the native archive and run it outside the source checkout. Check the downloaded archive against the build log. In a working Rust environment, reproduce `E0382` in [greeting](cli/README.md#repair-a-moved-string), apply the borrowing fix, run the program and undo the edit.
 
 ## BM-002 · Offer package manager installs
 
-**Proposed · Low · Revisit after BM-001**
+**Evaluated · Low · Revisit after public binary release** · No package manager has been adopted. [Channel decisions and checks](distribution/README.md) cover WinGet, Scoop and Homebrew. A local versioned install allows upgrades and rollback during the private preview.
 
 Once the archives and update process are reliable, assess demand for WinGet, Scoop and Homebrew. Verified downloads would cover the immediate installation need. Each additional channel needs ongoing maintenance.
 
@@ -50,7 +50,7 @@ Once the archives and update process are reliable, assess demand for WinGet, Sco
 
 ## BM-004 · Make Ratatui the primary interactive experience
 
-**Primary in private preview · High** · See the [illustrated workflow](docs/Terminal.md), [supported controls](cli/README.md#review-in-the-terminal) and [evidence and open checks](docs/Review-0.5.md). Linux terminal tests cover the keyboard workflow. Native macOS and Windows sessions and observed first-time use remain public release gates.
+**Primary in private preview · High** · [Two-pane workflow](docs/Terminal.md) · [Keys and filters](cli/README.md#review-in-the-terminal) · [Release checks](docs/Production-Readiness-Review.md). BM-020 replaces the original layout. HTML is an optional export.
 
 ### Product decision
 
@@ -190,14 +190,14 @@ path:"crates/shared types/**" eligibility:review-only
 ### Acceptance checks
 
 - [ ] With Lazygit absent, start a check and an audit from supported terminals on macOS, Linux and Windows. Verify default mode, explicit plain mode, CI, redirected input and output, help, JSON parsing, exit codes and terminal restoration after interruption.
-- [ ] Complete the full review workflow using only the keyboard on unrelated single-crate and multi-crate projects. Follow a cross-file diagnostic, compare two fixes, inspect tests, return to the same selection, preview, apply, undo and recheck without opening a browser.
-- [ ] Exercise narrow and wide layouts, resizing during a diff, long paths, Unicode, keyboard-only navigation, reduced color, a clean project, no verified fix, failed analysis and empty search. The active pane, next action and way back stay discoverable.
-- [ ] Validate filter composition, quoted paths, exclusions, same-alternative and same-configuration matching, missing evidence, malformed queries, saved views, clear-all and stable selection. Confirm that filtering never starts Cargo or hides a selected patch’s risks.
-- [ ] Compare outcomes against plain CLI and JSON for individual and grouped changes, partial checks, conflicting edits, public API risks, stale reports and review-only candidates. Changing sort order or refreshing a report must never redirect an action to a different patch.
-- [ ] Distinguish zero tests from successful execution in a workspace with hundreds of unit, integration and documentation tests. Cover existing failures, a new failure, missing tests, policy exclusions, timeouts and interrupted verification. No unrequested test run occurs during navigation or refresh.
-- [ ] Exercise multi-file apply and undo with unrelated and overlapping local edits, a replaced report and an interrupted operation. Confirm that each UI action respects the CLI’s write and recovery safeguards.
-- [ ] Measure a large report during background analysis and repeated file saves. Publish the benchmark fixture, environment and latency results. Verify cancellation, stale-event handling, bounded resource use and recovery after rapid edits.
-- [ ] Export and reopen a saved report offline with no new analysis. Verify full and filtered views, browser-launch failure, stale snapshot labeling and redaction of embedded data. Check that the normal terminal workflow still works with no HTML file.
+- [x] Complete the full review workflow using only the keyboard on unrelated single-crate and multi-crate projects. Follow a cross-file diagnostic, compare two fixes, inspect tests, return to the same selection, preview, apply, undo and recheck without opening a browser.
+- [x] Exercise narrow and wide layouts, resizing during a diff, long paths, Unicode, keyboard-only navigation, reduced color, a clean project, no verified fix, failed analysis and empty search. The active pane, next action and way back stay discoverable.
+- [x] Validate filter composition, quoted paths, exclusions, same-alternative and same-configuration matching, missing evidence, malformed queries, saved views, clear-all and stable selection. Confirm that filtering never starts Cargo or hides a selected patch’s risks.
+- [x] Compare outcomes against plain CLI and JSON for individual and grouped changes, partial checks, conflicting edits, public API risks, stale reports and review-only candidates. Changing sort order or refreshing a report must never redirect an action to a different patch.
+- [x] Distinguish zero tests from successful execution in a workspace with hundreds of unit, integration and documentation tests. Cover existing failures, a new failure, missing tests, policy exclusions, timeouts and interrupted verification. No unrequested test run occurs during navigation or refresh.
+- [x] Exercise multi-file apply and undo with unrelated and overlapping local edits, a replaced report and an interrupted operation. Confirm that each UI action respects the CLI’s write and recovery safeguards.
+- [x] Measure a large report during background analysis and repeated file saves. Publish the benchmark fixture, environment and latency results. Verify cancellation, stale-event handling, bounded resource use and recovery after rapid edits.
+- [x] Export and reopen a saved report offline with no new analysis. Verify full and filtered views, browser-launch failure, stale snapshot labeling and redaction of embedded data. Check that the normal terminal workflow still works with no HTML file.
 - [ ] Before a public launch, observe first-time and experienced Rust developers on unfamiliar projects. Record wrong selections, navigation dead ends, misread test evidence and time to a correctly reviewed change. Resolve any path to unintended edits or misleading verification claims.
 
 ## BM-005 · Open the saved report in the default browser
@@ -211,7 +211,7 @@ In VS Code, Cmd-clicking the HTML path can open the report as source. Make `carg
 
 ## BM-006 · Set up borrowmap.sh on Cloudflare
 
-**Open · High · Recommended before public release**
+**Staged locally · High · Public release decision required** · The [distribution kit](distribution/README.md) prepares a Cloudflare Pages site, install instructions and checksum-pinned POSIX and PowerShell installers. Preview installers accept local archives. Public hosting, release files and DNS remain unchanged.
 
 `borrowmap.sh` is registered with Cloudflare. Give users one place to install BorrowMap without compiling it locally. Keep preview builds private until release.
 
@@ -223,7 +223,7 @@ In VS Code, Cmd-clicking the HTML path can open the report as source. Make `carg
 
 **Evaluated · Medium** · Keep [one shared command vocabulary](cli/src/args/spec.rs) and the current parser in 0.5. Bash and Zsh adapters complete commands through Cargo. Revisit `clap` when the validation rules or number of adapters outgrow that table.
 
-Continue testing help, parsing and completions together as commands grow. Explore using `clap` for parsing, validation and help, and `clap_complete` for Tab suggestions. Shell integration is still needed for `cargo borrowmap un` to complete to `undo`.
+Continue testing help, parsing and completions together as commands grow. The [interactive check](bench/production/completions.py) presses Tab in Bash and Zsh, including `cargo borrowmap un` → `undo`. Even with `clap` and `clap_complete`, the shell must load a completion adapter.
 
 - [x] Weigh clearer errors and simpler maintenance against build time and binary size. Preserve existing commands, Cargo flag forwarding after `--`, exit codes and scripts.
 
@@ -234,12 +234,12 @@ Continue testing help, parsing and completions together as commands grow. Explor
 In `serde_json`, changing the private method `f64_from_parts` from `&mut self` to `&self` compiled and 244 tests passed before and after the edit. BorrowMap still showed “Review only · r1” and “0 applicable”, leaving the developer to reproduce the patch manually.
 
 - [ ] Define and validate a criterion that detects changed method dispatch and other observable effects before considering a numbered private signature edit. Support dry run, apply and undo. Require explicit confirmation for public API changes and warn about downstream callers outside the workspace.
-- [ ] Block application on new test failures. Keep incomplete verification review-only. In the CLI and HTML report, explain the reason and the next step. Offer **Copy apply command** when eligible.
-- [ ] Test a feature-gated method like `f64_from_parts` with and without `float_roundtrip`. Show which configurations were checked.
+- [x] Block application on new test failures. Keep incomplete verification review-only. In the CLI and HTML report, explain the reason and the next step. Offer **Copy apply command** when eligible.
+- [x] Test a feature-gated method like `f64_from_parts` with and without `float_roundtrip`. Show which configurations were checked.
 
 ## BM-009 · Audit multiple Cargo configurations and rank findings by usefulness
 
-**Read-only comparison in private preview · High** · [The sampled feature comparison](cli/README.md#compare-feature-builds) covers planning, bounded trials, per-row checks, gaps and review-only patches. Use the remaining design below for follow-up work. In particular, there is no automatic multi-row apply, exhaustive build search or combined-patch safety claim.
+**Read-only comparison in private preview · High** · [Feature comparison guide](cli/README.md#compare-feature-builds). Plans include provisional test costs and uncovered conditions. The report distinguishes physical sites from attempts, ranks impact separately from permission, and shows test results by build. [Independent Cargo comparison](bench/production/README.md#catch-a-regression-in-one-of-two-builds). Grouped recommendations and write access across builds remain gated on proof of identity, combined verification and recovery.
 
 ### Problem and outcome
 
@@ -303,15 +303,15 @@ cargo borrowmap audit --matrix --profile ci --diff HEAD --json
 
 Use small, dependency-light fixtures with known expected outcomes. Compare the matrix against independent Cargo runs on the same source revision.
 
-- [ ] A crate with complementary feature gates exposes both implementations across rows. An all-features run alone misses the negative branch. A third, unconditional finding appears once with evidence from both rows.
-- [ ] Two unrelated methods with the same name stay separate. A pair of conditional implementations where only one permits shared access produces no unsafe combined recommendation.
-- [ ] A mixed workspace exercises optional dependency forwarding, identical feature names in different members, a feature-gated binary, excluded packages and downstream callers. A failing consumer blocks the affected patch.
-- [ ] A defaults-disabled library, incompatible feature pair, unavailable cross target and unresolved custom condition yield distinct, actionable results. Other valid rows finish.
-- [ ] Two edits that pass separately but fail together never receive a combined apply command. A regression in a single configuration remains visible even when all other rows pass.
-- [ ] A workspace with hundreds of unit, integration and documentation tests preserves per-row counts, exclusions, zero-test cases and existing failures. Without verification no project tests execute. With verification, a timeout or missing runner cannot appear as a pass.
-- [ ] A no-op helper ranks below an actionable change. Moving a conversion into a callee produces no unsupported performance claim. Both findings remain inspectable.
-- [ ] Repeating the same inputs produces the same plan and ordering. Enforce limits on a large feature graph, show omitted rows and prove that cancellation and stale reports cannot overwrite user work. Record cold and warm timings, compiler invocations, test passes and peak disk use against manual runs.
-- [ ] Terminal, HTML and JSON agree on evidence, counts and eligibility. Cover `--plan`, mixed success, partial coverage and zero findings in CLI help, the guide and automated regression tests.
+- [x] A crate with complementary feature gates exposes both implementations across rows. An all-features run alone misses the negative branch. A third, unconditional finding appears once with evidence from both rows.
+- [x] Two unrelated methods with the same name stay separate. A pair of conditional implementations where only one permits shared access produces no unsafe combined recommendation.
+- [x] A mixed workspace exercises optional dependency forwarding, identical feature names in different members, a feature-gated binary, excluded packages and downstream callers. A failing consumer blocks the affected patch.
+- [x] A defaults-disabled library, incompatible feature pair, unavailable cross target and unresolved custom condition yield distinct, actionable results. Other valid rows finish.
+- [x] Two edits that pass separately but fail together never receive a combined apply command. A regression in a single configuration remains visible even when all other rows pass.
+- [x] A workspace with hundreds of unit, integration and documentation tests preserves per-row counts, exclusions, zero-test cases and existing failures. Without verification no project tests execute. With verification, a timeout or missing runner cannot appear as a pass.
+- [x] A no-op helper ranks below an actionable change. Moving a conversion into a callee produces no unsupported performance claim. Both findings remain inspectable.
+- [x] Repeating the same inputs produces the same plan and ordering. Enforce limits on a large feature graph, show omitted rows and prove that cancellation and stale reports cannot overwrite user work. Record cold and warm timings, compiler invocations, test passes and peak disk use against manual runs.
+- [x] Terminal, HTML and JSON agree on evidence, counts and eligibility. Cover `--plan`, mixed success, partial coverage and zero findings in CLI help, the guide and automated regression tests.
 
 ## BM-010 · Reduce and control disk use across workspaces
 
@@ -331,7 +331,9 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 
 - [x] Measure peak and retained bytes, cold and warm run times, and rebuilds across repeated checks, tests, audits and feature matrices on small and multi-crate projects. Confirm the cache settles within budget and verification results stay consistent.
 - [x] On Linux, compare preview and removal, repeat cleanup, re-open reports and undo. Exercise cancellation, simulated low space, changed previews, locks, links and migration from a previous build.
-- [ ] Repeat on native macOS and Windows, including junctions on Windows. Exercise real near-full volumes in disposable environments before public release.
+- [x] Check cache preview, cleanup, ordinary build integrity and link refusal on macOS and Windows, including [Windows directory junctions](cli/tests/native.py).
+- [x] Test HTML replacement, Apply and Undo with [child-only file limits and a full disposable Linux filesystem](bench/production/README.md#interrupt-output-without-filling-a-disk). Verify file contents after each refusal and recovery after freeing space.
+- [ ] Repeat the Linux out-of-space tests on disposable macOS and Windows volumes before public release.
 
 ## BM-011 · Open the full BorrowMap guide from Ratatui
 
@@ -347,11 +349,11 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 
 ## BM-012 · Leave zero BorrowMap leftovers in a project
 
-**Proposed · High · Privacy and disk use**
+**Implemented for private testing · High** · [Preview and cleanup](cli/README.md#manage-disk-use) · [Tree, recovery and interruption tests](cli/tests/storage.rs). Cleanup checks local receipts, file hashes, directory identity and the workspace lock. The command leaves unrecognized files alone and explains why cleanup stopped.
 
-**User impact.** After reviewing a project, developers should be able to remove every BorrowMap artifact from the checkout in one command. Today `clean` and `--low-storage` clear scratch but leave reports that can contain source code, lock files and undo data.
+**User impact.** After reviewing a project, developers should be able to remove every BorrowMap artifact from the checkout in one command. Ordinary `clean` and `--low-storage` clear scratch but leave reports that can contain source code, lock files and undo data.
 
-**Proposed command** — `cargo borrowmap clean --all` for the current workspace. Keep ordinary `clean` unchanged.
+**Command** · `cargo borrowmap clean --all` for the current workspace. Keep ordinary `clean` unchanged.
 
 - Preview with `cargo borrowmap clean --all --dry-run`. Show the workspace, total size and what will be lost. Require explicit confirmation before discarding undo history. Applied source changes stay in place.
 - Remove verified BorrowMap scratch, reports, HTML exports, recovery files, markers and locks. Leave no `target/borrowmap/` directory. Remove an empty `target/` only if BorrowMap can prove it created it.
@@ -359,12 +361,12 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 
 ### Acceptance checks
 
-- [ ] Compare the full project tree, including ignored files, before and after a check, audit, HTML export and cleanup. Cover fresh and existing build directories, multi-crate workspaces and interrupted runs.
-- [ ] Verify dry-run and cancellation change nothing, undo loss requires consent, unknown files survive, and a second cleanup creates nothing and reports zero bytes.
+- [x] Compare the full project tree, including ignored files, before and after a check, audit, HTML export and cleanup. Cover fresh and existing build directories, multi-crate workspaces and interrupted runs.
+- [x] Verify dry-run and cancellation change nothing, undo loss requires consent, unknown files survive, and a second cleanup creates nothing and reports zero bytes.
 
 ## BM-013 · Remember recurring confirmations across the terminal UI
 
-**Proposed · Medium · Terminal usability**
+**Implemented for private testing · Medium** · Shift+Y remembers only the current action for this workspace and build scope. Use `R` or the command palette to reset. [Terminal replay](cli/tests/tui.py) · [Confirmation receipts](cli/src/apply/consent.rs).
 
 **User impact.** Developers repeating the same action in a trusted workspace should be able to skip its confirmation next time. Use one consistent shortcut across eligible prompts, including switching to Check or Audit and starting Watch.
 
@@ -375,41 +377,41 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 
 ### Acceptance checks
 
-- [ ] Verify the shortcut across multiple prompts and after restart. Remembering Watch leaves Audit and other workspaces unaffected. Choosing `y` or `Esc` saves nothing.
-- [ ] Verify reset and changed scope bring the prompt back, protected actions still require consent, and no preference files appear in the project.
+- [x] Verify the shortcut across multiple prompts and after restart. Remembering Watch leaves Audit and other workspaces unaffected. Choosing `y` or `Esc` saves nothing.
+- [x] Verify reset and changed scope bring the prompt back, protected actions still require consent, and no preference files appear in the project.
 
 ## BM-014 · Distinguish pane numbers from result counts
 
-**Proposed · Medium · Terminal usability**
+**Implemented for private testing · Medium** · Pane titles now use names. Findings count issues. The Inspector shows a position for multiple choices and a separate apply number or review ID.
 
-**User impact.** When the selected finding has one suggestion, `2 Fixes · 1 review only` makes it look as though a second fix is missing.
+**Original issue.** When the selected finding has one suggestion, `2 Fixes · 1 review only` makes it look as though a second fix is missing.
 
 In Check and Audit, keep counts after the title, as in `Findings · 1 of 2`. If a pane has a numeric shortcut, put it in brackets, as in `[1] Findings · 1 of 2`. Follow the two-pane layout in BM-020. Keep the distinction visible without color or extra instructions.
 
 ### Acceptance checks
 
-- [ ] Switch between findings with zero, one and several fixes. Any pane shortcuts stay fixed while counts reflect the selection and active filters.
-- [ ] Verify titles remain unambiguous in narrow terminals and with color disabled.
+- [x] Switch between findings with zero, one and several fixes. Any pane shortcuts stay fixed while counts reflect the selection and active filters.
+- [x] Verify titles remain unambiguous in narrow terminals and with color disabled.
 
 ## BM-015 · Make each finding look like one selectable item
 
-**Proposed · Medium · Terminal usability**
+**Implemented for private testing · Medium** · One highlight covers the entire finding, even when the title, function and file need separate lines. Audit names the proposed change.
 
-**User impact.** Highlighting only the file location makes the description look like a separate, disabled row. Two findings can look like four choices.
+**Original issue.** Highlighting only the file location makes the description look like a separate, disabled row. Two findings can look like four choices.
 
 - In Audit, lead with the concrete change, such as `Replace &mut self with &self`. In Check, lead with the diagnostic. Put the function name and source location on the second line.
 - Highlight both lines together. Give each finding one selection marker, indent its details and keep unselected findings readable.
 
 ### Acceptance checks
 
-- [ ] With two findings, one arrow press moves the entire highlight to the other finding. The counter, source, fixes and patch follow the selection. `Enter` opens that finding’s fixes.
-- [ ] Verify grouping stays clear with color disabled, long paths and narrow terminals.
+- [x] With two findings, one arrow press moves the entire highlight to the other finding. The counter, source, fixes and patch follow the selection. `Enter` opens the Inspector for that finding.
+- [x] Verify grouping stays clear with color disabled, long paths and narrow terminals.
 
 ## BM-016 · Make terminal actions accessible across keyboard layouts
 
-**Proposed · Medium · Terminal usability**
+**Implemented for private testing · Medium** · Use `l` for split view, `n` and `N` to move, `F` to type a filter, `f` for the picker, `L` for keys and `H` for the manual. Existing aliases remain available. [Keyboard and text-entry tests](cli/src/tui/tests.rs) cover terminal events. Physical layout checks remain open.
 
-**User impact.** The Patch footer offers `|` for side-by-side view. Some layouts require Option or AltGr to type it, and the terminal may send a modified key that BorrowMap ignores. Today, `Ctrl+P` → `Split or unified diff` offers another route, but searching for “side by side” misses it.
+**Original issue.** The Patch footer offered `|` for side-by-side view. Some layouts require Option or AltGr to type it, and the terminal may send a modified key. The command palette offered `Split or unified diff`, but searching for “side by side” missed it.
 
 - Review shortcuts across all panes, dialogs and the guide. Give actions bound to symbols such as `|`, `[`, `]`, `/` and `?` a simple letter or navigation key alternative. Keep existing shortcuts as aliases where possible.
 - Show one accessible shortcut per action in the footer. List aliases in help and make palette actions searchable by the words users see on screen.
@@ -418,27 +420,27 @@ In Check and Audit, keep counts after the title, as in `Findings · 1 of 2`. If 
 ### Acceptance checks
 
 - [ ] With US and Spanish layouts, verify split view, change navigation, filtering and help without typing punctuation. Include VS Code on macOS and an AltGr layout on Windows or Linux.
-- [ ] Verify both “side by side” and “split” find the same command. Check that the selected patch stays visible when switching views.
+- [x] Verify both “side by side” and “split” find the same command. Check that the selected patch stays visible when switching views.
 
 ## BM-017 · Audit filter behavior and make selection clear
 
-**Proposed · Medium · Terminal usability**
+**Implemented for private testing · Medium** · [Filter walkthrough](docs/Terminal.md#work-through-a-larger-report). Move through fields and values with arrows and Enter. The picker previews matches. In the query editor, Enter accepts suggestions, Esc restores and Ctrl+U clears.
 
-**User impact.** In `/` → **Filter findings**, a highlighted field looks selected. Pressing Enter with an empty query closes the dialog and leaves every finding visible. Users can reasonably conclude that filters only work when they type.
+**Original issue.** In `/` → **Filter findings**, a highlighted field looks selected. Pressing Enter with an empty query closes the dialog and leaves every finding visible. Users can reasonably conclude that filters only work when they type.
 
 - Reproduce this in Check and Audit. Compare the query editor (`/`) with the field and value picker (`f`). Trace what the arrows highlight, what Tab inserts, what Enter applies and what Esc restores.
 - Make the no-typing path easy to find. Use short hints to distinguish suggestions from active filters and show how many findings match. Investigate any mismatch between the preview, applied results and selected patch.
 
 ### Acceptance checks
 
-- [ ] Start with two findings in different files. Without typing, select a path and narrow the list to one finding. Verify the equivalent typed query and Tab completion produce the same result.
-- [ ] Check Enter on an empty query with a highlighted suggestion, incomplete input, zero matches and combined filters. Verify cancel restores the previous selection and clearing filters brings back all findings.
+- [x] Start with two findings in different files. Without typing, select a path and narrow the list to one finding. Verify the equivalent typed query and Tab completion produce the same result.
+- [x] Check Enter on an empty query with a highlighted suggestion, incomplete input, zero matches and combined filters. Verify cancel restores the previous selection and clearing filters brings back all findings.
 
 ## BM-018 · Show when a patch needs manual review before offering Apply
 
-**Proposed · Medium · Terminal usability** · Related to BM-003 and BM-008
+**Implemented for private testing · Medium** · Manual review shows a short reason and offers evidence or copy. An unavailable Apply leaves the patch open. Marked edits have their own preview and targets. [Examples](docs/Terminal.md#read-a-review-only-suggestion).
 
-**User impact.** In Audit, select a review-only signature change and focus Patch. The footer offers `a apply…`, then pressing it opens “Cannot apply” and repeats the warning. Users can mistake a deliberate safeguard for a failed edit.
+**Original issue.** In Audit, select a review-only signature change and focus Patch. The footer offers `a apply…`, then pressing it opens “Cannot apply” and repeats the warning. Users can mistake a deliberate safeguard for a failed edit.
 
 - Use the same eligibility decision for the footer, command palette and action handler in Check and Audit. Offer Apply only for eligible targets. Keep marked batches distinct from the current patch.
 - Replace repeated warnings with one short, specific reason beside the diff. For example, “Manual review · Changing this signature can change which method runs.” Offer useful actions such as `e Why` and `y Copy…`. Put technical detail in Evidence or the guide.
@@ -447,27 +449,27 @@ In Check and Audit, keep counts after the title, as in `Findings · 1 of 2`. If 
 
 ### Acceptance checks
 
-- [ ] Switch between review-only, applicable, blocked and marked changes. Verify the advertised action matches its actual target, and a blocked shortcut starts no write or verification job.
-- [ ] Compare narrow and wide terminal captures. A user can see why a change needs review and what to do next without dismissing a dialog or reading the same warning twice.
+- [x] Switch between review-only, applicable, blocked and marked changes. Verify the advertised action matches its actual target, and a blocked shortcut starts no write or verification job.
+- [x] Compare narrow and wide terminal captures. A user can see why a change needs review and what to do next without dismissing a dialog or reading the same warning twice.
 
 ## BM-019 · Show progress in the existing terminal footer
 
-**Proposed · Medium · Terminal usability** · Related to BM-004
+**Implemented for private testing · Medium** · [Stage progress](cli/src/runner/stage.rs) counts completed work. Only comparable, stable trials get a remaining-time estimate. Unknown totals use activity and elapsed time.
 
-**User impact.** Elapsed time alone gives little sense of how much work remains during a long audit.
+**Original issue.** Elapsed time alone gives little sense of how much work remains during a long audit.
 
 - Reuse the current status line. For a stage with a known total, show a compact bar and completed work, for example `Audit  ━━━━━━────  12/20 checks  ~8s left`. Estimate time only when comparable work has run at a consistent pace. Scope the estimate to the displayed stage.
 - When the total is unknown, show a small activity indicator, stage and elapsed time. Never invent a percentage or countdown. Preserve cancellation and disk warnings, and remove the indicator when work ends.
 
 ### Acceptance checks
 
-- [ ] Exercise known and unknown totals, uneven trials, stage changes and cancellation. Verify a new run starts fresh and the footer stays readable in a narrow terminal without adding rows.
+- [x] Exercise known and unknown totals, uneven trials, stage changes and cancellation. Verify a new run starts fresh and the footer stays readable in a narrow terminal without adding rows.
 
 ## BM-020 · Declutter review with Findings and one Inspector
 
-**Proposed · High · Primary UX priority for the next preview** · Coordinates BM-004 and BM-014 through BM-019
+**Implemented for private testing · High** · [Before and after](docs/Production-Readiness-Review.md) · [Try the Inspector](docs/Terminal.md). Findings and Inspector share the terminal. Check starts with the source and Audit with the proposed change. Narrow terminals show one view at a time.
 
-**User impact.** One Audit suggestion can repeat the same function and change in four panes. Users have to work out which copy to select. Give the code the most space and make the next action clear.
+**Original issue.** One Audit suggestion can repeat the same function and change in four panes. Users have to work out which copy to select. Give the code the most space and make the next action clear.
 
 - Default to two panes on wide screens. Findings on the left shows one selectable entry per issue. The Inspector on the right combines source, patch and the selected change’s status. On narrow screens, open the Inspector in place and use Esc to return to the same finding.
 - **Check** opens at the annotated cause. Let users inspect a proposed diff and return to the exact source location. **Audit** opens on the diff with expandable context. Keep related spans, cross-file navigation, original diagnostics and side-by-side comparison available on demand.
@@ -477,5 +479,5 @@ In Check and Audit, keep counts after the title, as in `Findings · 1 of 2`. If 
 
 ### Acceptance checks
 
-- [ ] Capture the same Audit finding with a single review-only change and the same Check diagnostic with multiple alternatives before and after. Verify reduced repetition, more visible code and no unavailable Apply hint.
-- [ ] Exercise no fix, a multi-file patch, filtered results, marked edits and narrow terminals using only the keyboard. Verify evidence, comparison, preview, undo and navigation back remain reachable. Test that changing alternatives or filtering cannot apply the wrong patch.
+- [x] Capture the same Audit finding with a single review-only change and the same Check diagnostic with multiple alternatives before and after. Verify reduced repetition, more visible code and no unavailable Apply hint.
+- [x] Exercise no fix, a multi-file patch, filtered results, marked edits and narrow terminals using only the keyboard. Verify evidence, comparison, preview, undo and navigation back remain reachable. Test that changing alternatives or filtering cannot apply the wrong patch.

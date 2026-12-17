@@ -21,7 +21,9 @@ cargo install --locked --path cli
 cargo borrowmap --version
 ```
 
-Already have a clean clone? Use `git switch main` and `git pull --ff-only` first, then repeat the install. Coming from 0.4, review any pending undo and run a new analysis. Old reports cannot authorize edits in 0.5. See [installation and troubleshooting](cli/README.md#install) for macOS and Windows. [Private binary instructions](docs/Private-preview.md) cover verified archives when available.
+This installs the default branch. To test a pull request, add `--branch` and its branch name after `git clone`. In an existing clean clone, switch to the branch you want, run `git pull --ff-only` and repeat the install. The version number can be the same on two preview branches.
+
+Coming from 0.4, review any pending undo and run a new analysis. Old reports cannot authorize edits in 0.5. See [installation and troubleshooting](cli/README.md#install) for macOS and Windows. [Private binary instructions](docs/Private-preview.md) cover verified archives when available.
 
 From the repository root, Python 3.10+ can write the exercise projects to a new directory. The installed CLI itself does not need Python.
 
@@ -87,6 +89,7 @@ A numbered choice passed the requested checks within their recorded scope. A lab
 ## Project guide
 
 - [CLI reference and troubleshooting](cli/README.md) · [Local data and security](SECURITY.md)
+- [Production readiness, screenshots and verification](docs/Production-Readiness-Review.md) · [Private installer kit](distribution/README.md)
 - [Terminal and storage review](docs/Review-terminal-storage.md) · [Storage measurements](bench/production/README.md#measure-cache-retention)
 - [0.5 decisions, validation and remaining gates](docs/Review-0.5.md) · [Build the offline handbook](docs/Documentation.md#build-the-optional-offline-handbook)
 - [Maintaining the guide and checking the crate](docs/Documentation.md)
