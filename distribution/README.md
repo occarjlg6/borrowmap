@@ -22,6 +22,8 @@ Review the generated script. For Linux with glibc or macOS run `sh /tmp/borrowma
 
 The version directory goes under `~/.local/borrowmap` or `%LOCALAPPDATA%\BorrowMap`. The scripts print the path to add to your user PATH. Neither script edits your profile, changes your toolchain or overwrites an existing version. Run `cargo borrowmap --version` and `cargo help borrowmap` from outside this checkout. To upgrade, install the new version and switch the PATH entry. To roll back, restore the previous entry. To remove an archive install, remove its PATH entry, then delete just that version's directory. Keep the ZIP for its guide and third-party notices.
 
+The Apple build includes four crates from the objc2 workspace. Their crate archives omit the [upstream license](https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md). The [packaging check](../.github/scripts/preview.py) pins each package version and source revision, includes the original workspace notice and supplies the MIT terms for the selected license. Review the upstream Apple SDK caveat before public distribution. A changed dependency with missing notices stops packaging until reviewed.
+
 The private packaging job runs the native installer against a changed ZIP, a valid ZIP and an existing destination inside a temporary directory. It then verifies Cargo discovery, repair, the repaired program's output, undo and cleanup. The Windows test removes paths containing `dlltool.exe` before installation and use. The normal project's build still needs a working toolchain.
 
 ## Release checklist for the owner

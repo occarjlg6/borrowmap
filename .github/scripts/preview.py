@@ -16,6 +16,16 @@ REPO = Path(__file__).resolve().parents[2]
 CLI = REPO / "cli"
 NAME = "cargo-borrowmap" + (".exe" if os.name == "nt" else "")
 
+# These Apple crates inherit the workspace license, which cargo package
+# excludes from their individual archives. All four upstream LICENSE.md
+# files at the reviewed revisions have Git blob 540ae4c81adb5f64a9f61e222b688880da24300e.
+OBJC2 = {
+    "block2-0.6.2": "b4167b582b2f75f9a1be75495c41b765344fd03c",
+    "dispatch2-0.3.1": "8852b424193ca41602281b3d7540d7c8ed51e49a",
+    "objc2-0.6.5": "d7d2fa23ceaa5e6096c923b081040e5d81b3b9df",
+    "objc2-encode-4.1.0": "8d214f5477365ffcbcbb7de058c86ed9a518efb7",
+}
+
 
 def run(*args, cwd=REPO, env=None, status=0):
     proc = subprocess.run(args, cwd=cwd, capture_output=True, env=env, timeout=120)
@@ -26,6 +36,23 @@ def run(*args, cwd=REPO, env=None, status=0):
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def workspace_notice(archive, p, key, root):
+    rev = OBJC2.get(key)
+    if (not rev or p["repository"] != "https://github.com/madsmtm/objc2"
+            or p["license"] not in ("MIT", "Zlib OR Apache-2.0 OR MIT")
+            or json.loads((root / ".cargo_vcs_info.json").read_bytes())["git"]["sha1"] != rev):
+        raise RuntimeError(f"Review missing dependency notice for {key}")
+    folder = REPO / "distribution/notices"
+    original = (folder / "objc2-LICENSE.md").read_text("utf-8")
+    if hashlib.sha256(original.encode()).hexdigest() != "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54":
+        raise RuntimeError("Review changed objc2 workspace license")
+    prefix = f"notices/{key}/"
+    archive.writestr(prefix + "LICENSE.md", original)
+    archive.write(folder / "objc2-MIT.txt", prefix + "LICENSE-MIT.txt")
+    archive.writestr(prefix + "SOURCE.txt", f"{p['repository']}/blob/{rev}/LICENSE.md\n"
+                     f"Package authors: {', '.join(p['authors'])}\nMIT option selected.\n")
 
 
 def notices(archive, host):
@@ -40,9 +67,9 @@ def notices(archive, host):
         root = Path(p["manifest_path"]).parent
         sources = [f for f in root.iterdir() if f.is_file() and not f.is_symlink()
                    and f.name.lower().startswith(("license", "copying", "copyright", "notice"))]
-        if not sources:
-            raise RuntimeError(f"Review missing dependency notice for {p['name']}")
         key = p["name"] + "-" + p["version"]
+        if not sources:
+            workspace_notice(archive, p, key, root)
         summary.append(f"{key} · {p['license']}")
         for f in sorted(sources):
             archive.write(f, f"notices/{key}/{f.name}")
