@@ -143,7 +143,8 @@ pub(super) struct Cursor {
     pub pane: Pane,
     pub zoom: bool,
     pub show_patch: bool,
-    pub scroll: [usize; 4],
+    /// None follows the primary span or first edit until the user scrolls.
+    pub scroll: [Option<usize>; 4],
     pub x: [usize; 4],
 }
 pub(super) struct App {
@@ -645,7 +646,7 @@ impl App {
         self.trail.clear();
         self.cursor.row = 0;
         self.cursor.fix = 0;
-        self.cursor.scroll = [0; 4];
+        self.cursor.scroll = [None; 4];
         self.cursor.x = [0; 4];
         if let Err(e) = self.search(&self.query.clone()) {
             self.note = format!("Filter cleared · {e}");
@@ -692,7 +693,7 @@ impl App {
         self.cursor.row = row.min(self.hits.len().saturating_sub(1));
         self.cursor.fix = self.matches().first().copied().unwrap_or(0);
         self.cursor.show_patch = self.report()["audit"] == true && !self.selected().is_null();
-        self.cursor.scroll = [0; 4];
+        self.cursor.scroll = [None; 4];
         self.cursor.x = [0; 4];
     }
     pub fn choose_fix(&mut self, i: usize) {
@@ -707,7 +708,7 @@ impl App {
             return;
         }
         self.cursor.fix = i;
-        self.cursor.scroll[3] = 0;
+        self.cursor.scroll[3] = None;
         self.cursor.x[3] = 0;
     }
     pub fn search(&mut self, query: &str) -> Result<()> {

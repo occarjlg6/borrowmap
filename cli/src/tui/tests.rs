@@ -547,12 +547,12 @@ fn full_guide_is_contextual_and_preserves_every_review_coordinate() {
     app.search("package:storage").unwrap();
     app.choose_fix(2);
     app.shortcut('p');
-    app.cursor.scroll[3] = 8;
+    app.cursor.scroll[3] = Some(8);
     app.cursor.x[3] = 4;
     let before = render(&mut app, 80, 24);
     let at = app.cursor;
     assert_eq!(at.pane, Pane::Patch);
-    assert!(at.scroll[3] > 0 && at.x[3] > 0);
+    assert!(at.scroll[3].unwrap() > 0 && at.x[3] > 0);
     assert_eq!(handle(app.selected()), "r1");
     app.input(KeyEvent::new(Key::Char('H'), Mods::SHIFT));
     for (w, h) in [(44, 11), (80, 24), (132, 40)] {
@@ -881,7 +881,7 @@ fn resize_preserves_independent_scroll_positions_and_choice() {
         json!((0..35).map(|i| format!("+code {i}\n")).collect::<String>());
     let mut app = make(data);
     app.shortcut('p');
-    app.cursor.scroll[3] = 12;
+    app.cursor.scroll[3] = Some(12);
     let original = render(&mut app, 100, 20);
     render(&mut app, 140, 65);
     app.shortcut('s');
@@ -893,5 +893,39 @@ fn resize_preserves_independent_scroll_positions_and_choice() {
     render(&mut app, 100, 20);
     let last = app.viewport.0;
     tap(&mut app, Key::Up);
-    assert_eq!(app.cursor.scroll[3], last - 1);
+    assert_eq!(app.cursor.scroll[3], Some(last - 1));
+}
+
+#[test]
+fn small_inspector_follows_the_error_and_first_edit_until_scrolled() {
+    let mut data = fixture(1);
+    let c = &mut data["cases"][0];
+    c["pins"].as_array_mut().unwrap().extend((1..8).map(|line| {
+        json!({
+            "file":"storage/src/entry0.rs", "line":line, "text":"before",
+            "label":"context before the primary expression"
+        })
+    }));
+    c["fixes"][0]["patch"] = json!(format!(
+        "--- a/file.rs\n+++ b/file.rs\n@@ -1 +1 @@\n{}-old\n+new",
+        " before\n".repeat(12)
+    ));
+    let mut app = make(data);
+    let initial = render(&mut app, 44, 11);
+    assert!(
+        initial.contains("E0382") && initial.contains("run(name)"),
+        "{initial}"
+    );
+    app.shortcut('s');
+    tap(&mut app, Key::Home);
+    let top = render(&mut app, 44, 11);
+    assert!(
+        top.contains("before") && !top.contains("run(name)"),
+        "{top}"
+    );
+    app.shortcut('p');
+    let patch = render(&mut app, 44, 11);
+    assert!(patch.contains("old") && patch.contains("new"), "{patch}");
+    tap(&mut app, Key::Esc);
+    assert_eq!(render(&mut app, 44, 11), top);
 }

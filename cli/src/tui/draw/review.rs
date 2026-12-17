@@ -15,13 +15,13 @@ pub(super) fn draw(f: &mut Frame, body: Rect, app: &mut App, t: Theme) {
         if app.cursor.pane == Pane::Findings {
             findings(f, body, app, t);
         } else {
-            inspector(f, body, app, t);
+            inspector(f, body, app, t, true);
         }
         return;
     }
     let (left, right) = split_x(body, left_width);
     findings(f, left, app, t);
-    inspector(f, right, app, t);
+    inspector(f, right, app, t, false);
 }
 
 fn headline(c: &Value) -> String {
@@ -154,14 +154,14 @@ fn selector(f: &mut Frame, b: Rect, app: &App, t: Theme) -> u16 {
     let id = handle(choice);
     let matrix = string(&choice["configuration"]);
     let audit = app.current()["kind"] == "audit";
-    if many || !audit {
+    if many || !audit || !matrix.is_empty() {
         let mut spans = Vec::new();
         if many {
             let at = choices
                 .iter()
                 .position(|&i| i == app.cursor.fix)
                 .unwrap_or_default();
-            let name = if matrix.is_empty() { "Fix" } else { "Build" };
+            let name = if matrix.is_empty() { "Choice" } else { "Build" };
             let counter = format!("{name} {}/{}", at + 1, choices.len());
             spans.push((
                 if focus { t.active } else { t.accent },
@@ -241,7 +241,28 @@ fn selector(f: &mut Frame, b: Rect, app: &App, t: Theme) -> u16 {
     used
 }
 
-fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
+// In a short terminal a list of source spans can fill the whole view
+// before the user sees the actual error. Anchor to rendered rows so
+// wrapping, split changes and expanded context all keep the target visible.
+fn initial_row(rows: &[Vec<Seg>], height: usize, patch: bool) -> usize {
+    if rows.len() <= height {
+        return 0;
+    }
+    let anchor = rows
+        .iter()
+        .position(|row| {
+            if patch {
+                row.iter().any(|(_, text)| text.starts_with(['-', '+']))
+            } else {
+                row.first().is_some_and(|(_, text)| text.starts_with('▶'))
+            }
+        })
+        .unwrap_or_default();
+    // Leave room for the new line or the compiler’s explanation.
+    anchor.saturating_sub(height.saturating_sub(2))
+}
+
+fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme, alone: bool) {
     let patch = app.cursor.show_patch && !app.selected().is_null();
     let active = app.cursor.pane != Pane::Findings;
     let title = if patch {
@@ -249,7 +270,19 @@ fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     } else {
         "Inspector · Source"
     };
-    let b = inside(f, r, title, active, t);
+    let c = app.current();
+    let mut title = title.to_owned();
+    if alone {
+        let detail = if string(&c["code"]).is_empty() {
+            string(&c["function"])
+        } else {
+            string(&c["code"])
+        };
+        if !detail.is_empty() {
+            title.push_str(&format!(" · {}", clean(detail)));
+        }
+    }
+    let b = inside(f, r, &title, active, t);
     app.inspector_width = b.width;
     let mut y = selector(f, b, app, t);
     let c = app.current();
@@ -293,26 +326,46 @@ fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     }
     // Clamp only the viewport. A temporary resize or full-screen view
     // must not erase the user's position in either document.
-    let mut pos = app.cursor.scroll[index];
-    let mut x = app.cursor.x[index];
-    rows(
-        f,
-        area,
-        t,
+    if area.is_empty() {
+        return;
+    }
+    let display = layout(
         &lines,
-        (&mut pos, &mut x),
+        area.width as usize,
         Mode {
             wrap: app.wrap,
             flow,
         },
+        t,
     );
+    let mut pos = app.cursor.scroll[index]
+        .unwrap_or_else(|| initial_row(&display.0, area.height as usize, patch));
+    let mut x = app.cursor.x[index];
+    draw_rows(f, area, t, display, (&mut pos, &mut x));
     app.viewport = (pos, x);
 }
 
 pub(super) fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
     let mut pairs = match app.cursor.pane {
         Pane::Findings => vec![("↑↓", "choose"), ("Enter", "inspect"), ("f", "filter")],
-        Pane::Fixes => vec![("↑↓", "fix"), ("Enter", "patch")],
+        Pane::Fixes => vec![
+            (
+                "↑↓",
+                if app.report()["matrix"].is_object() {
+                    "build"
+                } else {
+                    "choice"
+                },
+            ),
+            (
+                "Enter",
+                if app.cursor.show_patch {
+                    "scroll"
+                } else {
+                    "patch"
+                },
+            ),
+        ],
         Pane::Source if app.selected().is_null() => vec![("o", "diagnostic"), ("c", "context")],
         Pane::Source => vec![("p", "patch"), ("c", "context")],
         Pane::Patch => vec![("s", "source"), ("c", "context")],

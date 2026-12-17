@@ -467,10 +467,19 @@ fn rows(
     if area.is_empty() {
         return;
     }
-    let (pos, x) = scroll;
+    let display = layout(lines, area.width as usize, mode, t);
+    draw_rows(f, area, t, display, scroll);
+}
+
+fn draw_rows(
+    f: &mut Frame,
+    area: Rect,
+    t: Theme,
+    (content, widest): (Vec<Vec<Seg>>, usize),
+    (pos, x): (&mut usize, &mut usize),
+) {
     let width = area.width as usize;
     let height = area.height as usize;
-    let (content, widest) = layout(lines, width, mode, t);
     *pos = (*pos).min(content.len().saturating_sub(height));
     *x = (*x).min(widest.saturating_sub(width));
     for (i, row) in content.iter().skip(*pos).take(height).enumerate() {

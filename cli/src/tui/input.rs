@@ -156,7 +156,7 @@ impl App {
             Pane::Fixes => self.next_fix(by),
             pane => {
                 let pos = &mut self.cursor.scroll[pane as usize];
-                *pos = (*pos).min(self.viewport.0).saturating_add_signed(by);
+                *pos = Some(self.viewport.0.saturating_add_signed(by));
             }
         }
     }
@@ -181,7 +181,7 @@ impl App {
         };
         self.wrap = false;
         let pos = &mut self.cursor.scroll[self.cursor.pane as usize];
-        *pos = (*pos).min(self.viewport.0);
+        let pos = pos.insert(self.viewport.0);
         let anchor = |s: &String| {
             if source {
                 s.starts_with(['▶', '•'])
@@ -720,7 +720,7 @@ impl App {
                 } else {
                     Pane::Source
                 });
-                self.cursor.scroll[self.cursor.pane as usize] = 0;
+                self.cursor.scroll[self.cursor.pane as usize] = None;
             }
             '[' | ']' | 'n' | 'N' => self.skip(matches!(c, ']' | 'n')),
             '<' | '>' | 'B' | 'D' => self.next_fix(if matches!(c, '>' | 'D') { 1 } else { -1 }),
