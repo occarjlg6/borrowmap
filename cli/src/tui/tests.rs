@@ -256,7 +256,10 @@ fn the_test_prompt_states_purpose_risk_and_the_chosen_scope() {
     assert!(screen.contains("! Includes other workspace members"));
     // The smallest supported terminal still shows how to start and cancel.
     let screen = render(&mut app, 44, 11);
-    assert!(screen.contains("y start with tests"), "{screen}");
+    assert!(
+        screen.contains("y run") && screen.contains("i unit"),
+        "{screen}"
+    );
     assert!(app.worker.is_none());
 }
 
@@ -451,4 +454,82 @@ fn review_latency() {
             }
         }
     }
+}
+
+#[test]
+fn empty_results_keep_test_and_matrix_limitations_visible() {
+    for (tests, expected) in [
+        (
+            json!({"failures":["test_payment"],"unsuccessful":true}),
+            "Tests failed",
+        ),
+        (json!({"incomplete":true, "passed":0}), "Tests incomplete"),
+        (json!({"passed":0}), "No tests ran"),
+    ] {
+        let mut r = fixture(0);
+        r["ok"] = json!(true);
+        r["tests"] = tests;
+        let mut app = make(r);
+        for size in [(44, 11), (120, 32)] {
+            let frame = render(&mut app, size.0, size.1);
+            assert!(frame.contains(expected) && !frame.contains('✓'), "{frame}");
+        }
+        assert_eq!(app.actions()[0].key, 'T');
+        assert!(app.exit_summary().unwrap().contains(expected));
+    }
+    let mut r = fixture(0);
+    r["ok"] = json!(true);
+    r["matrix"] = json!({"partial":true});
+    r["audit"] = json!(true);
+    let mut app = make(r);
+    app.opt.audit = true;
+    let frame = render(&mut app, 44, 11);
+    assert!(
+        frame.contains("Audit incomplete") && !frame.contains('✓'),
+        "{frame}"
+    );
+    assert_eq!(app.actions()[0].key, 'M');
+}
+
+#[test]
+fn scope_changes_show_the_risk_and_choice_in_short_terminals() {
+    let mut app = make(fixture(1));
+    app.shortcut('t');
+    app.offset = 200;
+    tap(&mut app, Key::Tab);
+    assert_eq!(app.offset, 0);
+    let frame = render(&mut app, 44, 11);
+    for expected in [
+        "affected",
+        "Tests can change data",
+        "Esc cancel",
+        "Tab scope",
+    ] {
+        assert!(frame.contains(expected), "{expected}\n{frame}");
+    }
+    app.offset = 200;
+    tap(&mut app, Key::Char('i'));
+    let frame = render(&mut app, 44, 11);
+    assert!(
+        frame.contains("unit only") && frame.contains("Cargo can"),
+        "{frame}"
+    );
+    app.paste("y");
+    assert!(app.worker.is_none());
+}
+
+#[test]
+fn diff_text_cannot_supply_a_layout_divider_or_terminal_escape() {
+    let mut r = fixture(1);
+    r["cases"][0]["fixes"][0]["patch"] =
+        json!("@@ -10 +10 @@\n- a │ b \u{1d}\u{1f}\u{1b}[0m\n+ c │ d \u{202e}");
+    let mut app = make(r);
+    app.shortcut('p');
+    app.shortcut('z');
+    app.wrap = true;
+    let frame = render(&mut app, 80, 24);
+    for expected in ["a │ b", r"\u{1d}", r"\u{1f}", r"\u{1b}", r"\u{202e}"] {
+        assert!(frame.contains(expected), "{frame}");
+    }
+    assert!(!frame.contains(['\u{1b}', '\u{1d}', '\u{202e}']));
 }

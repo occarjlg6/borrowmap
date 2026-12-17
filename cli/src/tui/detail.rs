@@ -2,20 +2,18 @@
 //! strings from a snapshot are evaluated by the terminal.
 use super::*;
 
-/// Layout marks inside otherwise plain rows. `SEP` splits a label from its
-/// value so that a group of rows shares one label column. `DIM` at the start
-/// of a row or value makes it quiet. Both are control characters. A report
-/// string that carries one can only change how that row is laid out. Every
-/// other control character is still escaped when the row is drawn.
+/// Private separators are inserted only after escaping variable data. A
+/// literal vertical rule in Rust source must never split or hide a patch.
+pub(super) const COLUMN: char = '\u{1d}';
 pub(super) const SEP: char = '\u{1f}';
 pub(super) const DIM: char = '\u{1e}';
 
 pub(super) fn kv(label: &str, value: &str) -> String {
-    let plain = |s: &str| s.replace([SEP, DIM], " ");
+    let plain = clean;
     format!("{}{SEP}{}", plain(label), plain(value))
 }
 pub(super) fn dim(text: &str) -> String {
-    format!("{DIM}{text}")
+    format!("{DIM}{}", clean(text))
 }
 /// A quiet line under the value column of the previous labelled row.
 fn hint(text: &str) -> String {
@@ -111,14 +109,14 @@ pub(super) fn patch(f: &Value, split: bool, width: usize) -> Vec<String> {
         for i in 0..rm.len().max(add.len()) {
             let left = rm.get(i).map_or("", String::as_str);
             let right = add.get(i).map_or("", String::as_str);
-            out.push(format!("{} │ {}", pad(left, column), right));
+            out.push(format!("{}{COLUMN}{}", pad(left, column), right));
         }
         rm.clear();
         add.clear();
     };
     for raw in string(&f["patch"]).lines() {
         let line = clean(raw);
-        if line.starts_with("@@ ") || (line.starts_with("--- a/") && raw[6..].contains(".rs")) {
+        if line.starts_with("@@ ") || (line.starts_with("--- a/") && line[6..].contains(".rs")) {
             flush(&mut out, &mut removed, &mut added);
             if let Some(hunks) = line.strip_prefix("@@ ") {
                 let mut both = hunks.split_whitespace().map(|n| {
@@ -148,7 +146,7 @@ pub(super) fn patch(f: &Value, split: bool, width: usize) -> Vec<String> {
                 } else {
                     out.push(format!("-{old:>4}      {text}"));
                 }
-                old += 1;
+                old = old.saturating_add(1);
             }
             Some(b'+') => {
                 if split {
@@ -156,20 +154,20 @@ pub(super) fn patch(f: &Value, split: bool, width: usize) -> Vec<String> {
                 } else {
                     out.push(format!("+     {new:>4} {text}"));
                 }
-                new += 1;
+                new = new.saturating_add(1);
             }
             Some(b' ') => {
                 flush(&mut out, &mut removed, &mut added);
                 if split {
                     out.push(format!(
-                        "{} │  {new:>4} {text}",
+                        "{}{COLUMN} {new:>4} {text}",
                         pad(&format!(" {old:>4} {text}"), column)
                     ));
                 } else {
                     out.push(format!(" {old:>4} {new:>4} {text}"));
                 }
-                old += 1;
-                new += 1;
+                old = old.saturating_add(1);
+                new = new.saturating_add(1);
             }
             _ => {
                 flush(&mut out, &mut removed, &mut added);
@@ -351,6 +349,27 @@ pub(super) fn evidence(app: &App) -> Vec<String> {
         lines.extend(next);
     }
     lines
+}
+
+/// A green compiler result is independent of test execution. Show the
+/// strongest baseline qualification, including across matrix builds.
+pub(super) fn test_warning(report: &Value) -> Option<&'static str> {
+    std::iter::once(&report["tests"])
+        .chain(list(&report["matrix"]["rows"]).iter().map(|r| &r["tests"]))
+        .filter(|t| t.is_object())
+        .filter_map(|t| {
+            if !list(&t["failures"]).is_empty() {
+                Some((0, "Tests failed"))
+            } else if t["unsuccessful"] == true || t["incomplete"] == true {
+                Some((1, "Tests incomplete"))
+            } else if t["passed"] == 0 && list(&t["custom"]).is_empty() {
+                Some((2, "No tests ran"))
+            } else {
+                None
+            }
+        })
+        .min()
+        .map(|(_, warning)| warning)
 }
 
 pub(super) fn tests(t: &Value) -> Vec<String> {
@@ -561,31 +580,12 @@ pub(super) fn scope(r: &Value) -> Vec<String> {
 /// setting are listed under the dialog.
 pub(super) fn consent(o: &Options, app: &App) -> Vec<String> {
     let s = &app.report()["selection"];
-    let mut rows = vec![];
-    rows.push(
-        if o.tests && o.audit {
-            "Audit this code and run its tests before and after each change, to see which changes keep them passing."
-        } else if o.tests {
-            "Run the project's tests before and after each fix, to see which fixes keep them passing."
-        } else if o.audit {
-            "Audit code that already compiles. BorrowMap tries dropping copies and loosening signatures, and shows what still compiles."
-        } else {
-            "Run the compiler check again and try fixes for each borrow or ownership error."
-        }
-        .to_owned(),
-    );
-    rows.push(dim(
-        "Every trial runs in a private copy. Your files stay as they are.",
-    ));
-    rows.push(String::new());
-    rows.push(
-        if o.tests {
-            "! Tests can change data and contact services. Cargo can also run build scripts and procedural macros. Continue only in a workspace you trust."
-        } else {
-            "! Cargo can run build scripts and procedural macros. Continue only in a workspace you trust."
-        }
-        .to_owned(),
-    );
+    let risk = if o.tests {
+        "! Tests can change data and contact services. Cargo can run build scripts and procedural macros."
+    } else {
+        "! Cargo can run build scripts and procedural macros. Only run trusted projects."
+    };
+    let mut rows = vec![risk.to_owned()];
     if app.saved {
         rows.push("! This starts a default selection in the current directory. Saved Cargo arguments are never executed.".into());
     }
@@ -636,7 +636,7 @@ pub(super) fn consent(o: &Options, app: &App) -> Vec<String> {
     } else {
         rows.push(kv(
             "Tests",
-            "None will run. To request them, press t on the main screen.",
+            "Off · press t on the main screen to include tests.",
         ));
     }
     field(
@@ -669,11 +669,13 @@ pub(super) fn consent(o: &Options, app: &App) -> Vec<String> {
         );
     }
     rows.push(kv("Command", &o.plain_command()));
-    if o.tests {
-        rows.push(String::new());
-        rows.push(dim(
-            "BorrowMap can run a baseline and repeat tests for each eligible edit. Workspace test policy applies. A pass can contain zero test cases.",
-        ));
-    }
+    rows.push(String::new());
+    rows.push(dim(if o.tests {
+        "Tests run before and after eligible edits, subject to project policy. A pass can include zero tests."
+    } else if o.audit {
+        "Try removing copies and loosening signatures in a build copy."
+    } else {
+        "Check the selected build and try fixes in a build copy."
+    }));
     rows
 }

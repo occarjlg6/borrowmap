@@ -266,6 +266,9 @@ impl App {
             return out;
         }
         let matrix = report["matrix"].is_object();
+        if !matrix && detail::test_warning(report).is_some() {
+            add('T', "Inspect tests", "See test targets and failures");
+        }
         if self.opt.audit {
             if matrix {
                 add(
@@ -354,10 +357,16 @@ impl App {
                 "{scope} · {count} finding{}",
                 if count == 1 { "" } else { "s" }
             )
+        } else if other + count == 0 && r["ok"] != true {
+            "Compiler check incomplete".into()
         } else if other + count == 0 {
             "Compiler check passed".into()
         } else {
             format!("{count} ownership · {other} other compiler errors")
+        };
+        let description = match detail::test_warning(r) {
+            Some(warning) => format!("{description} · {warning}"),
+            None => description,
         };
         Some(format!(
             "{description} · cargo borrowmap show --report {}{suffix}",

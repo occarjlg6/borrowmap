@@ -2,7 +2,7 @@
 //! as a menu. A list shows a title and one quiet line per row. Details stay
 //! one key away, and every dialog is sized to what it has to say.
 use super::*;
-use detail::{DIM, SEP};
+use detail::{COLUMN, DIM, SEP};
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
@@ -266,7 +266,7 @@ fn wrap_row(s: &str, width: usize) -> Vec<String> {
 fn gutter(s: &str) -> Option<usize> {
     let marker = s.chars().next().filter(|c| matches!(c, '▶' | '•' | ' '))?;
     let bar = s.find(" │ ")?;
-    let number = s[marker.len_utf8()..bar].trim_start();
+    let number = s.get(marker.len_utf8()..bar)?.trim_start();
     (!number.is_empty() && number.chars().all(|c| c.is_ascii_digit())).then_some(bar + " │ ".len())
 }
 
@@ -389,10 +389,10 @@ fn layout(lines: &[String], width: usize, mode: Mode, t: Theme) -> (Vec<Vec<Seg>
             hang = 2;
         }
         if mode.flow == Flow::Diff && !quiet {
-            if let Some((left, right)) = safe.split_once(" │ ") {
+            if let Some((left, right)) = text.split_once(COLUMN) {
                 // Two columns. Each side keeps the color of its own sign, and
                 // a wrapped warning stays a warning on its next rows.
-                widest = widest.max(safe.width());
+                widest = widest.max(left.width() + 3 + right.width());
                 let mut side = |n: usize, part: &str| {
                     // A wrapped warning continues two columns in. A wrapped
                     // diff row continues under its code, past the numbers.
@@ -705,7 +705,10 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         line(f, right, 0, &state, status_style(app, t));
     }
     if app.query.is_empty() {
-        let tests = if app.report()["tests"].is_object() {
+        let warning = detail::test_warning(app.report());
+        let tests = if let Some(message) = warning {
+            message.to_owned()
+        } else if app.report()["tests"].is_object() {
             format!("tests {}", string(&app.report()["tests"]["scope"]))
         } else if app.report()["matrix"]["verify_tests"] == true || app.opt.tests {
             "tests requested".into()
@@ -722,8 +725,12 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
             f,
             row,
             1,
-            &format!("{}{omitted} · {tests}", app.scope),
-            t.muted,
+            &if warning.is_some() {
+                format!("{tests} · {}{omitted}", app.scope)
+            } else {
+                format!("{}{omitted} · {tests}", app.scope)
+            },
+            if warning.is_some() { t.warn } else { t.muted },
         );
     } else {
         let total = app.data.as_ref().map_or(0, |p| p.index.len());
@@ -1082,11 +1089,30 @@ fn outcome(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         lines.push(String::new());
         lines.push(detail::kv("Filter", &app.query));
         ("!", t.warn, "No matching findings")
-    } else if app.opt.audit {
+    } else if report["matrix"]["partial"] == true {
+        lines.push("Some builds failed or did not finish. Press M for details.".into());
+        ("!", t.warn, "Audit incomplete")
+    } else if report["ok"] == true && detail::test_warning(report).is_some() {
+        let matrix = report["matrix"].is_object();
+        lines.push(if matrix {
+            "Press M to inspect tests in each build.".into()
+        } else {
+            detail::kv("Tests", string(&report["tests"]["summary"]))
+        });
+        lines.push(detail::kv(
+            if app.opt.audit { "Audited" } else { "Checked" },
+            &app.scope,
+        ));
+        (
+            "!",
+            t.warn,
+            detail::test_warning(report).unwrap_or_default(),
+        )
+    } else if app.opt.audit && report["ok"] == true {
         let counts = &report["audit_counts"];
         if let Some(sites) = counts["sites"].as_u64() {
             lines.push(format!(
-                "The audit examined {sites} place{} where a copy or a stricter signature might be avoidable. It confirmed no change.",
+                "{sites} site{} examined.",
                 if sites == 1 { "" } else { "s" }
             ));
         } else {
@@ -1101,10 +1127,15 @@ fn outcome(f: &mut Frame, r: Rect, app: &App, t: Theme) {
             ));
         }
         lines.extend(detail::gaps(report, true));
-        ("✓", t.ok, "No confirmed audit findings")
+        if counts["unconfirmed"].as_u64().unwrap_or_default() > 0 {
+            ("!", t.warn, "No confirmed audit findings")
+        } else {
+            ("✓", t.ok, "No confirmed audit findings")
+        }
     } else if report["ok"] == true {
-        lines.push("cargo check passed. Nothing needs fixing in this build.".into());
-        lines.push(String::new());
+        if let Some(summary) = report["tests"]["summary"].as_str() {
+            lines.push(detail::kv("Tests", summary));
+        }
         lines.push(detail::kv("Checked", &app.scope));
         lines.extend(detail::gaps(report, true));
         if let Some(hint) = list(&report["selection"]["hints"]).first() {
@@ -1581,13 +1612,13 @@ fn text_sheet(
         .max(sheet.title.width() + 4)
         .max(sheet.notice.as_ref().map_or(0, |n| n.0.width()));
     let width = if roomy {
-        ((needed + 4) as u16).clamp(limit.min(60), limit)
+        (needed.saturating_add(4).min(usize::from(limit)) as u16).max(limit.min(60))
     } else {
         limit
     };
     let foot = 1 + u16::from(sheet.notice.is_some());
     let height = if roomy {
-        (content.len() as u16 + foot + 4).clamp(8, area.height.saturating_sub(2))
+        (content.len() + usize::from(foot) + 4).clamp(8, usize::from(area.height - 2)) as u16
     } else {
         area.height
     };
@@ -1679,9 +1710,8 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
         }
         Dialog::Watch => {
             let lines = vec![
-                "Run a compiler check now and repeat after saved changes to Rust files, manifests, lockfiles and Cargo configuration.".into(),
-                String::new(),
                 "! Cargo can run build scripts and procedural macros. Trust this project first.".into(),
+                "Recheck now and after saving Rust files, manifests, lockfiles or Cargo configuration.".into(),
                 String::new(),
                 detail::kv("Selection", &app.scope),
                 detail::kv("Tests", "No tests on save. Use t to request tests for one run."),
@@ -1709,13 +1739,28 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                 (false, false) if switch => ("Switch to Check?", "start check"),
                 (false, false) => ("Check again?", "start check"),
             };
-            let mut pairs = vec![("y", yes)];
+            let compact = area.width < 64;
+            let mut pairs = vec![("y", if o.tests && compact { "run" } else { yes })];
             if o.tests {
-                pairs.extend([("Tab", "scope"), ("i", "unit only")]);
+                pairs.extend([
+                    ("Tab", "scope"),
+                    ("i", if compact { "unit" } else { "unit only" }),
+                ]);
             }
             pairs.push(("Esc", "cancel"));
+            let title = if o.tests {
+                let action = if compact { "Tests?" } else { title };
+                let kind = if o.unit_only {
+                    "unit only"
+                } else {
+                    "targets + docs"
+                };
+                format!("{action} · {} · {kind}", o.test_scope.as_str())
+            } else {
+                title.to_owned()
+            };
             let sheet = Sheet {
-                title: title.into(),
+                title,
                 mode: PROSE,
                 notice: None,
                 foot: keys(&pairs, t, false),
@@ -1927,7 +1972,7 @@ fn compare(a: &Value, b: &Value, all: bool, width: usize, app: &App) -> Vec<Stri
             for i in 0..l.len().max(r.len()) {
                 let lx = l.get(i).map_or("", String::as_str);
                 let ry = r.get(i).map_or("", String::as_str);
-                out.push(format!("{} │ {}", detail::pad(lx, cell), ry));
+                out.push(format!("{}{COLUMN}{}", detail::pad(lx, cell), ry));
             }
         } else {
             out.extend(wrap_row(&format!("{} {p}{x}", handle(a)), width));
@@ -2010,7 +2055,7 @@ fn compare(a: &Value, b: &Value, all: bool, width: usize, app: &App) -> Vec<Stri
             let r = wrap_diff(y, cell);
             for j in 0..l.len().max(r.len()) {
                 out.push(format!(
-                    "{} │ {}",
+                    "{}{COLUMN}{}",
                     detail::pad(l.get(j).map_or("", String::as_str), cell),
                     r.get(j).map_or("", String::as_str)
                 ));

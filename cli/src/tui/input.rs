@@ -237,12 +237,14 @@ impl App {
                     self.start_job(Task::Analyze(opts));
                 } else if k.code == Key::Tab && opt.tests {
                     use args::TestScope::*;
+                    self.offset = 0;
                     opt.test_scope = match opt.test_scope {
                         Selected => Affected,
                         Affected => Workspace,
                         Workspace => Selected,
                     };
                 } else if k.code == Key::Char('i') && opt.tests {
+                    self.offset = 0;
                     opt.unit_only = !opt.unit_only;
                 } else if matches!(k.code, Key::Char('q' | 'n')) {
                     self.close();
@@ -615,7 +617,7 @@ impl App {
             'o' => {
                 let mut lines = string(&self.current()["rendered"])
                     .lines()
-                    .map(str::to_owned)
+                    .map(clean)
                     .collect::<Vec<_>>();
                 if lines.is_empty() {
                     lines.push("No rustc diagnostic in this audit finding.".into());
