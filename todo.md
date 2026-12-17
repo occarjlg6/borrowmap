@@ -449,3 +449,16 @@ In Check and Audit, put pane numbers in brackets and keep counts after the title
 
 - [ ] Switch between review-only, applicable, blocked and marked changes. Verify the advertised action matches its actual target, and a blocked shortcut starts no write or verification job.
 - [ ] Compare narrow and wide terminal captures. A user can see why a change needs review and what to do next without dismissing a dialog or reading the same warning twice.
+
+## BM-019 · Show progress in the existing terminal footer
+
+**Proposed · Medium · Terminal usability** · Related to BM-004
+
+**User impact.** Elapsed time alone gives little sense of how much work remains during a long audit.
+
+- Reuse the current status line. For a stage with a known total, show a compact bar and completed work, for example `Audit  ━━━━━━────  12/20 checks  ~8s left`. Estimate time only when comparable work has run at a consistent pace. Scope the estimate to the displayed stage.
+- When the total is unknown, show a small activity indicator, stage and elapsed time. Never invent a percentage or countdown. Preserve cancellation and disk warnings, and remove the indicator when work ends.
+
+### Acceptance checks
+
+- [ ] Exercise known and unknown totals, uneven trials, stage changes and cancellation. Verify a new run starts fresh and the footer stays readable in a narrow terminal without adding rows.
