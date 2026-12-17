@@ -85,7 +85,7 @@ The [command guide](cli/README.md) covers the current entry points. Check each o
 
 Use consistent navigation across single files in Cargo projects, libraries, binaries, examples, tests and multi-crate workspaces. Never hard-code a project, error code, file, fix number or number of alternatives. Make a clean check, an audit with no findings, a failed analysis and an empty filter result visibly different. Use a single package as the initial scope when appropriate and collapse redundant workspace navigation for small projects.
 
-Illustrative wide layout, with pane sizes driven by available space.
+Earlier wide layout for reference. BM-020 supersedes this sketch for the default review screen. Keep the capabilities below available on demand.
 
 ```text
 Workspace / active package      Diagnostics | Audit | Tests | Changes      Run state
@@ -384,11 +384,11 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 
 **User impact.** When the selected finding has one suggestion, `2 Fixes · 1 review only` makes it look as though a second fix is missing.
 
-In Check and Audit, put pane numbers in brackets and keep counts after the title. Use `[1] Findings · 1 of 2`, `[2] Fixes · 1 review only`, `[3] Source` and `[4] Patch`. Keep the distinction visible without color or extra instructions.
+In Check and Audit, keep counts after the title, as in `Findings · 1 of 2`. If a pane has a numeric shortcut, put it in brackets, as in `[1] Findings · 1 of 2`. Follow the two-pane layout in BM-020. Keep the distinction visible without color or extra instructions.
 
 ### Acceptance checks
 
-- [ ] Switch between findings with zero, one and several fixes. Pane numbers stay fixed while the counts reflect the selection and active filters.
+- [ ] Switch between findings with zero, one and several fixes. Any pane shortcuts stay fixed while counts reflect the selection and active filters.
 - [ ] Verify titles remain unambiguous in narrow terminals and with color disabled.
 
 ## BM-015 · Make each finding look like one selectable item
@@ -462,3 +462,20 @@ In Check and Audit, put pane numbers in brackets and keep counts after the title
 ### Acceptance checks
 
 - [ ] Exercise known and unknown totals, uneven trials, stage changes and cancellation. Verify a new run starts fresh and the footer stays readable in a narrow terminal without adding rows.
+
+## BM-020 · Declutter review with Findings and one Inspector
+
+**Proposed · High · Primary UX priority for the next preview** · Coordinates BM-004 and BM-014 through BM-019
+
+**User impact.** One Audit suggestion can repeat the same function and change in four panes. Users have to work out which copy to select. Give the code the most space and make the next action clear.
+
+- Default to two panes on wide screens. Findings on the left shows one selectable entry per issue. The Inspector on the right combines source, patch and the selected change’s status. On narrow screens, open the Inspector in place and use Esc to return to the same finding.
+- **Check** opens at the annotated cause. Let users inspect a proposed diff and return to the exact source location. **Audit** opens on the diff with expandable context. Keep related spans, cross-file navigation, original diagnostics and side-by-side comparison available on demand.
+- **Zero alternatives** show the cause and a useful next step. **One** show it directly. **Several** show a compact selector inside the Inspector. Switching alternatives updates the diff, evidence, warnings and action target together. Retain access to review-only and rejected candidates.
+- Show the path, eligibility, material risk and verification state once where needed. Keep details in Evidence and help. Use one contextual footer line at rest. During work, reuse it for progress and cancellation. Avoid redundant titles, repeated warnings and empty panes.
+- Keep focus visible. Tab visits visible panes, Enter inspects and Esc steps back. Preserve selection, filters, scroll position and patch identity across resize, comparison and return. Never redirect an action to another patch.
+
+### Acceptance checks
+
+- [ ] Capture the same Audit finding with a single review-only change and the same Check diagnostic with multiple alternatives before and after. Verify reduced repetition, more visible code and no unavailable Apply hint.
+- [ ] Exercise no fix, a multi-file patch, filtered results, marked edits and narrow terminals using only the keyboard. Verify evidence, comparison, preview, undo and navigation back remain reachable. Test that changing alternatives or filtering cannot apply the wrong patch.
