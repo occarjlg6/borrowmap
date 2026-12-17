@@ -97,7 +97,7 @@ fn with_terminal(
     std::panic::set_hook(old);
     // A vanished terminal cannot receive an error message. Report an
     // interruption without writing to its closed stdout or stderr.
-    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+    if disconnected() {
         return Ok(Some(130));
     }
     restored.map_err(|_| "Could not restore the terminal.")?;
@@ -111,6 +111,25 @@ fn with_terminal(
         println!("BorrowMap · {}", clean(&summary));
     }
     Ok(Some(status))
+}
+
+fn disconnected() -> bool {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        // On Darwin the PTY slave can retain its terminal attributes even
+        // after the master has been closed. Only a positive hangup counts.
+        // A timeout, EINTR or unsupported poll on /dev/tty is inconclusive.
+        use rustix::event::{poll, PollFd, PollFlags, Timespec};
+        let input = io::stdin();
+        let mut fds = [PollFd::new(&input, PollFlags::IN)];
+        poll(&mut fds, Some(&Timespec::default())).is_ok()
+            && fds[0].revents().contains(PollFlags::HUP)
+    }
+    #[cfg(not(unix))]
+    false
 }
 
 // Crossterm's Unix reader can spin on EOF inside poll when a terminal
@@ -154,7 +173,7 @@ impl Input {
                     if signal != runner::signal() {
                         return Ok(None);
                     }
-                    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+                    if disconnected() {
                         return Err("Terminal disconnected.".into());
                     }
                 }
@@ -174,7 +193,7 @@ fn interactive(
     let mut dirty = true;
     let mut drawn = Instant::now();
     loop {
-        if signal != runner::signal() || !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        if signal != runner::signal() || disconnected() {
             if let Some(job) = &app.worker {
                 job.run.cancel();
             }

@@ -61,6 +61,7 @@ dependencies = [
  "process-wrap",
  "pulldown-cmark",
  "ratatui",
+ "rustix",
  "serde_json",
  "syn 2.0.119",
  "terminal_size",
