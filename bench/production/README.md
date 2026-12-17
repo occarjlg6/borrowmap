@@ -135,6 +135,16 @@ python3 -B bench/production/short_writes.py cli/target/release/cargo-borrowmap
 
 The child must report the kernel's `EFBIG` error and exit with status 2. The test compares every file in the disposable tree after a failed HTML export, two failed applies and a failed undo. It then verifies recovery with the normal limit and runs full cleanup. Actual volume exhaustion (`ENOSPC`) still needs a separate disposable volume.
 
+## Press Tab through Cargo
+
+This optional check needs both Bash and Zsh on a POSIX host. Each shell loads the generated adapter in a temporary home. The test then replaces Cargo with an argument printer inside the child shell so accepting a completion cannot run Undo or cleanup.
+
+```sh
+python3 -B bench/production/completions.py cli/target/release/cargo-borrowmap
+```
+
+It presses Tab and checks the actual accepted words for all five [documented examples](../../cli/README.md#shell-completion), full cleanup, the recovery flag and the matrix configuration limit.
+
 ## Navigate while Watch checks large files
 
 Run these separately with a release binary. The first requires a POSIX terminal driver and Python 3.10+. It generates 500 borrow conflicts offline, narrows candidate search to family zero, and confirms that this fixture produces no fixes.
