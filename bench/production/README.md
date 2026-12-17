@@ -133,7 +133,15 @@ On Linux, run this check separately. It creates a temporary copy of the tutorial
 python3 -B bench/production/short_writes.py cli/target/release/cargo-borrowmap
 ```
 
-The child must report the kernel's `EFBIG` error and exit with status 2. The test compares every file in the disposable tree after a failed HTML export, two failed applies and a failed undo. It then verifies recovery with the normal limit and runs full cleanup. Actual volume exhaustion (`ENOSPC`) still needs a separate disposable volume.
+The child must report the kernel's `EFBIG` error and exit with status 2. The test compares every file in the disposable tree after a failed HTML export, two failed applies and a failed undo. It then verifies recovery with the normal limit and runs full cleanup.
+
+For a real `ENOSPC` test, use Linux with bubblewrap and unprivileged user namespaces enabled.
+
+```sh
+python3 -B bench/production/short_writes.py cli/target/release/cargo-borrowmap --full-volume
+```
+
+This creates an empty 16 MiB tmpfs inside a private mount namespace. The host checkout is read-only. The child verifies the filesystem type, mount and size before allocating space. It leaves zero, one or two free blocks for the different operations, checks that each refusal preserves all files and tries again with space available. The mount disappears when the process exits. If bubblewrap is unavailable, the test stops. Never fill a system disk to reproduce this.
 
 ## Press Tab through Cargo
 
