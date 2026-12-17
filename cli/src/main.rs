@@ -444,9 +444,21 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     if finished != Some(out.status.success())
         || (!out.status.success() && cases.is_empty() && other.is_empty())
     {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        // Cargo quotes the entire failed rustc invocation before the actual
+        // error. Do not save that invocation in place of a target diagnostic.
+        if let Some(diagnostic) = stderr.lines().map(str::trim).find(|line| {
+            line.starts_with("error: error loading target specification:")
+                || line.starts_with("error: could not find specification for target")
+        }) {
+            let message = terminal::cut(&terminal::clean(diagnostic), 240);
+            return Err(format!(
+                "Target unavailable. {message}. Check --target against rustc --print target-list."
+            ));
+        }
         return Err(format!(
             "Cargo did not finish checking this workspace.\n{}",
-            String::from_utf8_lossy(&out.stderr).trim()
+            stderr.trim()
         ));
     }
     cases.sort_by_cached_key(|case| {

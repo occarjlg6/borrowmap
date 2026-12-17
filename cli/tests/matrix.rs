@@ -193,6 +193,106 @@ pub fn take(s:String)->String {s.clone()}
 }
 
 #[test]
+fn broken_backend_custom_condition_and_missing_target_keep_distinct_evidence() {
+    let p = Project::new(
+        r#"default=['base']
+base=[]
+other=[]
+[workspace]
+[workspace.metadata.borrowmap.profiles.alt]
+args=['--no-default-features','-F','other']
+[workspace.metadata.borrowmap.profiles.elsewhere]
+args=['--target','aarch64-unknown-borrowmap-missing']"#,
+        r#"
+#![allow(unexpected_cfgs)]
+#[cfg(all(feature="other",feature="base"))] compile_error!("incompatible backends");
+#[cfg(local_backend)] pub fn local(k:String)->String {k.clone()}
+pub fn normalize(k:String)->String {k.clone()}
+#[cfg(feature="other")]
+#[test]fn retained(){assert_eq!(normalize("a".into()),"b");}
+"#,
+    );
+    let mixed = p.audit(&["--features", "other"], 2);
+    let failed = &mixed["matrix"]["rows"][0];
+    assert_eq!(failed["status"], "failed");
+    let error = failed["problem"].as_str().unwrap().replace('\\', "/");
+    assert!(
+        error.contains("incompatible backends") && error.contains("src/lib.rs:3"),
+        "{error}"
+    );
+    assert_eq!(mixed["matrix"]["rows"][1]["status"], "complete");
+    assert!(mixed["matrix"]["notes"]
+        .to_string()
+        .contains("local_backend"));
+    assert!(!mixed["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["function"] == "local"));
+    let report = p.audit(&["--profile", "alt", "--verify-tests"], 0);
+    let row = &report["matrix"]["rows"][0];
+    assert!(row["check"]
+        .as_str()
+        .unwrap()
+        .contains("--no-default-features"));
+    assert_eq!(row["tests"]["by_kind"]["unit"]["failed"], 1);
+    let fix = &report["cases"][0]["fixes"][0];
+    assert_eq!(fix["tests_verdict"], "existing-failures");
+    assert_eq!(fix["tests"]["new_failures"], 0);
+    assert_eq!(fix["permission"], "review-only");
+
+    let saved = p.0.join("target/borrowmap/latest.json");
+    let before = fs::read(&saved).unwrap();
+    let missing = p.run(&[
+        "audit",
+        "--matrix",
+        "--offline",
+        "--profile",
+        "elsewhere",
+        "--json",
+    ]);
+    assert_eq!(missing.status.code(), Some(2));
+    let message = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        message.contains("aarch64-unknown-borrowmap-missing")
+            && message.contains("rustc --print target-list"),
+        "{message}"
+    );
+    assert!(!message.contains("--crate-name"));
+    assert_eq!(before, fs::read(saved).unwrap());
+}
+
+#[test]
+fn completed_build_does_not_imply_completed_tests() {
+    let p = Project::new(
+        "",
+        r#"pub fn normalize(k:String)->String {k.clone()}
+#[test] fn slow(){std::thread::sleep(std::time::Duration::from_secs(10));}"#,
+    );
+    let report = p.audit(
+        &[
+            "--max-configs",
+            "1",
+            "--verify-tests",
+            "--test-timeout",
+            "1",
+        ],
+        0,
+    );
+    let row = &report["matrix"]["rows"][0];
+    assert_eq!(row["status"], "complete");
+    assert_eq!(row["tests"]["timed_out"], true);
+    assert_eq!(row["tests"]["incomplete"], true);
+    let fix = &report["cases"][0]["fixes"][0];
+    assert_eq!(fix["tests_verdict"], "timeout");
+    assert!(fix["number"].is_null());
+    assert_eq!(
+        report["cases"][0]["matrix_evidence"][0]["tests"],
+        "Tests timed out"
+    );
+}
+
+#[test]
 fn small_plans_reach_several_complementary_sites_before_repeating_defaults() {
     let p = Project::new(
         "default=['base']\nbase=[]\ncache=[]\nremote=[]\nmetrics=[]\nspare=[]",

@@ -565,9 +565,16 @@ impl Lab<'_> {
         let mut audit_options = vec![];
         if self.opt.audit {
             if report["ok"] != true {
-                return Err(
-                    "Audit requires a clean cargo check. Run cargo borrowmap first.".into(),
-                );
+                let mut problem = String::from("Audit requires a clean cargo check.");
+                if let Some(error) = crate::filter::items(report).next() {
+                    let at = crate::terminal::location(crate::filter::primary(error));
+                    let title = error["title"].as_str().unwrap_or("Compiler error");
+                    let message = crate::terminal::clean(&format!("{at} · {title}"));
+                    problem.push(' ');
+                    problem.push_str(&crate::terminal::cut(&message, 300));
+                }
+                problem.push_str(" Check this selection without audit first.");
+                return Err(problem);
             }
             let (cases, opts): (Vec<_>, Vec<_>) = audit::candidates(
                 self.root,
