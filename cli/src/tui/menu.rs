@@ -44,6 +44,7 @@ const COMMANDS: &[(char, &str)] = &[
     ('a', "Preview apply"),
     ('u', "Preview undo"),
     ('r', "Run compiler again"),
+    ('R', "Remembered confirmations"),
     ('W', "Toggle watch for saved changes (no tests)"),
     ('t', "Verify with tests"),
     ('x', "Switch check / audit"),
@@ -73,6 +74,12 @@ impl App {
                 for (i, (heading, _)) in list.pages.iter().enumerate() {
                     add(&i.to_string(), heading);
                 }
+            }
+            Prompt::Remembered(actions) => {
+                for action in actions {
+                    add(action.label(), &format!("Ask again · {}", action.label()));
+                }
+                add("all", "Reset all in this workspace");
             }
             Prompt::Commands => {
                 for &(key, title) in COMMANDS {
@@ -184,6 +191,7 @@ impl App {
             Prompt::Query => "Filter findings",
             Prompt::Jump => "Jump to a finding or fix",
             Prompt::Commands => "All actions",
+            Prompt::Remembered(_) => "Remembered confirmations",
             Prompt::Fields => "Pick a filter",
             Prompt::Values(s) => return format!("Filter by {s}"),
             Prompt::Views => "Views",
@@ -351,6 +359,7 @@ impl App {
                     self.parent = Some((p, raw, offset));
                 }
             }
+            Prompt::Remembered(actions) => self.forget(actions, &chosen),
             Prompt::Commands => {
                 if let Some(c) = chosen.chars().next() {
                     self.shortcut(c);

@@ -97,6 +97,7 @@ pub(super) enum Prompt {
     Query,
     Jump,
     Commands,
+    Remembered(Vec<apply::consent::Action>),
     Fields,
     Values(String),
     Views,
@@ -166,6 +167,7 @@ pub(super) struct App {
     pub sort: Sort,
     pub marks: Vec<Target>,
     pub dialog: Option<Dialog>,
+    pub pending_consent: Option<(apply::consent::Action, String)>,
     pub parent: Option<(Prompt, String, usize)>,
     pub offset: usize,
     pub dx: usize,
@@ -221,6 +223,7 @@ impl App {
             marks: vec![],
             sort: Sort::Report,
             dialog: None,
+            pending_consent: None,
             parent: None,
             offset: 0,
             dx: 0,
@@ -763,6 +766,7 @@ impl App {
     }
     pub fn close(&mut self) {
         self.dialog = None;
+        self.pending_consent = None;
         self.parent = None;
         self.field.clear();
         self.picking = false;

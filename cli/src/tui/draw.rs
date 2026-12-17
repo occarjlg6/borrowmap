@@ -1072,6 +1072,7 @@ const HELP: &str = "› Start here
   r        Run again
   t T      Choose tests, browse results
   W        Watch saves without tests
+  R        Remembered confirmations
   Space    Mark or unmark a fix
   m C      Review or clear marks
   a        Preview before applying
@@ -1268,7 +1269,26 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                 title: "Watch saved files".into(),
                 mode: PROSE,
                 notice: None,
-                foot: keys(&[("y", "start watch"), ("Esc", "cancel")], t, false),
+                foot: if app.pending_consent.is_some() {
+                    keys(
+                        &[
+                            ("y", "start watch"),
+                            (
+                                "Shift+Y",
+                                if area.width < 68 {
+                                    "remember"
+                                } else {
+                                    "remember here"
+                                },
+                            ),
+                            ("Esc", "cancel"),
+                        ],
+                        t,
+                        false,
+                    )
+                } else {
+                    keys(&[("y", "start watch"), ("Esc", "cancel")], t, false)
+                },
                 max: 84,
             };
             app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
@@ -1291,6 +1311,12 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                     ("Tab", "scope"),
                     ("i", if compact { "unit" } else { "unit only" }),
                 ]);
+            }
+            if app.pending_consent.is_some() {
+                pairs.push((
+                    "Shift+Y",
+                    if compact { "remember" } else { "remember here" },
+                ));
             }
             pairs.push(("Esc", "cancel"));
             let title = if o.tests {

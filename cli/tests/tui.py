@@ -439,6 +439,92 @@ def marked_edits(base):
     print("PASS another terminal replacing the snapshot cannot redirect a pending apply")
 
 
+def confirmations(base):
+    state = base / "preferences"
+    root = base / "remember"
+    other = base / "another"
+    for folder in (root, other):
+        (folder / "src").mkdir(parents=True)
+        (folder / "Cargo.toml").write_text(
+            '[workspace]\n[package]\nname="sample"\nversion="0.1.0"\nedition="2021"\n'
+            '[features]\nextra=[]\n'
+        )
+        (folder / "src/lib.rs").write_text("pub fn value() -> u8 { 1 }\n")
+
+    def live(folder=root, *args):
+        return Session(folder, "--offline", *args, XDG_STATE_HOME=str(state))
+
+    def saved(suffix):
+        return list((state / "borrowmap").glob("*.allow-" + suffix))
+
+    with live() as ui:
+        ui.wait("Audit working code")
+        ui.send("W")
+        ui.wait("Shift+Y")
+        ui.back()
+        assert not saved("*")
+        ui.send("x")
+        ui.wait("Switch to Audit?")
+        ui.send("Y")
+        ui.wait("No confirmed audit findings", 12)
+        assert len(saved("audit")) == 1
+        ui.send("x")
+        ui.wait("Switch to Check?")
+        ui.send("y")
+        ui.wait("Audit working code", 12)
+        assert not saved("check")
+        ui.send("t")
+        ui.wait("Run the project's tests?")
+        ui.send("Y")
+        ui.drain(.1)
+        assert not saved("tests")
+        ui.back()
+        ui.send("q")
+        ui.done(0)
+    with live() as ui:
+        ui.wait("Audit working code")
+        ui.send("x")
+        ui.wait("No confirmed audit findings", 12)
+        assert b"Switch to Audit?" not in ui.data[ui.at:]
+        ui.send("W")
+        ui.wait("Watch saved files")
+        ui.send("Y")
+        ui.wait("watching", 12)
+        ui.wait("audited", 12)
+        assert saved("watch")
+        ui.send("q")
+        ui.done(0)
+    assert not list(root.rglob("*.allow-*"))
+    for folder, args in [(other, []), (root, ["-F", "extra"])]:
+        with live(folder, *args) as ui:
+            ui.wait("Audit working code")
+            ui.send("x")
+            ui.wait("Switch to Audit?", 10)
+            ui.back()
+            ui.send("q")
+            ui.done(0)
+    with (root / "Cargo.toml").open("a") as out:
+        out.write("changed=[]\n")
+    with live() as ui:
+        ui.wait("Audit working code")
+        ui.send("x")
+        ui.wait("Switch to Audit?", 10)
+        ui.back()
+        ui.send("\x10remembered\r")
+        ui.wait("Reset all in this workspace")
+        ui.send("\r")
+        ui.wait("BorrowMap will ask")
+        assert not saved("audit") and saved("watch")
+        ui.send("R")
+        ui.wait("Reset all in this workspace")
+        ui.send("all\r")
+        ui.wait("BorrowMap will ask")
+        assert not saved("*")
+        ui.send("q")
+        ui.done(0)
+    print("PASS per-action consent, restart, scope drift, protected tests and preference reset")
+
+
 def check_panic():
     # Test-only injection via the unit test harness. No hidden panic path
     # is compiled into the executable users install.
@@ -458,3 +544,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="borrowmap-pty-") as temp:
         main(Path(temp))
         marked_edits(Path(temp))
+        confirmations(Path(temp))

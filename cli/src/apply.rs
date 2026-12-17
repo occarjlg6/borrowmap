@@ -1,6 +1,8 @@
 //! Applying an edit is a separate, explicit action. Authenticate the latest
 //! report against a receipt kept outside the project, then check every file
 //! before writing. Neither the report nor its receipt contains whole files.
+#[doc(hidden)]
+pub mod consent;
 mod recovery;
 mod transaction;
 use crate::{list, workspace};

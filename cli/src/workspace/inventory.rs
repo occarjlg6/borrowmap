@@ -15,6 +15,21 @@ pub struct Inventory {
 /// Handle atomic-save renames without following aliases outside the project.
 /// The per-scan cost and shutdown latency are bounded even for monorepos.
 pub fn inventory(root: &Path, cancelled: impl Fn() -> bool) -> Result<Inventory> {
+    scan(root, cancelled, None)
+}
+
+pub(crate) fn scope_inputs(root: &Path) -> Result<BTreeMap<String, String>> {
+    let mut hashes = BTreeMap::new();
+    scan(root, || false, Some(&mut hashes))?;
+    Ok(hashes)
+}
+
+fn scan(
+    root: &Path,
+    cancelled: impl Fn() -> bool,
+    mut scope: Option<&mut BTreeMap<String, String>>,
+) -> Result<Inventory> {
+    let mut budget = 16 * 1024 * 1024;
     let mut todo = vec![root.to_owned()];
     let mut entries = 0;
     let mut files = BTreeMap::new();
@@ -43,6 +58,9 @@ pub fn inventory(root: &Path, cancelled: impl Fn() -> bool) -> Result<Inventory>
             }
             let p = entry.path();
             let ty = entry.file_type().map_err(|e| e.to_string())?;
+            if scope.is_some() && ty.is_symlink() && (cargo_input(&p) || name == ".cargo") {
+                return Err("Cannot remember a linked Cargo input.".into());
+            }
             if !ty.is_dir() && !cargo_input(&p) {
                 continue;
             }
@@ -52,6 +70,9 @@ pub fn inventory(root: &Path, cancelled: impl Fn() -> bool) -> Result<Inventory>
                 Err(e) => return Err(e.to_string()),
             };
             if !direct(&meta) {
+                if scope.is_some() {
+                    return Err("Cannot remember linked Cargo paths.".into());
+                }
                 continue;
             }
             if meta.is_dir() {
@@ -64,6 +85,13 @@ pub fn inventory(root: &Path, cancelled: impl Fn() -> bool) -> Result<Inventory>
                     .unwrap()
                     .to_str()
                     .ok_or("Non-UTF8 Rust input path")?;
+                if let Some(inputs) = scope.as_deref_mut() {
+                    if p.extension().is_none_or(|ext| ext != "rs") || p.ends_with("build.rs") {
+                        let bytes = super::read_private(&p, budget.min(4 * 1024 * 1024))?;
+                        budget -= bytes.len() as u64;
+                        inputs.insert(name.to_owned(), hash(&bytes));
+                    }
+                }
                 let stamp = meta
                     .modified()
                     .map_err(|e| e.to_string())?

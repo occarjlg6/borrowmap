@@ -299,9 +299,15 @@ impl App {
                     self.scroll_sheet(k);
                 }
             }
+            Dialog::Watch | Dialog::Consent(_)
+                if k.code == Key::Char('Y')
+                    && (k.modifiers.is_empty() || k.modifiers == Mods::SHIFT) =>
+            {
+                self.accept(true)
+            }
             Dialog::Watch => {
                 if k.code == Key::Char('y') && k.modifiers.is_empty() {
-                    self.begin_watch();
+                    self.accept(false);
                 } else if matches!(k.code, Key::Char('q' | 'n')) {
                     self.close();
                 } else {
@@ -310,8 +316,7 @@ impl App {
             }
             Dialog::Consent(opt) => {
                 if k.code == Key::Char('y') && k.modifiers.is_empty() {
-                    let opts = opt.clone();
-                    self.start_job(Task::Analyze(opts));
+                    self.accept(false);
                 } else if k.code == Key::Tab && opt.tests {
                     use args::TestScope::*;
                     self.offset = 0;
@@ -635,7 +640,7 @@ impl App {
         if key == 'r' && !previous_tests && !self.saved && self.marks.is_empty() {
             self.start_job(Task::Analyze(Box::new(o)));
         } else {
-            self.open(Dialog::Consent(Box::new(o)));
+            self.ask(Dialog::Consent(Box::new(o)));
         }
     }
     pub fn shortcut(&mut self, c: char) {
@@ -721,6 +726,7 @@ impl App {
                 self.previous = Some((self.query.clone(), self.cursor));
                 self.field = self.query.clone();
             }
+            'R' => self.preferences(),
             'g' => self.prompt(Prompt::Jump),
             'v' => self.prompt(Prompt::Views),
             'V' => self.prompt(Prompt::Save),

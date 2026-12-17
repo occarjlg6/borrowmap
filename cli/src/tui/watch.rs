@@ -14,10 +14,11 @@ pub(super) struct Watch {
     thread: Option<JoinHandle<Result<()>>>,
     events: mpsc::Receiver<Instant>,
     pub pending: Option<Instant>,
+    scope: Option<String>,
 }
 
 impl Watch {
-    fn start(root: PathBuf) -> Result<Self> {
+    fn start(root: PathBuf, scope: Option<String>) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let cancelled = stop.clone();
         let (send, events) = mpsc::sync_channel(1);
@@ -42,6 +43,7 @@ impl Watch {
             thread: Some(thread),
             events,
             pending: None,
+            scope,
         })
     }
     fn stop(&mut self) -> Result<()> {
@@ -70,13 +72,13 @@ impl App {
         } else if self.worker.is_some() || self.data.is_none() || self.saved {
             self.note = "Watch needs a completed live check. Refresh with r first.".into();
         } else {
-            self.open(Dialog::Watch);
+            self.ask(Dialog::Watch);
         }
     }
 
-    pub fn begin_watch(&mut self) {
+    pub fn begin_watch(&mut self, scope: Option<String>) {
         self.close();
-        match Watch::start(self.root().to_owned()) {
+        match Watch::start(self.root().to_owned(), scope) {
             Ok(w) => {
                 self.watch = Some(w);
                 // Establish a fresh reference even if the editor saved before
@@ -116,6 +118,18 @@ impl App {
             return false;
         }
         w.pending = None;
+        if let Some(known) = w.scope.clone() {
+            if self
+                .approval_scope(apply::consent::Action::Watch, &self.opt)
+                .as_ref()
+                != Ok(&known)
+            {
+                self.watch = None;
+                self.ask(Dialog::Watch);
+                self.note = "Build scope changed · review before restarting Watch.".into();
+                return true;
+            }
+        }
         self.verify_without_tests();
         true
     }

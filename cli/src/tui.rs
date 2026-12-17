@@ -1,5 +1,6 @@
 //! Keyboard-first terminal review. One selection drives source, alternatives,
 //! patch, tests and permission. Cargo and file mutations live in job workers.
+mod consent;
 mod detail;
 mod draw;
 mod explore;

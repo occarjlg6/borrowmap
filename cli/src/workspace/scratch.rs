@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 
 type Id = (u64, u64);
 #[cfg(unix)]
-fn identity(_: &Path, m: &Metadata) -> io::Result<(Id, u64)> {
+pub(crate) fn identity(_: &Path, m: &Metadata) -> io::Result<(Id, u64)> {
     use std::os::unix::fs::MetadataExt;
     Ok(((m.dev(), m.ino()), m.nlink()))
 }
 #[cfg(windows)]
-fn identity(path: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
+pub(crate) fn identity(path: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
     let h = winapi_util::Handle::from_path_any(path)?;
     let info = winapi_util::file::information(&h)?;
     Ok((
@@ -25,7 +25,7 @@ fn identity(path: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
     ))
 }
 #[cfg(not(any(unix, windows)))]
-fn identity(_: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
+pub(crate) fn identity(_: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
     Err(io::Error::other(
         "Cache identity unavailable on this system",
     ))

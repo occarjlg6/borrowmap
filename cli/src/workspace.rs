@@ -321,6 +321,7 @@ fn cargo_input(path: &Path) -> bool {
 }
 
 mod inventory;
+pub(crate) use inventory::scope_inputs;
 pub use inventory::{inventory, Inventory};
 
 fn cache_name(path: &Path) -> bool {
