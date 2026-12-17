@@ -121,6 +121,12 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
         .filter_map(|p| Path::new(p).strip_prefix(root).ok()?.to_str())
         .map(workspace::report_path)
         .collect::<Vec<_>>());
+    // A long audit can outlive the age shown in the header. Date the
+    // result after all trials and matrix rows, just before publication.
+    report["timestamp"] = json!(SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs());
     let warning = apply::publish(root, &mut report, opt.open || opt.html, || {
         opt.run.checkpoint()?;
         if let Some(initial) = &initial {
@@ -292,10 +298,6 @@ pub fn analyze_row(
             .as_bytes()
         )[..16]
     );
-    report["timestamp"] = json!(SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs());
     report["workspace"] = json!(root);
     if let Some(state) = git_state(root) {
         report["git"] = state;

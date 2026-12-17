@@ -605,6 +605,63 @@ pub fn latest<'a>(report_id: &str, fixes: impl Iterator<Item = &'a Value>) {
     }
 }
 
+/// Keep each build's tests beside its own compiler result. An absent probe
+/// in a completed build is different from a build that never finished.
+pub(crate) fn configuration_lines(report: &Value, case: &Value) -> Vec<String> {
+    let mut lines = vec![];
+    let Some(rows) = case["matrix_evidence"].as_array() else {
+        return lines;
+    };
+    for build in list(&report["matrix"]["rows"]) {
+        let name = &build["name"];
+        let mut found = false;
+        for entry in rows.iter().filter(|e| &e["configuration"] == name) {
+            found = true;
+            let fields = [
+                name,
+                &entry["result"],
+                &entry["review_id"],
+                &entry["tests"],
+                &entry["reason"],
+            ];
+            let values = fields
+                .iter()
+                .filter_map(|s| s.as_str())
+                .map(clean)
+                .collect::<Vec<_>>();
+            lines.push(values.join(" · "));
+        }
+        if !found {
+            let state = if build["status"] == "complete" {
+                "No probe recorded".to_owned()
+            } else {
+                text(&build["status"])
+            };
+            lines.push(format!("{} · {state}", text(name)));
+        }
+    }
+    lines
+}
+
+pub fn show_configurations(report: &Value, case: &Value, fix: &Value) {
+    let lines = configuration_lines(report, case);
+    if lines.is_empty() {
+        return;
+    }
+    line("", "Evidence by build · same source location", "1");
+    for detail in lines {
+        line("  ", &detail, "");
+    }
+    if let Some(command) = list(&report["matrix"]["rows"])
+        .iter()
+        .find(|row| row["name"] == fix["configuration"])
+        .and_then(|row| row["command"].as_str())
+    {
+        // Don't insert hard newlines into a command users may copy.
+        emit(&format!("  Selected build · {}\n", clean(command)));
+    }
+}
+
 pub fn show(f: &Value) {
     let heading = if f["number"].is_number() {
         handle(f)
@@ -622,7 +679,14 @@ pub fn show(f: &Value) {
     }
     scope_detail(f, true);
     for item in list(&f["risks"]) {
-        line("  ", &text(item), "33");
+        if !f["advisory"]
+            .as_str()
+            .or_else(|| f["summary_warning"].as_str())
+            .zip(item.as_str())
+            .is_some_and(|(message, risk)| message.contains(risk))
+        {
+            line("  ", &text(item), "33");
+        }
     }
     if f["advisory"].is_string() {
         line("  ", &text(&f["advisory"]), "33");

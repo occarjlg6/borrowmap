@@ -91,6 +91,10 @@ def check(binary, base):
               row["tests"]["passed"], "baseline passed,", tests["new_failures"], "new failures")
     assert (root / "Cargo.lock").read_bytes() == baseline
     assert source.read_text() == original
+    first = site["fixes"][0]["review_id"]
+    preview = invoke(binary, "show", first, "--report", report["report_id"])
+    assert "m1 · compiled" in preview and "m2 · compiled" in preview
+    assert "1 new test failure" in preview and "cargo borrowmap apply" not in preview
     invoke(binary, "clean", "--all")
     assert (root / "target/debug").is_dir() and not (root / "target/borrowmap").exists()
 

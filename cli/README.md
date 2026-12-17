@@ -1787,7 +1787,9 @@ cargo borrowmap audit --matrix --verify-tests --offline
 
 **Read the evidence.** The first build, `m1`, uses the requested defaults. The second, `m2`, enables `backends/remote`. The two implementations of `route` are distinct findings because their source locations differ. The shared `label` appears once with a separate observation for each build. Press `M` to inspect commands, `e` for the selected site, `T` for tests or `G` for gaps. An unconfirmed site can be inactive or beyond the probe's reach.
 
-After quitting, try these independently. The first two commands read the same saved result. The last starts a new, single-build audit that replaces it.
+After quitting, use `cargo borrowmap show r1` with an ID from your results. It lists evidence for that source location across builds and the command for the selected build. Look for a test that fails in only one build, even if every build compiled. A missing probe leaves the outcome unknown.
+
+The first two commands below read the same saved result. The last starts a new, single-build audit that replaces it.
 
 ```sh
 cargo borrowmap show --plain --filter 'config:m2 feature:remote'

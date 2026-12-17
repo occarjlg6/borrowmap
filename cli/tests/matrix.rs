@@ -142,7 +142,21 @@ fn exclusive_variants_keep_separate_positions_and_shared_site_has_each_baseline(
     assert!(summary.contains("Full audit · 3 sites examined · 3 findings"));
     let wrong_row = p.run(&["show", "--plain", "--filter", "config:m1 feature:remote"]);
     assert!(String::from_utf8_lossy(&wrong_row.stdout).contains("0 of 3"));
-    assert!(p.run(&["show", "r1"]).status.success());
+    let id = r["cases"][1]["fixes"][0]["review_id"].as_str().unwrap();
+    let show = p.run(&["show", id]);
+    assert!(show.status.success());
+    let text = String::from_utf8_lossy(&show.stdout);
+    assert!(text.contains("m1 · unconfirmed"), "{text}");
+    assert!(
+        text.contains(&format!("m4 · compiled · {id} · 1 passed")),
+        "{text}"
+    );
+    assert!(
+        text.contains("Selected build · cargo borrowmap audit") && text.contains("supply/remote"),
+        "{text}"
+    );
+    assert!(!text.contains("cargo borrowmap apply"), "{text}");
+    assert_eq!(text.matches("An implicit conversion").count(), 1, "{text}");
     assert!(!p.run(&["apply", "1"]).status.success());
     assert_eq!(
         fs::read_to_string(p.0.join("src/lib.rs")).unwrap(),

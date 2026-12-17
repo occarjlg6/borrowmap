@@ -339,26 +339,10 @@ pub(super) fn evidence(app: &App) -> Vec<String> {
         )));
     }
     field(&mut lines, "Priority", &app.current()["impact_reason"]);
-    if let Some(rows) = app.current()["matrix_evidence"].as_array() {
+    let configurations = crate::terminal::configuration_lines(app.report(), app.current());
+    if !configurations.is_empty() {
         section(&mut lines, "Configurations · M opens all builds");
-        for build in list(&app.report()["matrix"]["rows"]) {
-            let id = string(&build["name"]);
-            let Some(slice) = rows.iter().find(|row| row["configuration"] == id) else {
-                let status = match string(&build["status"]) {
-                    "complete" => "no probe recorded",
-                    state => state,
-                };
-                lines.push(format!("{id} · {status}"));
-                continue;
-            };
-            lines.push(format!(
-                "{id} · {} · {}",
-                string(&slice["result"]),
-                slice["tests"]
-                    .as_str()
-                    .unwrap_or_else(|| string(&slice["reason"]))
-            ));
-        }
+        lines.extend(configurations);
     }
     section(&mut lines, "Trade-offs");
     for (k, v) in [

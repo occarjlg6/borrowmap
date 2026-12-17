@@ -233,8 +233,8 @@ fn run(run: &runner::Run) -> Result<i32> {
             for id in &req.handles {
                 let f = list(&report["cases"])
                     .iter()
-                    .flat_map(|c| list(&c["fixes"]))
-                    .find(|f| {
+                    .flat_map(|c| list(&c["fixes"]).iter().map(move |f| (c, f)))
+                    .find(|(_, f)| {
                         f["review_id"] == *id
                             || f["number"].as_u64().is_some_and(|n| n.to_string() == *id)
                     })
@@ -260,7 +260,7 @@ fn run(run: &runner::Run) -> Result<i32> {
                 let mut seen = BTreeSet::new();
                 if selected
                     .iter()
-                    .flat_map(|f| list(&f["addresses"]))
+                    .flat_map(|(_, f)| list(&f["addresses"]))
                     .filter_map(Value::as_str)
                     .any(|id| !seen.insert(id))
                 {
@@ -269,7 +269,8 @@ fn run(run: &runner::Run) -> Result<i32> {
                     println!("Individual previews. The combination has not been checked.");
                 }
             }
-            for fix in selected {
+            for (case, fix) in selected {
+                terminal::show_configurations(&report, case, fix);
                 terminal::show(fix);
             }
             return Ok(0);
