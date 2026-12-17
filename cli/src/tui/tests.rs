@@ -929,3 +929,23 @@ fn small_inspector_follows_the_error_and_first_edit_until_scrolled() {
     tap(&mut app, Key::Esc);
     assert_eq!(render(&mut app, 44, 11), top);
 }
+
+#[test]
+fn manual_review_fits_the_shortest_supported_screen() {
+    let mut data = audit_pair();
+    let fix = &mut data["cases"][0]["fixes"][0];
+    fix["summary_warning"] = json!("Private signature. A different method may be called, or unsafe code may require exclusive access. Review callers by hand.");
+    let mut app = make(data);
+    tap(&mut app, Key::Char('a'));
+    let screen = render(&mut app, 44, 11);
+    assert!(
+        screen.contains("inspect_0") && screen.contains("May change which method runs."),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("y copy  ") && screen.contains("Esc back") && !screen.contains("a preview"),
+        "{screen}"
+    );
+    assert_eq!(screen.matches("Manual review").count(), 1);
+    assert!(app.worker.is_none() && app.dialog.is_none());
+}

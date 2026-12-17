@@ -134,9 +134,9 @@ fn risk(v: &Value) -> &str {
         .unwrap_or_default();
     match text {
         "Private signature. A different method may be called, or unsafe code may require exclusive access. Review callers by hand." =>
-            "Changing this signature can change which method runs. Check callers.",
+            "May change which method runs.",
         "An implicit conversion, including From at a ? operator, may still allocate. Check the concrete types." =>
-            "The implicit conversion may still allocate.",
+            "The conversion may still allocate.",
         "" if v["permission"] != "not-offered" => string(&v["cost"]),
         _ => text,
     }
@@ -273,7 +273,7 @@ fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme, alone: bool) {
     let c = app.current();
     let mut title = title.to_owned();
     if alone {
-        let detail = if string(&c["code"]).is_empty() {
+        let detail = if c["kind"] == "audit" || string(&c["code"]).is_empty() {
             string(&c["function"])
         } else {
             string(&c["code"])

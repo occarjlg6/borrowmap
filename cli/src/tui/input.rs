@@ -570,7 +570,7 @@ impl App {
             } else {
                 self.focus(Pane::Patch);
                 self.note = if self.selected()["review_id"].is_string() {
-                    "Manual review · e evidence   y copy"
+                    "Inspect only · e why   y copy"
                 } else {
                     "Unavailable · e evidence"
                 }

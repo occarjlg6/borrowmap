@@ -744,13 +744,14 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     let width = r.width as usize;
     if let Some(w) = &app.worker {
         let stop = keys(&[("Ctrl+C", "cancel")], t, false);
-        let (left, right) = split_x(r, width.saturating_sub(span_width(&stop)) as u16);
+        let (mut left, right) = split_x(r, width.saturating_sub(span_width(&stop)) as u16);
+        left.width = left.width.saturating_sub(2);
         let now = progress::activity(
             &w.run,
             w.name,
             &app.phase,
             app.disk_warning.as_deref(),
-            left.width.saturating_sub(2) as usize,
+            left.width as usize,
             t,
         );
         paint(f, left, 0, &now, 0, None);
@@ -775,7 +776,8 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     }
     let end = keys(&end, t, true);
     let room = width.saturating_sub(span_width(&end) + 2);
-    let (left, right) = split_x(r, width.saturating_sub(span_width(&end)) as u16);
+    let (mut left, right) = split_x(r, width.saturating_sub(span_width(&end)) as u16);
+    left.width = room as u16;
     if !app.note.is_empty() {
         line(f, left, 0, &app.note, t.warn);
     } else if let Some(reason) = app.locked() {
