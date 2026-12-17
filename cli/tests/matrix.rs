@@ -66,6 +66,9 @@ fn plan_does_not_build_or_write_and_preserves_selections() {
     ];
     let a = p.audit(&flags, 0);
     assert_eq!(a, p.audit(&flags, 0));
+    assert_eq!(a["test_plan"]["provisional"], true);
+    assert_eq!(a["test_plan"]["passes_at_most"], 8);
+    assert_eq!(a["test_plan"]["packages"], serde_json::json!(["supply"]));
     assert_eq!(a["rows"].as_array().unwrap().len(), 2);
     assert_eq!(a["omitted_count"], 2);
     for row in a["rows"]
@@ -94,6 +97,7 @@ fn exclusive_variants_keep_separate_positions_and_shared_site_has_each_baseline(
     let p = Project::new(FEATURES, EXCLUSIVE);
     let r = p.audit(&["--verify-tests"], 0);
     assert_eq!(r["matrix"]["completed"], 4);
+    assert_eq!(r["matrix"]["site_attempts"], 12);
     assert_eq!(r["matrix"]["partial"], false);
     assert_eq!(r["examined"], 3);
     assert_eq!(r["cases"].as_array().unwrap().len(), 3);
@@ -318,4 +322,127 @@ pub fn direct(s:String) -> String { s.clone() }
         "{output}"
     );
     assert_eq!(fs::read_to_string(p.0.join("src/lib.rs")).unwrap(), source);
+}
+
+#[test]
+fn nested_conditions_and_test_policy_are_visible_before_any_build() {
+    let source = r#"
+#[cfg_attr(feature="a", cfg(all(feature="b",feature="c")))]
+fn maybe(arg: &mut i32) -> i32 {*arg}
+#[cfg(platform_override)]
+fn external(_: &mut i32) {}
+#[test] fn forbidden() { panic!("no tests authorized"); }
+"#;
+    let p = Project::new("a=[]\nb=[]\nc=[]", source);
+    let path = p.0.join("Cargo.toml");
+    let extended = fs::read_to_string(&path).unwrap()
+        + "\n[workspace.metadata.borrowmap.tests]\nexclude-packages=['supply']\n";
+    fs::write(&path, extended).unwrap();
+    let plan = p.audit(&["--plan", "--verify-tests", "--unit-only"], 0);
+    assert_eq!(plan["test_plan"]["passes_at_most"], 0);
+    assert_eq!(plan["test_plan"]["unit_only"], true);
+    assert_eq!(plan["test_plan"]["excluded"], serde_json::json!(["supply"]));
+    assert!(plan["rows"].as_array().unwrap().iter().any(|r| r["check"]
+        .as_str()
+        .unwrap()
+        .contains("supply/a,supply/b,supply/c")));
+    assert!(plan["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str().unwrap().contains("platform_override")));
+    assert!(!p.0.join("target").exists());
+    assert!(!p.0.join("Cargo.lock").exists());
+}
+
+#[test]
+fn workspace_features_are_qualified_and_observed_through_forwarding() {
+    let p = Project::new("", "");
+    fs::write(
+        p.0.join("Cargo.toml"),
+        r#"
+[workspace]
+members=["core_lib","client","ignored"]
+resolver="2"
+"#,
+    )
+    .unwrap();
+    let add = |name: &str, manifest: &str, src: &str| {
+        let root = p.0.join(name);
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\n{manifest}\n"),
+        )
+        .unwrap();
+        fs::write(root.join("src/lib.rs"), src).unwrap();
+    };
+    add(
+        "core_lib",
+        "[features]\nextra=[]",
+        r#"
+#[cfg(feature="extra")] pub fn get(s:String)->String {s.clone()}
+pub fn any(s:String)->String {s.clone()}
+"#,
+    );
+    add(
+        "client",
+        r#"
+[dependencies]
+core_lib={path="../core_lib",optional=true}
+[features]
+extra=["dep:core_lib","core_lib/extra"]
+[[bin]]
+name="run"
+path="src/main.rs"
+required-features=["extra"]
+"#,
+        "pub fn empty() {}",
+    );
+    fs::write(
+        p.0.join("client/src/main.rs"),
+        r#"
+fn main() {let v=String::new(); let _ = core_lib::get(v.clone());}
+"#,
+    )
+    .unwrap();
+    add(
+        "ignored",
+        "[features]\nextra=[]",
+        "compile_error!(\"excluded\");",
+    );
+    let flags = ["--workspace", "--exclude", "ignored"];
+    let plan = p.audit(&["--workspace", "--exclude", "ignored", "--plan"], 0);
+    let commands = plan["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["command"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(commands
+        .iter()
+        .all(|c| c.contains("--exclude ignored") && !c.contains("ignored/extra")));
+    assert!(commands.iter().any(|c| c.contains("client/extra")));
+    assert!(commands.iter().any(|c| c.contains("core_lib/extra")));
+    assert!(!p.0.join("Cargo.lock").exists());
+    let r = p.audit(&flags, 0);
+    let rows = r["matrix"]["rows"].as_array().unwrap();
+    let forwarded = rows
+        .iter()
+        .find(|row| row["check"].as_str().unwrap().contains("client/extra"))
+        .unwrap();
+    assert!(forwarded["active_features"]["core_lib"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s == "extra"));
+    let binary = r["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["package"] == "client")
+        .unwrap();
+    assert_eq!(binary["fixes"].as_array().unwrap().len(), 1);
+    assert_eq!(binary["fixes"][0]["configuration"], forwarded["name"]);
+    assert!(rows.iter().all(|row| row["tests"].is_null()));
 }

@@ -12,7 +12,11 @@ pub fn preview(start: &Path, mut opt: Options) -> Result<i32> {
             .as_str()
             .ok_or("Missing workspace root")?,
     );
-    let plan = planner::prepare(start, root, &meta, &opt)?;
+    let mut plan = planner::prepare(start, root, &meta, &opt)?;
+    if opt.tests {
+        let lab = lab::Lab::new(root, root, start, &meta, &opt);
+        plan.description["test_plan"] = lab.audit_test_plan(plan.rows.len())?;
+    }
     opt.run.checkpoint()?;
     let d = &plan.description;
     if opt.json {
@@ -38,7 +42,22 @@ pub fn preview(start: &Path, mut opt: Options) -> Result<i32> {
     }
     println!("Preview only. No builds, tests or reports written.");
     if opt.tests {
-        println!("Running this plan requests baseline and candidate tests in each build. Tests can modify data and contact services.");
+        let plan = &d["test_plan"];
+        println!(
+            "Tests      Up to {} passes across {} builds · {} · provisional",
+            plan["passes_at_most"],
+            list(&d["rows"]).len(),
+            string(&plan["scope"])
+        );
+        if !list(&plan["excluded"]).is_empty() {
+            let names = list(&plan["excluded"])
+                .iter()
+                .map(string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            println!("Policy     Skips {}", terminal::clean(&names));
+        }
+        println!("Includes baselines and potential edits before probes or Git filtering. A pass can contain zero tests. Tests can modify data and contact services.");
     }
     for row in &plan.rows {
         println!(
@@ -294,6 +313,10 @@ pub fn execute(
     out["matrix"]["rows"] = Value::Array(results);
     out["matrix"]["kind"] = json!("borrowmap-matrix");
     out["matrix"]["completed"] = json!(complete);
+    out["matrix"]["site_attempts"] = json!(list(&out["matrix"]["rows"])
+        .iter()
+        .filter_map(|row| row["audit_counts"]["sites"].as_u64())
+        .sum::<u64>());
     out["matrix"]["partial"] = json!(complete != planned);
     out["matrix"]["cargo_checks"] = json!(opt.run.trial_count());
     out["selection"] = out["matrix"]["selection"].clone();
