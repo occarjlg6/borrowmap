@@ -8,6 +8,9 @@ pub fn render(report: &serde_json::Value) -> String {
         fields.remove("inputs");
         fields.remove("input_stamps");
         fields.remove("input_names");
+        // Offline member resolution and cache paths belong to this machine.
+        fields.remove("member_manifests");
+        fields.remove("scratch_warning");
         if let Some(path) = fields.get("workspace").and_then(|v| v.as_str()) {
             let display = std::path::Path::new(path)
                 .file_name()

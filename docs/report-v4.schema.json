@@ -9,6 +9,9 @@
     "seeded_units": {"$ref": "#/$defs/count"},
     "retained_units": {"$ref": "#/$defs/count"},
     "scratch_bytes": {"$ref": "#/$defs/count"},
+    "scratch_evicted_bytes": {"$ref": "#/$defs/count"},
+    "scratch_warning": {"type": "string"},
+    "member_manifests": {"$ref": "#/$defs/names"},
     "selection": {
       "type": "object",
       "required": ["selected", "exact", "omitted", "features", "effective"],
@@ -162,6 +165,7 @@
       "required": ["cwd", "flags", "tests"],
       "properties": {
         "cwd": {"type": "string"},
+        "cache_mib": {"$ref": "#/$defs/count"},
         "flags": {"$ref": "#/$defs/names"},
         "tests": {"type": "boolean"},
         "profile": {"type": ["string", "null"]},

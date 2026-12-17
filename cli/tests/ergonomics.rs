@@ -98,6 +98,8 @@ fn command_help_needs_no_manifest_and_matches_cargo_dispatch() {
         "audit",
         "report",
         "completions",
+        "cache",
+        "clean",
     ] {
         assert_eq!(run(BIN, &[cmd, "-h"]), run(BIN, &["help", cmd]));
         assert_eq!(run(BIN, &["--help", cmd]), run(BIN, &["help", cmd]));
@@ -171,6 +173,9 @@ fn shell_completion_respects_subcommand_context_and_preserves_cargo() {
           [[ $(suggest borrowmap -p undo --veri) == *--verify-tests* ]] || exit 12
           [[ $(suggest borrowmap help fil) == *filters* ]] || exit 13
           [[ $(suggest borrowmap -- --tes) == *--tests* ]] || exit 14
+          [[ $(suggest borrowmap cache st) == status ]] || exit 16
+          [[ $(suggest borrowmap clean --dr) == --dry-run ]] || exit 17
+          [[ $(suggest borrowmap audit --low) == --low-storage ]] || exit 18
         "#,
         ),
         (
@@ -202,6 +207,9 @@ fn shell_completion_respects_subcommand_context_and_preserves_cargo() {
           [[ $(suggest borrowmap -p undo --veri) == *--verify-tests* ]] || exit 12
           [[ $(suggest borrowmap help fil) == *filters* ]] || exit 13
           [[ $(suggest borrowmap -- --tes) == *--tests* ]] || exit 14
+          [[ $(suggest borrowmap cache st) == *status* ]] || exit 16
+          [[ $(suggest borrowmap clean --dr) == *--dry-run* ]] || exit 17
+          [[ $(suggest borrowmap audit --low) == *--low-storage* ]] || exit 18
         "#,
         ),
     ] {

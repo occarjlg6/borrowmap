@@ -114,6 +114,10 @@ pub(super) enum Prompt {
 }
 pub(super) enum Dialog {
     Watch,
+    Storage {
+        usage: storage::Usage,
+        confirm: bool,
+    },
     Input(Prompt),
     Info {
         title: String,
@@ -156,6 +160,7 @@ pub(super) struct App {
     pub scope: String,
     pub first: Option<Value>,
     pub note: String,
+    pub disk_warning: Option<String>,
     pub status: i32,
     pub quit: bool,
     pub saved: bool,
@@ -179,6 +184,7 @@ pub(super) struct App {
     pub keys: Vec<Pane>,
     pub stored: views::Views,
     pub help: bool,
+    pub reader: Option<guide::Reader>,
     pub too_small: bool,
     pub watch: Option<watch::Watch>,
     pub menu: usize,
@@ -212,6 +218,7 @@ impl App {
             quit: false,
             saved,
             note: String::new(),
+            disk_warning: None,
             consumed: None,
             hits: Vec::new(),
             marks: vec![],
@@ -231,6 +238,7 @@ impl App {
             keys: vec![],
             stored: views::Views::default(),
             help: false,
+            reader: None,
             too_small: false,
             watch: None,
             menu: 0,
@@ -295,7 +303,7 @@ impl App {
                 add(
                     'x',
                     "Audit working code",
-                    "Find copies to drop and signatures to loosen",
+                    "Find redundant copies and strict signatures",
                 );
             }
             add('r', "Check again", "After you edit and save");
@@ -303,11 +311,7 @@ impl App {
         if self.watch.is_some() {
             add('W', "Stop watching", "");
         } else if !matrix && !self.opt.matrix && !self.saved {
-            add(
-                'W',
-                "Watch for changes",
-                "Check again on every save. No tests run",
-            );
+            add('W', "Watch for changes", "Recheck on save without tests");
         }
         if self.undo {
             add('u', "Undo the last fix", undo);
@@ -451,6 +455,7 @@ impl App {
             self.root().to_owned()
         };
         self.phase.clear();
+        self.disk_warning = None;
         self.first = None;
         self.note.clear();
         match Worker::start(root, task) {
@@ -464,12 +469,14 @@ impl App {
 
     pub fn tick(&mut self) -> bool {
         let mut dirty = self.poll_watch();
+        dirty |= self.reader.as_mut().is_some_and(guide::Reader::poll);
         let Some(worker) = &mut self.worker else {
             return dirty;
         };
         for event in worker.events.try_iter() {
             dirty = true;
             match event {
+                runner::Event::Warning(s) => self.disk_warning = Some(s),
                 runner::Event::Phase(s) => self.phase = s,
                 runner::Event::First(c) => self.first = Some(c),
                 runner::Event::Scope(s) => self.scope = scope_line(&s),
@@ -518,6 +525,13 @@ impl App {
                     ],
                 );
             }
+            Ok(Outcome::Storage(usage)) => self.open(Dialog::Storage {
+                usage,
+                confirm: false,
+            }),
+            Ok(Outcome::Cleaned(size)) => {
+                self.note = format!("Freed {size} · reports and undo kept")
+            }
             Ok(Outcome::Preview(sheet)) => self.open(Dialog::Confirm(sheet)),
             Ok(Outcome::Changed(what)) => {
                 self.marks.clear();
@@ -558,7 +572,7 @@ impl App {
                     self.note = "No edit approved. Press r to refresh.".into();
                 }
                 let mut lines = error.lines().map(str::to_owned).collect::<Vec<_>>();
-                if self.data.is_some() {
+                if self.data.is_some() && !matches!(worker.name, "Clean cache" | "Measure cache") {
                     lines.push(
                         "The previous evidence is still visible. Press r for a fresh check.".into(),
                     );
@@ -590,7 +604,15 @@ impl App {
         self.undo = apply::has_recovery(&p.view.root);
         self.project = display_name(&p.view.root);
         self.scope = scope_line(&p.view.report["selection"]);
-        self.note = p.view.warning.clone().unwrap_or_default();
+        self.note = p
+            .view
+            .warning
+            .clone()
+            .or_else(|| self.disk_warning.take())
+            .unwrap_or_default();
+        if self.note.is_empty() && p.view.report["scratch_warning"].is_string() {
+            self.note = "Cache cleanup skipped · K details".into();
+        }
         if self.note.is_empty() && p.view.report["matrix"]["partial"] == true {
             self.note = "Partial audit · M inspect failed or unfinished configurations".into();
         }

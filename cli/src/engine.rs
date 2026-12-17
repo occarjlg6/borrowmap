@@ -74,16 +74,38 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
             .ok_or("Missing workspace root")?,
     );
     let _guard = workspace::lock(root)?;
+    storage::begin(root, &opt.run, opt.limit())?;
     // An extra inventory catches additions and clean warm runs, which have
     // no mirror. Keep larger workspaces usable with the existing hash checks.
     let initial = workspace::inventory(root, || opt.run.cancelled()).ok();
     opt.run.checkpoint()?;
 
-    let (mut report, inputs) = if opt.matrix {
-        matrix::execute(start, root, &original, &opt)?
+    let outcome = if opt.matrix {
+        matrix::execute(start, root, &original, &opt)
     } else {
-        analyze_row(start, root, &original, &opt, false)?
+        analyze_row(start, root, &original, &opt, false)
     };
+    // Finish before propagation, including errors/cancellation. The lock
+    // remains held through report publication.
+    let retained = storage::finish(root, opt.limit());
+    let (mut report, inputs) = outcome?;
+    report["invocation"]["cache_mib"] = json!(opt.limit() / 1024 / 1024);
+    match retained {
+        Ok((before, after)) => {
+            report["scratch_bytes"] = json!(after);
+            report["scratch_evicted_bytes"] = json!(before.saturating_sub(after));
+        }
+        Err(reason) => {
+            report.as_object_mut().unwrap().remove("scratch_bytes");
+            report["scratch_warning"] = json!(reason);
+            if !opt.run.interactive() {
+                eprintln!(
+                    "BorrowMap: Cache cleanup skipped. {}",
+                    terminal::clean(&reason)
+                );
+            }
+        }
+    }
     if let Some(initial) = &initial {
         report["input_names"] = json!(initial.names);
         if inputs.is_empty() {
@@ -91,6 +113,14 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
         }
     }
     report["inputs"] = json!(inputs);
+    // Let offline maintenance recognize a workspace member. Never infer
+    // membership from an arbitrary Cargo.toml found by the source mirror.
+    report["member_manifests"] = json!(list(&original["packages"])
+        .iter()
+        .filter_map(|p| p["manifest_path"].as_str())
+        .filter_map(|p| Path::new(p).strip_prefix(root).ok()?.to_str())
+        .map(workspace::report_path)
+        .collect::<Vec<_>>());
     let warning = apply::publish(root, &mut report, opt.open || opt.html, || {
         opt.run.checkpoint()?;
         if let Some(initial) = &initial {
@@ -271,7 +301,7 @@ pub fn analyze_row(
         cache::trim_trials(root);
     }
     investigation?;
-    if needs_scratch {
+    if matrix_row && needs_scratch {
         if let Some(bytes) = cache::scratch_bytes(&scratch) {
             report["scratch_bytes"] = json!(bytes);
         }
@@ -284,7 +314,14 @@ pub fn analyze_row(
 
 pub fn commit(root: &Path, plan: &apply::Plan, run: &runner::Run) -> Result<()> {
     if plan.needs_recheck() {
-        recheck(root, plan, run)?;
+        let limit = plan.report["invocation"]["cache_mib"]
+            .as_u64()
+            .unwrap_or(storage::DEFAULT_MIB);
+        storage::begin(root, run, limit.saturating_mul(1024 * 1024))?;
+        let result = recheck(root, plan, run);
+        let cleanup = storage::finish(root, limit.saturating_mul(1024 * 1024));
+        result?;
+        cleanup?;
     }
     run.checkpoint()?;
     apply::commit(root, plan)
@@ -296,6 +333,7 @@ fn recheck(root: &Path, plan: &apply::Plan, run: &runner::Run) -> Result<()> {
     let invocation = &plan.report["invocation"];
     let opt = Options {
         run: run.clone(),
+        cache_mib: invocation["cache_mib"].as_u64(),
         flags: serde_json::from_value(invocation["flags"].clone()).map_err(|e| e.to_string())?,
         tests: invocation["tests"] == true,
         test_timeout: invocation["test_timeout"].as_u64(),

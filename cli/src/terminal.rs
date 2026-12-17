@@ -1072,7 +1072,14 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
         .as_u64()
         .filter(|n| *n >= 1_000_000_000)
     {
-        line("  ",&format!("Scratch cache · {:.1} GB. After this run you can remove target/borrowmap/scratch to free space and keep undo.",bytes as f64/1e9),"33");
+        line(
+            "  ",
+            &format!(
+                "Scratch · {}. Preview with cargo borrowmap clean --dry-run.",
+                crate::storage::units(bytes)
+            ),
+            "33",
+        );
     }
     next(report);
     if !opt.open && !opt.html {

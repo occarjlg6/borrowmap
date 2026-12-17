@@ -1,9 +1,9 @@
-use super::Result;
+use super::{storage, Result};
 use std::{env, path::PathBuf};
 
-mod help;
+pub(crate) mod help;
 mod profiles;
-mod spec;
+pub(crate) mod spec;
 
 #[derive(Clone, Default)]
 pub(super) struct Request {
@@ -93,6 +93,13 @@ impl Options {
             }
         }
         v.push("--plain".into());
+        if let Some(limit) = self.cache_mib {
+            if limit == 0 {
+                v.push("--low-storage".into());
+            } else {
+                v.extend(["--cache-mib".into(), limit.to_string()]);
+            }
+        }
         if self.public {
             v.push("--public".into());
         }
@@ -134,6 +141,8 @@ impl Options {
 #[derive(Clone, Default)]
 pub(super) struct Options {
     pub run: crate::runner::Run,
+    pub storage: Option<storage::Action>,
+    pub cache_mib: Option<u64>,
     pub plain: bool,
     pub tui: bool,
     pub report: bool,
@@ -194,7 +203,23 @@ pub(super) fn parse() -> Result<Options> {
     let mut pass = false;
     let mut scoped = false;
     let mut topic = "";
+    let mut storage_allowed = true;
     while let Some(a) = args.next() {
+        let path_arg = a == "--manifest-path" || a.starts_with("--manifest-path=");
+        if path_arg && o.manifest.is_some() {
+            return Err("Use --manifest-path once to select a workspace.".into());
+        }
+        if o.storage.is_some()
+            && !path_arg
+            && !matches!(
+                a.as_str(),
+                "-h" | "--help" | "help" | "--dry-run" | "status"
+            )
+        {
+            return Err(format!(
+                "Unexpected storage option {a:?}. See cargo borrowmap help {topic}."
+            ));
+        }
         if !pass && a == "--report" && o.request.is_none() {
             return Err(help::unexpected(&a));
         }
@@ -215,6 +240,42 @@ pub(super) fn parse() -> Result<Options> {
                 let word = args.next().unwrap_or_else(|| topic.into());
                 help::print(&word)?;
                 std::process::exit(0)
+            }
+            "cache" | "clean" if topic.is_empty() && storage_allowed => {
+                if a == "cache" {
+                    topic = "cache";
+                    if args
+                        .peek()
+                        .is_none_or(|v| !matches!(v.as_str(), "status" | "-h" | "--help" | "help"))
+                    {
+                        return Err(
+                            "Use cargo borrowmap cache status or cargo borrowmap help cache."
+                                .into(),
+                        );
+                    }
+                    o.storage = Some(storage::Action::Status);
+                } else {
+                    topic = "clean";
+                    o.storage = Some(storage::Action::Clean);
+                }
+            }
+            "status" if topic == "cache" => topic = "cache status",
+            "--dry-run" if o.storage == Some(storage::Action::Clean) => {
+                o.storage = Some(storage::Action::Preview)
+            }
+            s if matches!(s.split('=').next(), Some("--cache-mib")) || s == "--low-storage" => {
+                if o.cache_mib.is_some() {
+                    return Err("Use --cache-mib or --low-storage once.".into());
+                }
+                o.cache_mib = Some(if s == "--low-storage" {
+                    0
+                } else {
+                    let value = match s.split_once('=') {
+                        Some((_, v)) => v.to_owned(),
+                        None => next(args.next())?,
+                    };
+                    storage::parse_limit(&value)?
+                });
             }
             "check" if topic.is_empty() => topic = "check",
             "report" if topic.is_empty() => {
@@ -395,6 +456,24 @@ pub(super) fn parse() -> Result<Options> {
                 o.flags.push(a)
             }
             _ => return Err(help::unexpected(&a)),
+        }
+        if !path_arg {
+            storage_allowed = false;
+        }
+    }
+    if o.cache_mib.is_some() && (o.report || o.request.is_some()) {
+        return Err("Cache limits apply to a fresh check or audit.".into());
+    }
+    if o.cache_mib.is_none()
+        && !o.report
+        && !matches!(
+            o.storage,
+            Some(storage::Action::Clean | storage::Action::Preview)
+        )
+        && (o.request.is_none() || o.saved())
+    {
+        if let Some(value) = env::var_os("BORROWMAP_CACHE_MIB") {
+            o.cache_mib = Some(storage::parse_limit(&value.to_string_lossy())?);
         }
     }
     if (o.matrix && !o.audit)

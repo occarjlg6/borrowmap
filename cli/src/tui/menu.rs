@@ -1,5 +1,18 @@
 use super::*;
 
+/// Only a diff may contain layout controls. Never copy a hidden second
+/// command or a directional override masked by terminal sanitization.
+fn safe_copy(what: &str, value: &str) -> bool {
+    if what == "patch" {
+        value
+            .replace("\r\n", "\n")
+            .split(['\n', '\t'])
+            .all(|part| clean(part) == part)
+    } else {
+        clean(value) == value
+    }
+}
+
 const COMMANDS: &[(char, &str)] = &[
     ('1', "Browse findings"),
     ('2', "Choose a fix"),
@@ -32,7 +45,9 @@ const COMMANDS: &[(char, &str)] = &[
     ('x', "Switch check / audit"),
     ('G', "Show audit coverage gaps"),
     ('M', "Inspect build configurations"),
+    ('K', "Inspect storage and clean cache"),
     ('h', "Export HTML"),
+    ('H', "Open full guide"),
     ('?', "Keyboard help"),
     ('q', "Quit BorrowMap"),
 ];
@@ -61,7 +76,7 @@ impl App {
                         'a' if self.marks.is_empty() => self.reason(),
                         'd' if self.fixes().len() < 2 => Some("Needs two alternatives"),
                         'G' if self.report()["audit"] != true => Some("Audit only"),
-                        'u' | 'a' | 't' | 'r' | 'h' | 'x' if self.worker.is_some() => {
+                        'u' | 'a' | 't' | 'r' | 'h' | 'x' | 'K' if self.worker.is_some() => {
                             Some("Work in progress")
                         }
                         _ => None,
@@ -226,10 +241,7 @@ impl App {
             "Nothing to copy here.".into()
         } else if s.len() > 96 * 1024 {
             "Too large for terminal clipboard. Use the HTML export.".into()
-        } else if s
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-        {
+        } else if !safe_copy(what, &s) {
             "Refused clipboard content with control characters.".into()
         } else if execute!(
             io::stdout(),
@@ -413,5 +425,32 @@ fn quoted(value: &str) -> String {
         format!("\"{value}\"")
     } else {
         value.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn copied_commands_are_single_visible_lines() {
+        for what in ["show", "command", "location"] {
+            for bad in [
+                "echo ok\nsecond",
+                "s\rextra",
+                "next\tvalue",
+                "\u{202e}reversed",
+                "\u{2069}end",
+                "\x1b]title",
+            ] {
+                assert!(!safe_copy(what, bad));
+            }
+        }
+        assert!(safe_copy(
+            "command",
+            "cargo borrowmap show 1 --manifest-path 'a b/Cargo.toml'"
+        ));
+        assert!(safe_copy("patch", "@@ -1 +1 @@\r\n-\told\n+\tnew\n"));
+        assert!(!safe_copy("patch", "+a\rhidden"));
+        assert!(!safe_copy("patch", "+\u{202e}invisible"));
     }
 }

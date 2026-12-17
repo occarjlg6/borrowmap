@@ -9,6 +9,24 @@ fn step(cur: usize, by: isize, len: usize) -> usize {
 
 impl App {
     pub fn input(&mut self, k: KeyEvent) {
+        if self.reader.is_some() {
+            if ctrl(k, 'c') {
+                self.reader = None;
+                if let Some(worker) = &self.worker {
+                    worker.run.cancel();
+                }
+            } else if !self.too_small || matches!(k.code, Key::Esc | Key::Char('q')) {
+                let root = self.root().to_owned();
+                if self
+                    .reader
+                    .as_mut()
+                    .is_some_and(|reader| reader.input(k, &root))
+                {
+                    self.reader = None;
+                }
+            }
+            return;
+        }
         if ctrl(k, 'c') {
             if let Some(worker) = &self.worker {
                 worker.run.cancel();
@@ -29,6 +47,15 @@ impl App {
             if k.code == Key::Char('q') {
                 self.shortcut('q');
             }
+            return;
+        }
+        if k.code == Key::Char('H')
+            && !k
+                .modifiers
+                .intersects(Mods::ALT | Mods::CONTROL | Mods::SUPER)
+            && !matches!(self.dialog, Some(Dialog::Input(_)))
+        {
+            self.shortcut('H');
             return;
         }
         if self.help {
@@ -222,6 +249,27 @@ impl App {
                 }
             }
             Dialog::Compare { .. } => self.compare_key(k),
+            Dialog::Storage { usage, confirm } => {
+                if matches!(k.code, Key::Char('n' | 'q')) {
+                    self.close();
+                } else if let Some(permit) = usage
+                    .permit
+                    .filter(|_| k.modifiers.is_empty() && k.code == Key::Char('y') && *confirm)
+                {
+                    self.start_job(Task::Storage {
+                        limit: self.opt.limit(),
+                        confirm: Some(permit),
+                    });
+                } else if usage.permit.is_some()
+                    && k.code == Key::Char('c')
+                    && k.modifiers.is_empty()
+                {
+                    *confirm = true;
+                    self.offset = 0;
+                } else {
+                    self.scroll_sheet(k);
+                }
+            }
             Dialog::Watch => {
                 if k.code == Key::Char('y') && k.modifiers.is_empty() {
                     self.begin_watch();
@@ -331,6 +379,10 @@ impl App {
     }
     pub fn paste(&mut self, text: &str) {
         if self.too_small {
+            return;
+        }
+        if let Some(reader) = &mut self.reader {
+            reader.paste(text);
             return;
         }
         // Bracketed paste never becomes a sequence of action keys.
@@ -547,6 +599,10 @@ impl App {
             }
             return;
         }
+        if c == 'H' {
+            self.reader = Some(guide::Reader::new(self));
+            return;
+        }
         if c == '?' {
             self.help = true;
             self.offset = 0;
@@ -558,6 +614,13 @@ impl App {
         }
         if matches!(c, 'r' | 't' | 'x') {
             self.verify(c);
+            return;
+        }
+        if c == 'K' {
+            self.start_job(Task::Storage {
+                limit: self.opt.limit(),
+                confirm: None,
+            });
             return;
         }
         if c == 'u' {

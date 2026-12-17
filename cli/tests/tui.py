@@ -190,6 +190,70 @@ fn main() {
     fake.write_text('#!/bin/sh\ntouch "$MARKER"\nexit 77\n')
     fake.chmod(0o755)
     env = dict(PATH=str(tool) + os.pathsep + ENV["PATH"], MARKER=str(marker))
+    # Outside the source checkout. Fake a headless browser and make any
+    # Cargo invocation (even metadata) observable. No project data may
+    # reach the browser or be written back while consulting the guide.
+    opened = base / "browser-argument"
+    launcher = tool / ("open" if sys.platform == "darwin" else "xdg-open")
+    launcher.write_text('#!/bin/sh\n[ "$#" = 1 ] || exit 9\nprintf %s "$1" > "$OPENED"\nexit 3\n')
+    launcher.chmod(0o755)
+    trusted = report.read_bytes()
+    token = json.loads(trusted)["report_id"]
+    for host in ("vscode", "xterm"):
+        with Session(root, "show", size=(80, 24), **env, TERM_PROGRAM=host,
+                     OPENED=str(opened)) as ui:
+            ui.wait("Read only")
+            ui.send("H")
+            ui.wait("Guide", 4)
+            ui.send("/")
+            ui.wait("Search all", 4)
+            ui.send("H")
+            ui.wait("matches", 4)
+            ui.send("\x15--low-storage\r")
+            ui.wait("Match ", 4)
+            ui.send("b")
+            ui.wait("Browser unavailable", 4)
+            page = Path(opened.read_text())
+            assert page.parent == base / "state/borrowmap"
+            html = page.read_text()
+            assert "cargo borrowmap show r1" in html and "default-src 'none'" in html
+            assert not any(s in html for s in ("<script", str(root), token, "salute"))
+            ui.back()
+            ui.send("K")
+            ui.wait("Workspace storage", 4)
+            ui.send("H")
+            ui.wait("Manage disk use", 4)
+            ui.back()
+            ui.send("c")
+            ui.wait("Clean this cache", 4)
+            ui.back()
+            assert (data / "scratch").is_dir()
+            ui.send("q")
+            ui.done(0)
+    with Session(root, "show", size=(86, 26), **env) as ui:
+        ui.wait("Read only")
+        ui.send("K")
+        ui.wait("Workspace storage", 4)
+        ui.send("c")
+        ui.wait("Clean this cache", 4)
+        extra = data / "scratch/fresh"
+        extra.write_text("changed after preview")
+        ui.send("y")
+        ui.wait("Cache changed", 4)
+        assert extra.exists()
+        ui.back()
+        ui.send("K")
+        ui.wait("Workspace storage", 4)
+        ui.send("c")
+        ui.wait("Clean this cache", 4)
+        ui.send("y")
+        ui.wait("Freed", 4)
+        assert not (data / "scratch").exists()
+        ui.send("q")
+        ui.done(0)
+    assert not marker.exists() and report.read_bytes() == trusted and main.read_bytes() == new
+    print("PASS offline guide, failed opener, safe cache preview, drift refusal and cleanup without Cargo")
+
     with Session(root, "show", size=(60, 20), **env) as ui:
         ui.wait("Read only")
         ui.send("r")

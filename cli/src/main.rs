@@ -3,11 +3,13 @@ mod args;
 mod cache;
 mod engine;
 mod filter;
+mod guide;
 mod lab;
 mod matrix;
 mod tui;
 use args::{parse, Options};
 mod runner;
+mod storage;
 mod terminal;
 use cargo_borrowmap::{apply, diagnostic, list, workspace};
 use serde_json::{json, Value};
@@ -46,7 +48,25 @@ fn open(path: &Path) -> Result<()> {
     let app = "explorer.exe";
     #[cfg(all(not(windows), not(target_os = "macos")))]
     let app = "xdg-open";
-    let mut launcher = Command::new(app)
+    // Avoid implicit current-directory executable lookup in a checkout.
+    // Always give the OS a single absolute path, without a shell.
+    #[cfg(windows)]
+    let executable = env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(app));
+    #[cfg(not(windows))]
+    let executable = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(app))
+        .find(|file| file.is_file());
+    let executable = executable.ok_or_else(|| format!("{app} unavailable"))?;
+    let parent = path
+        .parent()
+        .filter(|d| d.is_absolute())
+        .ok_or("Expected an absolute page path")?;
+    let mut launcher = Command::new(executable)
+        .current_dir(parent)
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -65,11 +85,18 @@ fn open(path: &Path) -> Result<()> {
                         path.display()
                     ));
                 }
-                break;
+                return Ok(());
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
+    // An opener that stays alive past the handoff should not leave a
+    // zombie in an interactive session.
+    let _ = std::thread::Builder::new()
+        .name("borrowmap-opener".into())
+        .spawn(move || {
+            let _ = launcher.wait();
+        });
     Ok(())
 }
 
@@ -107,6 +134,14 @@ fn run(run: &runner::Run) -> Result<i32> {
     opt.run = run.clone();
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let start = match &opt.manifest {
+        Some(m)
+            if opt.storage.is_some()
+                && !m
+                    .symlink_metadata()
+                    .is_ok_and(|meta| workspace::direct(&meta) && meta.is_file()) =>
+        {
+            return Err("Cache commands need a regular Cargo.toml file.".into());
+        }
         Some(m) if m.is_file() && m.file_name().is_some_and(|s| s == "Cargo.toml") => m
             .canonicalize()
             .map_err(|e| e.to_string())?
@@ -116,6 +151,9 @@ fn run(run: &runner::Run) -> Result<i32> {
         Some(_) => return Err("--manifest-path must name a Cargo.toml file".into()),
         None => cwd,
     };
+    if let Some(action) = opt.storage {
+        return storage::command(&start, action, &opt);
+    }
     if opt.plan {
         return matrix::preview(&start, opt);
     }

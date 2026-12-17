@@ -96,3 +96,16 @@ cargo borrowmap undo
 ```
 
 Expect `{"id":7,"attempts":2,"committed":true}`. The mock rejects the first request. The second succeeds and commits one row. The exhaustion test independently checks that SQLite rolls back when the service keeps refusing.
+
+## Measure cache retention
+
+Use an idle machine with a release binary. The first command builds a small crate and a two-crate workspace with a build script, a binary, unit tests, an integration target and a doctest. The second takes a **trusted** local copy of `serde_json` with an existing lockfile and cached dependencies. It copies sources into a temporary directory, skipping Git data and target directories. No original project or original target is cleaned.
+
+```sh
+python3 -B bench/production/storage.py cli/target/release/cargo-borrowmap
+python3 -B bench/production/storage.py cli/target/release/cargo-borrowmap --serde-json ../json
+```
+
+The script runs a check, tests, an audit and an audit of up to three configurations. For each job it clears the disposable cache, measures a cold and warm run, then starts low-storage mode from a clean cache. It uses `--offline`, a 900-second matrix budget and a counting `RUSTC_WRAPPER`. The wrapper counts compiler invocations with Rust inputs, including repeated trials. Each line of JSON reports seconds, compiler calls, sampled peak scratch bytes, final scratch bytes, findings and the baseline test summary when requested. Use `--budget N` to try another retention limit.
+
+The harness samples unique logical file bytes roughly every 50 ms and checks the final count against the report. Sampling can miss transient peaks. These numbers exclude normal builds, Cargo’s registry, filesystem metadata and BorrowMap’s reports. The harness requires equal diagnostic titles, fix permissions, compiler outcomes, audit counts, test summaries and matrix statuses across the three profiles. A first run can still use dependencies already cached by the toolchain.

@@ -238,6 +238,23 @@ async function main() {
       await page.close();
     }
 
+    // Displaying an odd diagnostic is safe. Turning invisible controls
+    // into an executable clipboard command or a manual copy must fail.
+    const hidden = await open(960, {
+      ...report, selection: { ...report.selection, manifest_suffix: '\nunexpected second line' },
+      cases: [{ ...example, fixes: [{ ...fixes[0], patch: fixes[0].patch + '\u202e' }] }], other: [],
+    });
+    await hidden.evaluate(() =>
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: (s) => (window.copied = s) } }),
+    );
+    for (const selector of ['.apply .copy', '#preview .strip .copy']) {
+      await hidden.locator(selector).click();
+      assert.match(await hidden.locator('#notice').textContent(), /hidden control characters/);
+      assert.equal(await hidden.evaluate(() => window.copied), undefined);
+      assert.equal(await hidden.locator('textarea').count(), 0);
+    }
+    await hidden.close();
+
     // Include repeated spans, untrusted text, a partial fix and a failed fix.
     const text = '</script><img src=x onerror=alert(1)>💡'.repeat(6);
     const pin = {
@@ -539,6 +556,7 @@ async function main() {
         await page.goto(url);
         const snapshot = await page.locator('#report').evaluate((el) => JSON.parse(el.textContent));
         assert.equal(snapshot.inputs, undefined);
+        assert.equal(snapshot.member_manifests, undefined);
         assert.equal(snapshot.workspace, 'project');
         await page.locator('.option').nth(1).click();
         await page.locator('#step-1').click();

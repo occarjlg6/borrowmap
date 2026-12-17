@@ -110,6 +110,7 @@ impl App {
             || self.worker.is_some()
             || self.dialog.is_some()
             || self.help
+            || self.reader.is_some()
             || self.too_small
         {
             return false;

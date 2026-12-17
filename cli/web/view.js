@@ -4,7 +4,7 @@
   'use strict';
   // Keep the original text for copy actions and source column arithmetic.
   const visible = (s) =>
-    s.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (c) => '\\u{' + c.codePointAt(0).toString(16) + '}');
+    s.replace(/[\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, (c) => '\\u{' + c.codePointAt(0).toString(16) + '}');
   function el(tag, cls, ...children) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -62,8 +62,13 @@
     $('#notice').textContent = msg;
     timeout = setTimeout(() => ($('#notice').textContent = ''), 2400);
   }
-  function copy(text, label) {
+  function copy(text, label, patch = false) {
     const b = button('copy', icon('copy'), async () => {
+      // Only a diff may contain layout controls. Use the same rule for
+      // keyboard shortcuts, the clipboard API and manual selection.
+      const content = patch ? text.replace(/\r\n|[\n\t]/g, '') : text;
+      if (/[\x00-\x1f\x7f-\x9f]/.test(content) || visible(content) !== content)
+        return notice('Cannot copy hidden control characters.');
       try {
         await navigator.clipboard.writeText(text);
         notice(label.replace(/^Copy /, '') + ' copied');
@@ -568,7 +573,7 @@
     const files = [...new Set(f.edits.map((e) => e.file))].join(', ') || (f.patch || '').split('\n')
       .filter((line) => line.startsWith('--- a/')).map((line) => line.slice(6)).join(', ');
     const title = span('diff-title', (applicable(f) ? 'Patch ' : 'Review only · ') + rank(f));
-    const strip = div('strip', icon('patch'), title, code(files), copy(f.patch, 'Copy patch'));
+    const strip = div('strip', icon('patch'), title, code(files), copy(f.patch, 'Copy patch', true));
     const diff = patch(f);
     if (diff.querySelector('.diff-numbers')) {
       const after = button('after', 'After edit', () => {

@@ -328,6 +328,7 @@ fn typing_commands_in_any_text_field_never_executes_them() {
         }
         assert!(matches!(app.dialog, Some(Dialog::Input(_))));
         assert_eq!(app.field, keys);
+        assert!(app.reader.is_none());
         assert!(!app.quit && app.worker.is_none() && app.watch.is_none() && app.marks.is_empty());
     }
 }
@@ -532,4 +533,131 @@ fn diff_text_cannot_supply_a_layout_divider_or_terminal_escape() {
         assert!(frame.contains(expected), "{frame}");
     }
     assert!(!frame.contains(['\u{1b}', '\u{1d}', '\u{202e}']));
+}
+
+#[test]
+fn full_guide_is_contextual_and_preserves_every_review_coordinate() {
+    let mut report = fixture(4);
+    report["cases"][0]["fixes"][2]["patch"] = json!(format!(
+        "@@ -8 +8 @@\n- old\n+ new\n{}",
+        " a very long line of context from the original source goes here and keeps going and going and going\n".repeat(90)
+    ));
+    let mut app = make(report);
+    app.shortcut(' ');
+    app.search("package:storage").unwrap();
+    app.choose_fix(2);
+    app.shortcut('p');
+    app.cursor.scroll[3] = 8;
+    app.cursor.x[3] = 4;
+    let before = render(&mut app, 80, 24);
+    let at = app.cursor;
+    assert_eq!(at.pane, Pane::Patch);
+    assert!(at.scroll[3] > 0 && at.x[3] > 0);
+    assert_eq!(handle(app.selected()), "r1");
+    app.input(KeyEvent::new(Key::Char('H'), Mods::SHIFT));
+    for (w, h) in [(44, 11), (80, 24), (132, 40)] {
+        let s = render(&mut app, w, h);
+        assert!(
+            s.contains("Why is this review only?") && s.contains("Esc") && s.contains("r1"),
+            "{s}"
+        );
+        if w >= 80 {
+            assert!(
+                s.contains("cargo borrowmap show r1") && s.contains("browser"),
+                "{s}"
+            );
+        }
+    }
+    tap(&mut app, Key::Tab);
+    assert!(render(&mut app, 80, 24).contains("Contents"));
+    tap(&mut app, Key::End);
+    tap(&mut app, Key::Enter);
+    assert_eq!(
+        app.reader.as_ref().unwrap().topic,
+        crate::guide::book().len() - 1
+    );
+    tap(&mut app, Key::Left);
+    tap(&mut app, Key::Char('/'));
+    app.input(KeyEvent::new(Key::Char('H'), Mods::SHIFT));
+    app.paste("ELP");
+    let r = app.reader.as_ref().unwrap();
+    assert_eq!(r.query, "HELP");
+    assert!(r.results.len() > 5);
+    app.input(KeyEvent::new(Key::Char('u'), Mods::CONTROL));
+    app.paste("--verify-tests");
+    let r = app.reader.as_ref().unwrap();
+    assert!(r.results[0]
+        .text()
+        .lines()
+        .any(|s| s.trim_start().starts_with("--verify-tests ")));
+    let list = render(&mut app, 80, 24);
+    assert!(
+        list.contains("--verify-tests Execute tests before and after"),
+        "{list}"
+    );
+    assert!(!list.contains("for other tools"), "{list}");
+    tap(&mut app, Key::Enter);
+    assert!(render(&mut app, 80, 24).contains("--verify-tests"));
+    tap(&mut app, Key::Char('n'));
+    assert_eq!(app.reader.as_ref().unwrap().current, Some(1));
+    tap(&mut app, Key::Char('N'));
+    assert_eq!(app.reader.as_ref().unwrap().current, Some(0));
+    tap(&mut app, Key::Char('/'));
+    app.paste(&"漢🚀".repeat(250));
+    assert!(render(&mut app, 44, 11).contains("No matches"));
+    tap(&mut app, Key::Esc);
+    tap(&mut app, Key::PageDown);
+    tap(&mut app, Key::Esc);
+    assert!(app.reader.is_none());
+    assert_eq!(app.cursor.scroll, at.scroll);
+    assert_eq!(app.cursor.x, at.x);
+    assert_eq!(app.cursor.pane, at.pane);
+    assert_eq!(handle(app.selected()), "r1");
+    assert_eq!(app.query, "package:storage");
+    assert_eq!(app.marks[0].number, 1);
+    assert_eq!(render(&mut app, 80, 24), before);
+}
+
+#[test]
+fn guide_returns_to_scrolled_help_and_suspends_confirmation() {
+    let mut app = make(fixture(1));
+    app.shortcut('?');
+    for w in [44, 80] {
+        let quick = render(&mut app, w, if w == 44 { 11 } else { 24 });
+        for key in [
+            "Open full guide",
+            "Storage and cleanup",
+            "Go back one step",
+            "Find an action",
+        ] {
+            assert!(quick.contains(key), "{quick}");
+        }
+    }
+    tap(&mut app, Key::PageDown);
+    let help = render(&mut app, 80, 24);
+    assert_ne!(app.offset, 0);
+    tap(&mut app, Key::Char('H'));
+    tap(&mut app, Key::Esc);
+    assert_eq!(render(&mut app, 80, 24), help);
+    tap(&mut app, Key::Esc);
+    app.input(KeyEvent::new(Key::Char('p'), Mods::CONTROL));
+    app.paste("open full guide");
+    tap(&mut app, Key::Enter);
+    assert!(app.reader.is_some());
+    tap(&mut app, Key::Esc);
+    assert!(app.dialog.is_none());
+    app.shortcut('t');
+    let consent = render(&mut app, 86, 24);
+    tap(&mut app, Key::Char('H'));
+    assert!(render(&mut app, 80, 24).contains("Decide which tests can run"));
+    tap(&mut app, Key::Char('y'));
+    app.paste("yyKcb\n");
+    assert!(app.worker.is_none());
+    tap(&mut app, Key::Esc);
+    assert_eq!(render(&mut app, 86, 24), consent);
+    tap(&mut app, Key::Esc);
+    app.shortcut('/');
+    app.input(KeyEvent::new(Key::Char('H'), Mods::SHIFT));
+    assert_eq!(app.field, "H");
+    assert!(app.reader.is_none());
 }

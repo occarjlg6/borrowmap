@@ -29,6 +29,10 @@ def main():
             raise RuntimeError(run.stderr.decode())
         output = json.loads(run.stdout)
         validate.validate(output)
+        assert not output.get('scratch_warning'), output.get('scratch_warning')
+        assert 0 <= output['scratch_bytes'] <= output['invocation']['cache_mib'] * 1024**2
+        assert output['scratch_evicted_bytes'] >= 0
+        assert all(m.endswith('Cargo.toml') and not Path(m).is_absolute() for m in output['member_manifests'])
         for case in output["cases"]:
             for fix in case["fixes"]:
                 if fix.get("advisory"):

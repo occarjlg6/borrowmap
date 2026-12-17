@@ -84,6 +84,23 @@ pub fn hash(bytes: &[u8]) -> String {
 /// and their file hashes together. It cannot protect against code already
 /// executing with the developer's permissions.
 fn receipt(root: &Path) -> Result<PathBuf> {
+    receipt_path(root, true)
+}
+
+fn receipt_path(root: &Path, create: bool) -> Result<PathBuf> {
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let dir = state_path(&root, create)?;
+    Ok(dir.join(hash(root.as_os_str().as_encoded_bytes())))
+}
+
+/// Writable user state, deliberately outside the workspace. Also used
+/// for an explicitly requested copy of the bundled browser guide.
+pub fn state_directory(root: &Path) -> Result<PathBuf> {
+    let canonical = root.canonicalize().map_err(|e| e.to_string())?;
+    state_path(&canonical, true)
+}
+
+fn state_path(root: &Path, create: bool) -> Result<PathBuf> {
     let dir = env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -96,7 +113,12 @@ fn receipt(root: &Path) -> Result<PathBuf> {
         })
         .filter(|p| p.is_absolute())
         .ok_or("No state directory for the analysis receipt")?;
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    if dir
+        .components()
+        .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err("Use a state directory without parent traversal.".into());
+    }
     // On macOS `/var/…` may resolve through `/private/var/…`. Windows
     // canonical paths can also use a different prefix from the environment.
     // Resolve the nearest existing parent before creating even an empty
@@ -111,19 +133,28 @@ fn receipt(root: &Path) -> Result<PathBuf> {
             Err(e) => return Err(e.to_string()),
         }
     };
-    if existing.starts_with(&root) {
+    if existing.starts_with(root) {
         return Err("Use a state directory outside the workspace".into());
     }
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    if create {
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
     let dir = dir
         .canonicalize()
         .map_err(|e| e.to_string())?
         .join("borrowmap");
-    if dir.starts_with(&root) {
+    if dir.starts_with(root) {
         return Err("Use a state directory outside the workspace".into());
     }
-    workspace::private_dir(&dir)?;
-    Ok(dir.join(hash(root.as_os_str().as_encoded_bytes())))
+    if create {
+        workspace::private_dir(&dir)?;
+    } else if !dir
+        .symlink_metadata()
+        .is_ok_and(|m| workspace::direct(&m) && m.is_dir())
+    {
+        return Err("No usable analysis. Run cargo borrowmap again.".into());
+    }
+    Ok(dir)
 }
 
 /// Bind an interactive apply preview to the undo slot it would replace.
@@ -139,15 +170,23 @@ pub fn recovery_id(root: &Path) -> Result<String> {
 /// Whether one undo step is recorded. Looks at the file's presence only, so
 /// the terminal can offer undo without reading or trusting its content.
 pub fn has_recovery(root: &Path) -> bool {
-    root.join("target/borrowmap/last-apply.json")
+    ["target", "target/borrowmap"].iter().all(|dir| {
+        root.join(dir)
+            .symlink_metadata()
+            .is_ok_and(|m| workspace::direct(&m) && m.is_dir())
+    }) && root
+        .join("target/borrowmap/last-apply.json")
         .symlink_metadata()
-        .is_ok()
+        .is_ok_and(|m| workspace::ordinary(&m))
 }
 
 /// Filter preferences have their own bounded, per-workspace file.
 /// They are never used as an action, a path or a Cargo argument.
 pub fn read_views(root: &Path) -> Result<Value> {
-    let bytes = workspace::read_private(&receipt(root)?.with_extension("views"), 256 * 1024)?;
+    let bytes = workspace::read_private(
+        &receipt_path(root, false)?.with_extension("views"),
+        256 * 1024,
+    )?;
     serde_json::from_slice(&bytes).map_err(|e| e.to_string())
 }
 pub fn save_views(root: &Path, views: &Value) -> Result<()> {
@@ -229,7 +268,7 @@ fn verified_report(root: &Path) -> Result<Value> {
     let path = root.join("target/borrowmap/latest.json");
     let bytes = workspace::read_private(&path, 64 * 1024 * 1024)?;
     let expected = stamp(&bytes);
-    let stored = workspace::read_private(&receipt(root)?, expected.len() as u64)?;
+    let stored = workspace::read_private(&receipt_path(root, false)?, expected.len() as u64)?;
     if stored != expected.as_bytes() {
         return Err(
             "Report changed or came from a different BorrowMap version. Run cargo borrowmap again."

@@ -25,6 +25,8 @@ The interactive terminal opens on the first finding. With one finding, the first
 | Apply a fix | Use the printed `cargo borrowmap apply 1 --report ID` with its actual ID |
 | Preview the reverse diff | `cargo borrowmap undo --dry-run` |
 | Restore the last change | `cargo borrowmap undo` |
+| Check retained storage | `cargo borrowmap cache status` or `K` in the terminal |
+| Preview cache cleanup | `cargo borrowmap clean --dry-run` |
 | Enable Tab in Zsh or Bash | [Shell completion](#shell-completion) · `cargo borrowmap help completions` |
 | Look up a command | `cargo help borrowmap` or `cargo borrowmap help tests` |
 
@@ -213,6 +215,10 @@ Undo can preserve an unrelated edit, such as a comment appended to the file. It 
 
 ## Review in the terminal
 
+Press `?` for keys or **`H` (Shift+H)** for the full offline guide. The guide opens at a topic for your selection. `Ctrl+P` also offers **Open full guide**. Use `Tab` for contents, `/` to search across the crate guide and Cargo help, and `Enter` to open a result. Press `n` or `N` for the next or previous match. Scroll with the arrows or Page Up and Page Down. Use `←` and `→` to change topic. `Esc` backs out one level. In a text field, `H` is ordinary text.
+
+Press `b` while reading to open the same manual in your browser. This writes one HTML file for this version to the BorrowMap user state directory. It contains no workspace data, scripts or external resources. Reading inside the terminal requires no file export, browser, network or Cargo command.
+
 **One selection drives the whole screen.** Move through findings on the left, then compare the possible edits. The source shows why the compiler objected. The patch shows what would change. The highlighted border and `▸` mark keyboard focus. At 80 × 24, source and patch share the bottom area. On a narrow screen use `1` through `4` to switch panes. Below 44 × 11 enlarge the terminal before confirming anything.
 
 **The top row names both modes.** `● Check` explains borrow and ownership errors and tries fixes. `○ Audit` reviews code that already compiles. The filled circle marks the mode of the result on screen, and `x` switches. The two bottom rows hold the keys. The first row changes with the highlighted pane. The second row works everywhere.
@@ -237,6 +243,8 @@ Start with `?` for keys or `Ctrl+P` and type part of an action, such as `compare
 
 | Goal | Keys |
 | --- | --- |
+| Look up a key, command or label | `?` for keys, `H` for the offline guide. Inside the guide press `/` to search or `b` for the browser. |
+| Review storage | `K` shows the trial cache. Press `c` to preview cleanup or `Esc` to leave it alone. |
 | Move through a list or scroll | `↑` and `↓`, or `k` and `j`. Use Page Up, Page Down, Home and End for distance. |
 | Switch panes | Tab or Shift+Tab. `1` Findings, `2` Fixes, `3` Source, `4` Patch. Numbers focus panes. Use `g` for a fix number. |
 | Follow the selection | Enter opens the next detail. `Esc` closes one level, restores a maximized pane, clears an active query or goes back. |
@@ -348,6 +356,18 @@ Use the light or dark mode button to switch themes. The page URL remembers the s
 
 A successful compiler trial means **the targeted diagnostic disappeared without a newly observed error in the checked scope**. This says nothing conclusive about output, performance or callers outside that scope.
 
+### Why is this review only?
+
+A review ID like `r1` is for manual edits. A signature can compile and still affect other callers. A test failure or a feature comparison can also rule out automatic application.
+
+Press `e` for the reason or `p` for the patch. In a shell, use the ID on screen.
+
+```sh
+cargo borrowmap show r1
+```
+
+Check callers, tests and features before editing. A numbered **Read first** fix can be applied after you review the risk and confirm its number.
+
 ### Keep the right report
 
 - Copy the entire suggested command, including `--report` and its 16-character ID, when switching terminals. The ID guards against using the same number from a newer run. `show`, `diff`, `apply` and `undo` also accept `--manifest-path PATH`.
@@ -403,6 +423,8 @@ If the diff does what the example asks, apply **the matching number** and verify
 | Message without a code | [Trait object lifetime](#return-a-borrowed-trait-object) · [Non-`Send` future](#keep-a-guard-out-of-a-suspended-future) |
 
 ## Moves and temporaries
+
+Follow the value from its owner to its last use. These examples show when to lend it, move it later or give a temporary a name.
 
 ### Start with an immutable binding
 
@@ -511,6 +533,8 @@ fn main() {
 Run `cargo borrowmap show 1 r1`. Moving the print above the write would give `10 -> 10`. Rust now warns that nothing reads the assignment of `20`. BorrowMap keeps the diff available as `r1` and withholds its apply number.
 
 ## Mutable borrows and collections
+
+Look for overlapping access to the same data. The examples below separate reads from writes, split independent fields and change how a collection is traversed.
 
 ### Lend a mutable reference to a local binding
 
@@ -850,6 +874,8 @@ The pattern borrows the bytes inside `slot`, then `slot.take()` asks to change t
 
 ## Lifetimes
 
+Start with the owner. A lifetime annotation can express how long a reference is valid. It cannot keep a local value alive after a function returns.
+
 ### Return one of two inputs
 
 **`choose/src/main.rs`**
@@ -965,6 +991,8 @@ fn main() {
 The outer box would hold a reference to a string dropped at the inner brace. Look for `Box::new(text)`. The box now owns the original string and displays `cache`. This works because the inner block has no later use for `text`. Boxing still allocates. The edit avoids cloning the string.
 
 ## Closures and callbacks
+
+Check what each closure captures and when the caller can invoke it. A closure may borrow a value for longer than its body suggests.
 
 ### Return a closure that owns its input
 
@@ -1117,6 +1145,8 @@ A location in the macro definition may be the compiler’s primary evidence. Fin
 Review the expansion before accepting this kind of change. This macro reads one field once. BorrowMap can sometimes follow a compiler-provided call site. Arbitrary macro expansions and generated files can still produce guidance without a patch. An error in `OUT_DIR` points back to the generator. A checked-in source file can be edited. A leading `// @generated` marker triggers a review warning because regeneration may overwrite the edit. Unmarked generated files can look like handwritten code.
 
 ## Threads and async
+
+Follow captured data through the point where work completes. These examples cover scoped threads, shared ownership and lock guards held across a suspension.
 
 ### Join a thread while its inputs are alive
 
@@ -1907,6 +1937,8 @@ Treat reports as private data. Never execute commands extracted from untrusted J
 
 ## When to fix it yourself
 
+Review the intended behavior first. Passing a compiler check cannot decide which items a loop should visit or which side effects may change order.
+
 ### A loop that grows its own input
 
 **`unresolved/src/main.rs`**
@@ -1961,6 +1993,24 @@ Here `cargo borrowmap` exits `1` and reports both `E0382` and `E0308`. BorrowMap
 
 If the intention is to print and let the string be destroyed at the end of the function, delete the explicit `drop(note);` yourself. Rerun BorrowMap. It should now exit `3` because `total` still returns a boolean. Decide what number `total` should return, fix that separately and check again. A repair can remove its target and still leave a broken program.
 
+## Manage disk use
+
+Press `K` to inspect this workspace. Press `c` to preview cleanup, then `y` to confirm or `Esc` to cancel. The same operations work without a full-screen terminal.
+
+```sh
+cargo borrowmap cache status
+cargo borrowmap clean --dry-run
+cargo borrowmap clean
+```
+
+Cleanup removes only the verified trial copy at `target/borrowmap/scratch`. Your normal build, sources, reports, HTML, saved views and undo record stay in place. The next check may need to rebuild dependencies. If BorrowMap cannot verify the tree or another command holds the lock, it refuses cleanup. Run at the workspace root or pass `--manifest-path path/to/Cargo.toml`.
+
+The default keeps up to **256 MiB of scratch per workspace**. Try `cargo borrowmap audit --cache-mib 512` to favor reuse. Use `cargo borrowmap --low-storage` to remove the previous trial copy, turn off incremental compilation for trials and keep no scratch after the run. Zero MiB has the same effect. Set `BORROWMAP_CACHE_MIB` for a persistent shell preference. A command-line limit takes precedence.
+
+The budget applies after a run. Builds and tests may temporarily need more space. BorrowMap warns below 512 MiB of free space when measurable. Reported sizes count logical file bytes once, excluding directory overhead, normal Cargo artifacts, reports and saved state. Compression and open files can change the space the OS actually releases.
+
+A forced process kill can leave temporary files. Inspect them again with `K` or `cache status`. If a moved or older workspace has an unverified cache, stop builds and inspect the directory yourself. Keep anything you need before moving the old `scratch` directory aside. Avoid `cargo clean` if you want to keep recovery data.
+
 ## Limits and local data
 
 - **Scope.** BorrowMap reads saved files in a Cargo workspace. It does not see unsaved buffers, accept a loose Rust snippet or draw a complete lifetime graph. A clean run means the selected targets passed that check. Try other features, platforms and downstream clients separately.
@@ -1986,6 +2036,6 @@ If the intention is to print and let the string be destroyed at the end of the f
 | Apply or preview is unavailable | Check that the local state directory is writable and outside the workspace. It uses `$XDG_STATE_HOME/borrowmap` or a platform fallback such as `$HOME/.local/state/borrowmap` or `%LOCALAPPDATA%\borrowmap`. |
 | A dependency or cross target is missing | First make the corresponding Cargo command work. Populate the cache before using `--offline`. |
 | No browser on this machine | A launcher failure leaves the analysis status intact. Use `--html` to locate the snapshot or stay in the terminal with `show`. Open only reports from trusted sources. |
-| I need to clear cached analysis | Stop active runs first. Remove `target/borrowmap/scratch` to clear the trial cache. Removing all of `target/borrowmap` also loses the saved preview and undo. |
+| I need to clear cached analysis | Preview `cargo borrowmap clean --dry-run`, then use `cargo borrowmap clean`. Removing all of `target/borrowmap` also loses the saved preview and undo. |
 | `cargo run` needs a binary | Library workspaces such as stockroom use `cargo test --workspace`. For a project with a binary, select it with `cargo run -p PACKAGE --bin NAME`. |
 | Undo refuses a later edit | Check `target/borrowmap/last-apply.patch`, then use an editor or version control to reverse just the lines you intend to change. |

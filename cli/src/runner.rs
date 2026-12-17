@@ -25,6 +25,7 @@ pub fn signal() -> u64 {
 }
 
 pub enum Event {
+    Warning(String),
     Phase(String),
     Scope(Value),
     First(Value),

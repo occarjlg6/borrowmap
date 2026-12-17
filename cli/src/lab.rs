@@ -382,7 +382,7 @@ impl<'a> Lab<'a> {
         let mut command = crate::cargo(self.cwd);
         command.args(args);
         if self.root != self.scratch {
-            command.env("CARGO_TARGET_DIR", self.scratch.join("target"));
+            self.opt.isolate(&mut command, self.scratch);
         }
         let out = crate::runner::run(
             &self.opt.run,

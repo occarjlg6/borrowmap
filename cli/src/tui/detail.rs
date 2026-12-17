@@ -565,6 +565,13 @@ pub(super) fn scope(r: &Value) -> Vec<String> {
         "Saved",
         &format!("{} · Unix time {}", age(r), r["timestamp"]),
     ));
+    if let Some(bytes) = r["scratch_bytes"].as_u64() {
+        out.push(kv(
+            "Scratch",
+            &format!("{} at snapshot · K current storage", storage::units(bytes)),
+        ));
+    }
+    field(&mut out, "! Cache", &r["scratch_warning"]);
     field(&mut out, "Workspace", &r["workspace"]);
     field(&mut out, "Git revision", &r["git"]["head"]);
     field(&mut out, "rustc", &r["by"]["version"]);
@@ -576,7 +583,7 @@ pub(super) fn scope(r: &Value) -> Vec<String> {
     out
 }
 
-/// Purpose first, then the risk, then the settings. The keys that change a
+/// Keep the risk and current settings visible on short screens. The keys that change a
 /// setting are listed under the dialog.
 pub(super) fn consent(o: &Options, app: &App) -> Vec<String> {
     let s = &app.report()["selection"];

@@ -91,7 +91,11 @@ Run `cargo borrowmap --json --offline` in a trusted workspace. Stdout carries a 
 | `audit_gaps[]` | Unconfirmed source sites with package, file, location, category, reason and an optional configuration. Absence of confirmation does not prove inactivity. |
 | `matrix`, `cases[].matrix_evidence` | Optional sampled feature builds and per-site observations. Each row retains its own verification scope. Comparison reports never contain actionable edits. |
 | `ok`, `baseline`, `seeded_units` | Baseline success, `workspace-locked` or `scratch`, and count of copied registry units. |
-| `retained_units`, `scratch_bytes` | Registry units copied for persistent reuse and estimated retained scratch bytes when available. |
+| `retained_units` | Registry units seeded for reuse before the final space policy. |
+| `scratch_bytes`, `scratch_evicted_bytes` | At the top level, unique logical file bytes left in the private copy and bytes removed during final retention. A value of zero is meaningful. Neither field measures peak usage or includes reports, undo, the developer’s build, pre-run cleanup or earlier discarded trials. A matrix row’s `scratch_bytes` is a pre-retention estimate of a shared tree and may count linked files repeatedly. Do not sum rows. |
+| `scratch_warning` | If the cache could not be inspected or trimmed safely, the reason replaces the two measurements. Never assume a missing measurement means zero. |
+| `invocation.cache_mib` | Effective retention budget in MiB for that run, including a default or environment setting. Zero requests low storage. |
+| `member_manifests` | Cargo package manifests relative to the workspace root. The CLI can recognize a member offline from a verified report. These values never choose deletion targets. |
 | `application` | Optional read-only state (`applied`, `undone`, `forgotten`, `stale` or `unavailable` when the state directory is inaccessible) and original applied numbers. A saved number is not sufficient authorization. |
 | `packages`, `compiled_packages`, `failed_packages` | Member names, observed compiler artifacts and package failures in the baseline. |
 | `cases[]`, `other[]` | Ownership findings or audit entries, and separate compiler errors. |

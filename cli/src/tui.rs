@@ -3,6 +3,7 @@
 mod detail;
 mod draw;
 mod explore;
+mod guide;
 mod input;
 mod job;
 mod menu;
@@ -14,7 +15,7 @@ use crate::{
     args,
     engine::{self, Snapshot},
     filter::{self, handle, item, items, primary, string, Hit, Index},
-    runner,
+    runner, storage,
     terminal::{clean, cut, location},
     Options, Result,
 };

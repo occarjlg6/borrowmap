@@ -46,6 +46,10 @@ pub(super) struct Preview {
 pub(super) enum Task {
     Analyze(Box<Options>),
     Open(Option<String>),
+    Storage {
+        limit: u64,
+        confirm: Option<storage::Permit>,
+    },
     Apply {
         id: String,
         targets: Vec<Target>,
@@ -69,6 +73,8 @@ pub(super) enum Change {
 
 pub(super) enum Outcome {
     Loaded(Prepared),
+    Storage(storage::Usage),
+    Cleaned(String),
     Preview(Preview),
     Changed(Change),
     Exported(String),
@@ -81,6 +87,8 @@ impl Task {
             Self::Analyze(o) if o.audit => "Audit",
             Self::Analyze(_) => "Check",
             Self::Open(_) => "Read saved evidence",
+            Self::Storage { confirm: None, .. } => "Measure cache",
+            Self::Storage { .. } => "Clean cache",
             Self::Apply { confirm: None, .. } => "Check edits",
             Self::Apply { .. } => "Apply",
             Self::Undo { confirm: None } => "Check recovery",
@@ -97,6 +105,15 @@ impl Task {
                 engine::analyze(base, *o)
                     .map(Prepared::new)
                     .map(Outcome::Loaded)
+            }
+            Self::Storage { limit, confirm } => {
+                let action = confirm.map_or(storage::Action::Status, storage::Action::Confirm);
+                let usage = storage::inspect(base, action, limit, run)?;
+                if confirm.is_some() {
+                    Ok(Outcome::Cleaned(usage.size()))
+                } else {
+                    Ok(Outcome::Storage(usage))
+                }
             }
             Self::Open(id) => engine::saved(base, id.as_deref())
                 .map(Prepared::new)
@@ -154,25 +171,18 @@ impl Task {
                     .map(usize::to_string)
                     .collect::<Vec<_>>()
                     .join(" ");
-                let checks = if !plan.needs_recheck() {
-                    "None. No additional checks or tests will run."
-                } else if plan.report["invocation"]["tests"] == true {
-                    "! Cargo will recheck the selection and run tests. Tests can change data and contact services."
-                } else {
-                    "! Cargo will recheck these edits together in a private copy."
-                };
-                let undo = if previous.is_empty() {
-                    "One undo step will be saved."
-                } else {
-                    "! This replaces the previous undo record. Only one step is kept."
-                };
-                let mut lines = vec![
-                    detail::kv("Report", &id),
-                    detail::kv("Workspace", &base.display().to_string()),
-                    detail::kv("Files", &files.into_iter().collect::<Vec<_>>().join(", ")),
-                    detail::kv("Checks", checks),
-                    detail::kv("Undo", undo),
-                ];
+                // A long project path or file list must not push the
+                // consequences of confirming below the fold.
+                let mut lines = vec![];
+                if plan.needs_recheck() {
+                    if plan.report["invocation"]["tests"] == true {
+                        lines.push("! Tests can change data and contact services.".into());
+                    }
+                    lines.push("! Cargo can run build scripts and procedural macros.".into());
+                }
+                if !previous.is_empty() {
+                    lines.push("! Replaces the previous undo record.".into());
+                }
                 if hidden > 0 {
                     let subject = if hidden == 1 {
                         "marked edit is"
@@ -186,6 +196,21 @@ impl Task {
                 if plan.report["git"]["dirty"] == true {
                     lines.push("! This project had uncommitted changes when analyzed.".into());
                 }
+                let checks = match (
+                    plan.needs_recheck(),
+                    plan.report["invocation"]["tests"] == true,
+                ) {
+                    (false, _) => "No further checks or tests",
+                    (true, true) => "Recheck together and run tests",
+                    (true, false) => "Recheck together without tests",
+                };
+                lines.extend([
+                    detail::kv("Checks", checks),
+                    detail::kv("Undo", "One step saved"),
+                    detail::kv("Files", &files.into_iter().collect::<Vec<_>>().join(", ")),
+                    detail::kv("Workspace", &base.display().to_string()),
+                    detail::kv("Report", &id),
+                ]);
                 let review = plan.choices().any(|f| f["permission"] == "read-first");
                 for f in plan.choices() {
                     lines.push(String::new());

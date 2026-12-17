@@ -196,7 +196,8 @@ pub(super) fn cold_start(
     let mut command = crate::cargo(scratch);
     command
         .args(["metadata", "--format-version=1", "--offline", "--locked"])
-        .env("CARGO_TARGET_DIR", scratch.join("target"));
+        .env("CARGO_TARGET_DIR", scratch.join("target"))
+        .env("CARGO_BUILD_BUILD_DIR", scratch.join("target"));
     let output =
         crate::runner::run(run, command, "Check dependency identities", true, None).ok()?;
     if !output.status.success() {

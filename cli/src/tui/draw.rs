@@ -1,6 +1,7 @@
 //! One idea per screen. A result says what happened and offers the next step
 //! as a menu. A list shows a title and one quiet line per row. Details stay
 //! one key away, and every dialog is sized to what it has to say.
+mod reader;
 use super::*;
 use detail::{COLUMN, DIM, SEP};
 use ratatui::{
@@ -507,6 +508,10 @@ pub(super) fn draw(f: &mut Frame, app: &mut App) {
         }
         return;
     }
+    if let Some(reader) = &mut app.reader {
+        reader::draw(f, reader, t);
+        return;
+    }
     let narrow = area.width < 78 || area.height < 21;
     let wide = area.width >= 114 && area.height >= 29;
     let (header, rest) = split_y(area, 2);
@@ -697,9 +702,21 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     left.extend(modes.iter().cloned());
     left.extend(marks);
     let room = width.saturating_sub(span_width(&left) + 2);
-    let state = cut(&state, room.max(1));
+    let state = if state.width() <= room {
+        state
+    } else if app.worker.is_some() && app.data.is_some() {
+        "updating".into()
+    } else if app.locked().is_some() {
+        "read only".into()
+    } else if app.saved {
+        "saved".into()
+    } else if app.watch.is_some() {
+        "watching".into()
+    } else {
+        detail::age(app.report())
+    };
     paint(f, row, 0, &left, 0, None);
-    if room >= 6 {
+    if !state.is_empty() && room >= state.width() {
         let w = state.width() as u16;
         let right = Rect::new(row.right().saturating_sub(w), row.y, w, 1);
         line(f, right, 0, &state, status_style(app, t));
@@ -715,6 +732,12 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         } else {
             "tests not requested".into()
         };
+        let tests =
+            if tests == "tests not requested" && app.scope.width() + tests.width() + 3 > width {
+                "tests off".into()
+            } else {
+                tests
+            };
         let size = list(&app.report()["selection"]["omitted"]).len();
         let omitted = if size > 0 {
             format!(" · {size} omitted")
@@ -766,6 +789,15 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         )];
         if !app.phase.is_empty() {
             now.push((t.base, format!("  ·  {}", app.phase)));
+        }
+        if let Some(text) = &app.disk_warning {
+            // Keep the timer and the active job visible during long builds.
+            let brief = text
+                .split_once(". ")
+                .map_or(text.as_str(), |(free, _)| free);
+            let budget = width.saturating_sub(now[0].1.width() + 3);
+            let warning = if text.width() <= budget { text } else { brief };
+            now.insert(0, (t.warn, format!("{warning}   ")));
         }
         paint(f, r, 0, &now, 0, None);
         let stop = [("Ctrl+C", "cancel"), ("q", "stop & quit"), ("?", "keys")];
@@ -1048,7 +1080,6 @@ fn progress(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         let mut lines = vec![];
         if worker.checking && worker.analysis.is_some() {
             lines.push(about.to_owned());
-            lines.push("Your files stay as they are until you approve a change.".into());
             lines.push(String::new());
             lines.push(detail::dim(
                 "Cargo may run build scripts and procedural macros. Use trusted workspaces.",
@@ -1527,59 +1558,47 @@ fn patch(f: &mut Frame, b: Rect, app: &mut App, t: Theme) {
     );
 }
 
+// Keep each reminder to one row even at the 44-column minimum.
+// The manual carries the full explanations and decision criteria.
 const HELP: &str = "› Start here
-    ↑ ↓                Move through the highlighted list
-    Enter              Open the next level. Finding → fixes → patch → evidence
-    Esc                Go back one step
-    a                  Preview a fix. Nothing is written until you confirm
-    e                  See why a fix can or cannot be applied
-    r                  Run the check again after you edit
-    x                  Switch between Check and Audit
-    Ctrl+P             Search every action by name
-    q                  Quit. A completed check keeps its diagnostic status
+  H        Open full guide
+  K        Storage and cleanup
+  ↑↓       Move or scroll
+  Enter    Open selection
+  Esc      Go back one step
+  Ctrl+P   Find an action
+  x        Switch Check / Audit
+  q        Quit
+  Ctrl+C   Cancel running work
 
-› Two modes
-    Check              Explains borrow and ownership errors and tries fixes
-    Audit              Reviews code that already compiles for copies and
-                       signatures it could avoid
+› Inspect
+  Tab      Next pane · Shift+Tab back
+  1–4      Focus a pane
+  z        Maximize or restore
+  s c o    Source, context, rustc
+  p w |    Patch, wrap, split diff
+  [ ]      Jump to pin or hunk
+  < >      Previous or next fix
+  d        Compare two fixes
+  e        Evidence and risks
+  i        Scope, command, report ID
 
-› Review a finding
-    Tab / Shift+Tab    Move between panes     1–4 focus directly
-    ↑↓ or j k          Move or scroll         ←→ fix or horizontal scroll
-    z                  Maximize / restore the focused pane
-    s / c / o          Source / nearby context / original rustc diagnostic
-    p / | / w          Patch / split diff / toggle wrapping
-    [ ]                Previous or next source pin or patch hunk
-    < >                Previous or next alternative from any pane
-    d                  Compare two alternatives. Enter selects, Esc returns
-    i                  Workspace, selection, command and report ID
+› Find
+  /        Search · Tab completes
+  f b      Filters, package
+  g        Jump to ID, line or path
+  S v V    Sort, views, save view
+  G M      Audit gaps, feature builds
+  y h      Copy, export HTML
 
-› Find and filter
-    /                  Type a query. Tab completes, Ctrl+U clears, Esc cancels
-    f / b              Filter picker / choose package. Ctrl+E excludes
-    g                  Jump to #1, r1, :line, a path or finding text
-    S / v / V          Sort / views / save workspace view
-    G                  Unconfirmed and unsuccessful audit sites
-    M                  Compare configurations and see omitted builds
-    y / h              Copy a location, patch or command / HTML export
-
-› Change the workspace
-    T                  Browse test targets and failures by name or package
-    W                  Toggle refresh on save. No automatic tests
-    t                  Choose a test scope and opt in to running tests
-    Space / m / C      Mark a fix / review marks / clear marks
-    a                  Preview marked edits or the current fix
-    u                  Preview the last undo. Only one step is kept
-    Ctrl+C             Cancel running work. When idle, interrupt the session
-
-› Evidence
-    Can apply          Numbered, compiler accepted for this selection
-    Read first         Numbered. Review the trade-off before applying
-    Review only        No write. Check the advisory or missing evidence
-    Not offered        No verified edit is available for this attempt
-
-    Passing tests do not establish that the edited line ran.
-    Filtering changes the view only. It never grants permission to apply.";
+› Verify and edit
+  r        Run again
+  t T      Choose tests, browse results
+  W        Watch saves without tests
+  Space    Mark or unmark a fix
+  m C      Review or clear marks
+  a        Preview before applying
+  u        Preview one-step undo";
 
 /// What a text dialog needs besides its rows.
 struct Sheet {
@@ -1650,7 +1669,11 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
             title: "Keys · BorrowMap".into(),
             mode: PROSE,
             notice: None,
-            foot: keys(&scroll, t, false),
+            foot: keys(
+                &[("H", "guide"), ("Esc", "back"), ("↑↓", "scroll")],
+                t,
+                false,
+            ),
             max: 84,
         };
         app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
@@ -1707,6 +1730,51 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                 max: 110,
             };
             app.page = text_sheet(f, area, t, sheet, &p.lines, (&mut app.offset, &mut app.dx));
+        }
+        Dialog::Storage { usage, confirm } => {
+            let mut lines = vec![];
+            let (title, controls) = if *confirm {
+                lines.push(format!("Free {} of scratch space?", usage.size()));
+                lines.push(String::new());
+                lines.push(storage::COST.to_owned());
+                lines.push(detail::kv("Workspace", &app.root().to_string_lossy()));
+                (
+                    "Clean this cache?",
+                    vec![("y", "free space"), ("Esc", "cancel")],
+                )
+            } else {
+                let cache = if usage.permit.is_some() {
+                    format!("{} · all reclaimable", storage::units(usage.bytes))
+                } else {
+                    "Empty".to_owned()
+                };
+                lines.push(detail::kv("Trial cache", &cache));
+                lines.push(detail::kv("Budget", &usage.budget()));
+                if let Some(free) = usage.free {
+                    lines.push(detail::kv("Disk free", &storage::units(free)));
+                }
+                lines.push(detail::kv("Workspace", &app.root().to_string_lossy()));
+                lines.push(String::new());
+                let mut controls = vec![];
+                if usage.permit.is_some() {
+                    lines.push(detail::dim(
+                        "Cleanup keeps your normal build, reports and undo.",
+                    ));
+                    controls.push(("c", "preview cleanup"));
+                } else {
+                    lines.push(detail::dim("No cleanup needed."));
+                }
+                controls.push(("Esc", "back"));
+                ("Workspace storage", controls)
+            };
+            let sheet = Sheet {
+                title: title.into(),
+                mode: PROSE,
+                notice: None,
+                foot: keys(&controls, t, false),
+                max: 76,
+            };
+            app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
         }
         Dialog::Watch => {
             let lines = vec![

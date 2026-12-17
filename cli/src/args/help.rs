@@ -4,11 +4,11 @@ use super::{spec, Result};
 const TOP: &str = r#"BorrowMap · Review compiler-checked Rust ownership fixes in your terminal
   cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
   cargo borrowmap audit          Find redundant copies and strict signatures
-  cargo borrowmap show           Reopen the last result without running Cargo
-  cargo borrowmap show 1 2       Compare diffs. Use r1 for a review-only patch
+  cargo borrowmap show [1 2]     Reopen a report or compare fixes without Cargo
   cargo borrowmap apply 1        Write a fix. Add --dry-run to preview
   cargo borrowmap undo           Reverse the last apply. Supports --dry-run
   cargo borrowmap report         Export saved HTML and open it on a terminal
+  cargo borrowmap cache status   Inspect storage. Preview with clean --dry-run
   cargo borrowmap completions    Set up Tab completion for Zsh or Bash
   cargo borrowmap help TOPIC     check, tui, filters, tests, profiles or command
 
@@ -24,7 +24,7 @@ const TOP: &str = r#"BorrowMap · Review compiler-checked Rust ownership fixes i
 Cargo flags work directly, including -p, -F, --workspace and --all-features.
 Use -- --tests to compile tests. The deprecated --tests alone executes tests.
 Trust the project first. Cargo can run build scripts and procedural macros.
-In the terminal press ? for keys, Ctrl+P for commands or q to quit.
+Press ? for keys, H for the guide, Ctrl+P for commands or q to quit.
 "#;
 
 const TUI: &str = r#"cargo borrowmap [--tui | --plain]
@@ -51,7 +51,9 @@ Use --tui to require the interface. It fails if the terminal is unsupported.
   r / t / x              Refresh without tests, choose tests or switch modes.
   h / y / G              Export HTML, copy, inspect audit coverage gaps.
   M                      Review configuration builds. See help matrix.
+  K                      Inspect cache size and preview cleanup.
   ? / Ctrl+P             Keyboard guide or searchable commands.
+  H                      Full guide. Tab contents, / search, b browser.
   Ctrl+C / q             Cancel active work or quit from the main screen.
 
 Can apply     A numbered fix passed the recorded checks. Review the diff.
@@ -136,6 +138,8 @@ your Rust files. Select packages and features as you would with Cargo.
   --offline               Disallow network access by Cargo itself.
   --locked / --frozen     Require the lockfile. Frozen also implies offline.
   --profile NAME          Select workspace flags. See help profiles.
+  --cache-mib N           Retain up to N MiB after a run. See help cache.
+  --low-storage           Disable incremental trials and clear scratch on exit.
   --manifest-path PATH    Start at this Cargo.toml, including for show and undo.
 
   --plain                 Use ordinary text. Also set BORROWMAP_UI=plain.
@@ -367,8 +371,36 @@ or ~/.bashrc, after Cargo completion. Remove that line to uninstall.
 The command prints shell code. It never writes to your startup files.
 "#;
 
+const CACHE: &str = r#"cargo borrowmap cache status [--manifest-path PATH]
+cargo borrowmap clean --dry-run
+cargo borrowmap clean
+
+Status shows the retained scratch size, free disk and the default budget.
+Preview with clean --dry-run. Clean removes the verified workspace scratch
+copy. It keeps normal builds, reports, HTML, saved views and undo. The next
+build may take longer. These commands do not run Cargo builds or tests.
+
+  --cache-mib N    Keep up to N MiB of scratch after a check or audit.
+  --low-storage    Disable incremental trial builds and retain no scratch.
+
+The default is 256 MiB per workspace. Set BORROWMAP_CACHE_MIB to change it.
+Command flags take priority. Zero means --low-storage. Use K in the terminal.
+The budget applies after a run. Temporary builds can use more. Sizes count
+file bytes once per file, excluding filesystem overhead and protected data.
+Busy or unsafe trees are left alone. Fix the cause before trying again.
+
+  cargo borrowmap audit --cache-mib 512
+  cargo borrowmap --low-storage --verify-tests
+"#;
+
 pub(super) fn print(topic: &str) -> Result<()> {
+    print!("{}", page(topic)?);
+    Ok(())
+}
+
+pub(crate) fn page(topic: &str) -> Result<&'static str> {
     let output = match topic {
+        "cache" | "cache status" | "clean" => CACHE,
         "" | "help" => TOP,
         "check" => CHECK,
         "tui" => TUI,
@@ -384,14 +416,13 @@ pub(super) fn print(topic: &str) -> Result<()> {
         "profiles" | "profile" => PROFILES,
         _ => return Err(unexpected(topic)),
     };
-    print!("{output}");
-    Ok(())
+    Ok(output)
 }
 
 pub(super) fn unexpected(arg: &str) -> String {
     match arg.split('=').next() {
         Some("--report") => return "Use cargo borrowmap report to reopen saved HTML or cargo borrowmap --open for a fresh analysis. --report ID pins a saved report for show, apply or undo.".into(),
-        Some("--dry-run") => return "Use --dry-run with apply or undo. Try cargo borrowmap apply --dry-run 1.".into(),
+        Some("--dry-run") => return "Use --dry-run with apply, undo or clean. Try cargo borrowmap apply --dry-run 1.".into(),
         Some("--forget") => return "Use cargo borrowmap undo --forget to discard the last recovery record.".into(),
         Some("--filter") => return "Use --filter with cargo borrowmap show or cargo borrowmap report. See cargo borrowmap help filters.".into(),
         Some("--verify-tests") => return "Use --verify-tests on a fresh check or audit. Saved reports never execute tests.".into(),
@@ -436,6 +467,7 @@ mod tests {
         assert!(TOP.lines().count() <= 24);
         for page in [
             TOP,
+            CACHE,
             TUI,
             FILTERS,
             REPORT,

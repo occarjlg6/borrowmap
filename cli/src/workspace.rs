@@ -1,5 +1,7 @@
 //! All compiler trials run under target/borrowmap/scratch. Holding lock()
 //! serializes the whole sequence, including publishing or applying a report.
+#[doc(hidden)]
+pub mod scratch;
 use crate::{apply::hash, list};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -107,7 +109,8 @@ pub fn source(root: &Path, file: &str) -> Option<String> {
     fs::read_to_string(rust_path(root, file)?).ok()
 }
 
-pub fn private_dir(path: &Path) -> Result<()> {
+/// Atomically reserve a new directory. Never adopt an existing entry.
+fn create_private_dir(path: &Path) -> io::Result<()> {
     let make = fs::DirBuilder::new();
     #[cfg(unix)]
     let make = {
@@ -116,7 +119,11 @@ pub fn private_dir(path: &Path) -> Result<()> {
         builder.mode(0o700);
         builder
     };
-    match make.create(path) {
+    make.create(path)
+}
+
+pub fn private_dir(path: &Path) -> Result<()> {
+    match create_private_dir(path) {
         Ok(()) => Ok(()),
         Err(e)
             if e.kind() == io::ErrorKind::AlreadyExists
@@ -479,7 +486,7 @@ pub fn sync(root: &Path) -> Result<PathBuf> {
 pub fn sync_project(root: &Path, meta: &Value) -> Result<(PathBuf, Inputs)> {
     let dir = root.join("target/borrowmap");
     let scratch = dir.join("scratch");
-    private_dir(&scratch)?;
+    scratch::prepare(root)?;
     private_dir(&scratch.join("target"))?;
     let mut mirror = Mirror::new(root, meta);
     mirror.mirror(root, root, &scratch)?;

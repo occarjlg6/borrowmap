@@ -103,7 +103,7 @@ def main():
         staller = Path(td) / 'stall'
         staller.write_text('#!/bin/sh\ncase " $* " in *" --crate-name app "*) sleep 30;; esac\nexec "$@"\n')
         staller.chmod(0o700)
-        proc = sp.Popen([binary, '--offline', '--verify-tests'], cwd=workspace, stdout=sp.DEVNULL,
+        proc = sp.Popen([binary, '--offline', '--verify-tests', '--low-storage'], cwd=workspace, stdout=sp.DEVNULL,
                         stderr=sp.PIPE, env=dict(env, RUSTC_WRAPPER=str(staller)))
         try:
             assert select.select([proc.stderr], [], [], 20)[0], 'No piped progress'
@@ -117,6 +117,7 @@ def main():
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+        assert not (workspace / 'target/borrowmap/scratch').exists(), 'Cancelled low-storage run retained a build'
         show = sp.run([binary, 'show', '1', '--report', receipt], cwd=workspace,
                       env=env, capture_output=True, timeout=10)
         assert not show.returncode and b'.to_owned()' in show.stdout, show

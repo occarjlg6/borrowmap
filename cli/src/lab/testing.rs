@@ -116,10 +116,8 @@ pub(super) fn run(
             }
             let now = Instant::now();
             let mut command = crate::cargo(ctx.cwd);
-            command
-                .args(&args)
-                .env("CARGO_TERM_QUIET", "false")
-                .env("CARGO_TARGET_DIR", ctx.scratch.join("target"));
+            command.args(&args).env("CARGO_TERM_QUIET", "false");
+            ctx.opt.isolate(&mut command, ctx.scratch);
             let label = format!(
                 "{phase} · {} package{}{}",
                 run.len(),

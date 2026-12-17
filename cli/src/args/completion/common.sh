@@ -32,6 +32,8 @@ _borrowmap_candidates() {
                 if [[ -n $with_id ]]; then _bm_choices="$common --report"
                 else _bm_choices="$common @show@"
                 fi ;;
+            cache) _bm_choices="status $common" ;;
+            clean) _bm_choices="--dry-run $common" ;;
             report) _bm_choices="$common @report@" ;;
             cargo) _bm_choices="$selection --manifest-path --tests --release --profile" ;;
             audit) _bm_choices="$common @audit@ $matrix $output $selection --" ;;

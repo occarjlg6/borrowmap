@@ -72,6 +72,27 @@ def main():
             assert not list((scratch / 'target').rglob('libsyn-*.rmeta')), 'syn rebuilt in scratch'
             assert not list((scratch / 'target').rglob('libserde_json-*.rmeta')), 'serde_json rebuilt'
         assert hashes() == before and src.read_bytes() == alias.read_bytes() == broken
+        # Refuse directory junctions on Windows as well as symlinks on
+        # macOS/Linux, even when a trusted scratch marker already exists.
+        redirect = scratch / "target" / "link"
+        if os.name == 'nt':
+            run("cmd.exe", "/d", "/c", "mklink", "/J", str(redirect), str(outside))
+        else:
+            redirect.symlink_to(outside, target_is_directory=True)
+        for option in (("cache", "status"), ("clean", "--dry-run"), ("clean",)):
+            run(binary, *option, expect=2)
+        assert redirect.is_dir() and (outside / 'marker').read_text() == 'external'
+        if os.name == 'nt':
+            redirect.rmdir()
+        else:
+            redirect.unlink()
+        cache = run(binary, "cache", "status")
+        assert str(report["scratch_bytes"]).encode() + b' bytes' in cache
+        preview = run(binary, "clean", "--dry-run")
+        freed = run(binary, "clean")
+        assert preview.split(b' in target/')[0].replace(b'Would free', b'Freed') == freed.split(b' in target/')[0]
+        assert not scratch.exists() and hashes() == before
+        run(binary, 'show', '1')
         # A digest-only receipt from 0.2 must not let either version apply
         # an analysis checked under the other version's assumptions.
         receipt, = (base / 'state/borrowmap').iterdir()
