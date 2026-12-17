@@ -15,10 +15,10 @@ async fn exercise(failures: usize, limit: usize, attempts: usize, committed: boo
         serde_json::to_string(&receipt).unwrap(),
         format!(r#"{{"id":7,"attempts":{attempts},"committed":{committed}}}"#)
     );
-    let rows: usize = db
+    let rows: i64 = db
         .query_row("SELECT COUNT(*) FROM transfers", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(rows, usize::from(committed));
+    assert_eq!(rows, i64::from(committed));
     if committed {
         let memo: String = db
             .query_row("SELECT memo FROM transfers WHERE id=7", [], |row| {

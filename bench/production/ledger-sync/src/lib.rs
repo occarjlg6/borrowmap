@@ -29,7 +29,7 @@ pub struct SettlementReceipt {
 
 /// ```
 /// let db = ledger_sync::memory().unwrap();
-/// let rows: usize = db.query_row("SELECT COUNT(*) FROM transfers", [], |row| row.get(0)).unwrap();
+/// let rows: i64 = db.query_row("SELECT COUNT(*) FROM transfers", [], |row| row.get(0)).unwrap();
 /// assert_eq!(rows, 0);
 /// ```
 pub fn memory() -> Result<Connection> {
