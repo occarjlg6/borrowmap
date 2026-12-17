@@ -215,10 +215,23 @@ fn workspace_lock_ends_with_the_operation_even_if_a_handle_survives() {
 }
 
 pub(crate) fn read_private(path: &Path, limit: u64) -> Result<Vec<u8>> {
-    if !info(path)?.is_some_and(|m| ordinary(&m) && m.len() <= limit) {
+    let Some(meta) = info(path)?.filter(|m| ordinary(m) && m.len() <= limit) else {
+        return Err("No usable analysis. Run cargo borrowmap again.".into());
+    };
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    if !scratch::locked_file(&file, path, &meta)? {
+        return Err("BorrowMap data changed while opening it.".into());
+    }
+    // Check the actual stream bound too. A writer can grow a file after
+    // the metadata check, including during a scope or storage inspection.
+    let mut data = Vec::with_capacity(meta.len().min(1024 * 1024) as usize);
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut data)
+        .map_err(|e| e.to_string())?;
+    if data.len() as u64 != meta.len() || data.len() as u64 > limit {
         return Err("No usable analysis. Run cargo borrowmap again.".into());
     }
-    fs::read(path).map_err(|e| e.to_string())
+    Ok(data)
 }
 
 /// One staged file on the same filesystem as its destination. Never truncate

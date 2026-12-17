@@ -2,20 +2,35 @@
 //! Test execution, saved reports, marked edits and all writes stay explicit.
 use super::*;
 use apply::consent::Action;
-use std::{env, fs};
+use std::{collections::BTreeMap, env, fs};
 
 fn execution(start: &Path, o: &Options) -> Result<Vec<u8>> {
+    if o.flags
+        .iter()
+        .any(|arg| arg == "--config" || arg.starts_with("--config="))
+    {
+        // --config can name an external file with changing execution hooks.
+        return Err("Confirm custom Cargo configuration on each run.".into());
+    }
     let dir = start.canonicalize().map_err(|e| e.to_string())?;
     let mut settings = vec![];
     // Only the final digest is stored, never flags, environment or paths.
     for name in [
         "CARGO_HOME",
+        "PATH",
+        "RUSTUP_HOME",
         "CARGO_BUILD_TARGET",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_BUILD_DIR",
         "CARGO_TARGET_DIR",
         "CARGO_BUILD_RUSTC",
         "CARGO_BUILD_RUSTC_WRAPPER",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+        "CARGO_BUILD_RUSTFLAGS",
+        "CARGO_BUILD_RUSTDOC",
         "RUSTUP_TOOLCHAIN",
         "RUSTC",
+        "RUSTDOC",
         "RUSTC_WRAPPER",
         "RUSTC_WORKSPACE_WRAPPER",
         "RUSTFLAGS",
@@ -25,6 +40,14 @@ fn execution(start: &Path, o: &Options) -> Result<Vec<u8>> {
         let v = env::var_os(name);
         settings.push((name, v.as_ref().map(|s| apply::hash(s.as_encoded_bytes()))));
     }
+    let target_env = env::vars_os()
+        .filter_map(|(k, v)| {
+            let key = k.to_str()?.to_ascii_uppercase();
+            (key.starts_with("CARGO_TARGET_")
+                && (key.ends_with("_LINKER") || key.ends_with("_RUSTFLAGS")))
+            .then(|| (key, apply::hash(v.as_encoded_bytes())))
+        })
+        .collect::<BTreeMap<_, _>>();
     let home = env::var_os("CARGO_HOME").map(PathBuf::from).or_else(|| {
         env::var_os("HOME")
             .or_else(|| env::var_os("USERPROFILE"))
@@ -41,10 +64,20 @@ fn execution(start: &Path, o: &Options) -> Result<Vec<u8>> {
             let path = base.join(file);
             match path.symlink_metadata() {
                 Ok(m) if workspace::ordinary(&m) && m.len() <= 1024 * 1024 => {
-                    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+                    let bytes = std::io::Read::take(
+                        fs::File::open(&path).map_err(|e| e.to_string())?,
+                        1024 * 1024 + 1,
+                    );
+                    let text = std::io::read_to_string(bytes).map_err(|e| e.to_string())?;
+                    if text.len() > 1024 * 1024
+                        || !toml_edit::Document::parse(&text)
+                            .is_ok_and(|d| d.get("include").is_none())
+                    {
+                        return Err("Cannot remember external Cargo configuration.".into());
+                    }
                     configs.push((
                         apply::hash(path.as_os_str().as_encoded_bytes()),
-                        apply::hash(&bytes),
+                        apply::hash(text.as_bytes()),
                     ));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -66,6 +99,8 @@ fn execution(start: &Path, o: &Options) -> Result<Vec<u8>> {
         o.max_configs,
         o.max_trials,
         o.matrix_timeout,
+        o.cache_mib,
+        target_env,
         settings,
         configs
     ]);
