@@ -463,6 +463,17 @@ fn locked_clean_check_avoids_mirror_and_stale_lock_falls_back_without_mutation()
         .unwrap()
         .success());
     let lock = fs::read(dir.join("Cargo.lock")).unwrap();
+    let cold = run(dir, &["--offline", "--json"]);
+    assert_eq!(cold["baseline"], "scratch");
+    assert!(!dir.join("target/debug").exists());
+    assert!(cli(dir, &["clean", "--all"]).status.success());
+    assert!(!dir.join("target").exists());
+    assert!(Command::new("cargo")
+        .args(["check", "--offline", "--locked"])
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success());
     let clean = run(dir, &["--offline", "--json"]);
     assert_eq!(clean["baseline"], "workspace-locked");
     assert_eq!(clean["ok"], true);

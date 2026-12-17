@@ -176,10 +176,19 @@ pub fn analyze_row(
         .join("Cargo.lock")
         .symlink_metadata()
         .is_ok_and(|m| m.is_file());
-    // Workspace build scripts and proc macros may write files next to
-    // their manifest. Keep those, and unlocked builds, in the private copy.
+    // Reuse a real, existing Cargo build only. A lockfile alone is common
+    // in a fresh clone. Polluting its target would leave an ordinary Cargo
+    // build which even clean --all must preserve. Keep low-storage checks,
+    // command-line config overrides and custom build roots private too.
+    let target = root.join("target");
     let warm = if !matrix_row
         && locked
+        && opt.limit() > 0
+        && !opt.flags.iter().any(|a| a == "--config" || a.starts_with("--config="))
+        && original["target_directory"].as_str().is_some_and(|p| Path::new(p) == target)
+        && target.join("debug").symlink_metadata().is_ok_and(|m| workspace::direct(&m) && m.is_dir())
+        && [".cargo-lock", ".cargo-build-lock"].iter().any(|name| target.join("debug").join(name).symlink_metadata().is_ok_and(|m| workspace::ordinary(&m)))
+        // Workspace build scripts and proc macros may write beside their manifest.
         && !list(&original["packages"])
             .iter()
             .flat_map(|p| list(&p["targets"]))
