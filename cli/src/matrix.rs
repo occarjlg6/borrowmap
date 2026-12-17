@@ -196,6 +196,7 @@ pub fn execute(
     let mut results = vec![];
     let mut complete = 0;
     let planned = plan.rows.len();
+    let mut builds = opt.run.stage("builds", planned);
     for mut row in plan.rows {
         opt.run.checkpoint()?;
         let record = &mut row.description;
@@ -261,7 +262,9 @@ pub fn execute(
         }
         record["cargo_checks"] = json!(opt.run.trial_count() - before);
         results.push(row.description);
+        builds.finish(1);
     }
+    drop(builds);
     let Some((mut out, inputs)) = first else {
         return Err(format!("No configuration completed. {} The previous report was kept. Inspect cargo borrowmap audit --matrix --plan.",string(&results[0]["problem"])));
     };

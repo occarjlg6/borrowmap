@@ -1,6 +1,7 @@
 //! One idea per screen. A result says what happened and offers the next step
 //! as a menu. A list shows a title and one quiet line per row. Details stay
 //! one key away, and every dialog is sized to what it has to say.
+mod progress;
 mod reader;
 mod review;
 use super::*;
@@ -724,15 +725,14 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     if let Some(w) = &app.worker {
         let stop = keys(&[("Ctrl+C", "cancel")], t, false);
         let (left, right) = split_x(r, width.saturating_sub(span_width(&stop)) as u16);
-        let mut now = vec![(
-            t.accent,
-            format!("{}  {:.1}s", w.name, w.run.elapsed().as_secs_f32()),
-        )];
-        if let Some(text) = &app.disk_warning {
-            now.push((t.warn, format!("  {text}")));
-        } else if !app.phase.is_empty() {
-            now.push((t.base, format!("  ·  {}", app.phase)));
-        }
+        let now = progress::activity(
+            &w.run,
+            w.name,
+            &app.phase,
+            app.disk_warning.as_deref(),
+            left.width.saturating_sub(2) as usize,
+            t,
+        );
         paint(f, left, 0, &now, 0, None);
         paint(f, right, 0, &stop, 0, None);
         return;

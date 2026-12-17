@@ -37,6 +37,7 @@ pub(super) fn alternatives(ctx: &mut Lab<'_>, jobs: &mut [Job], report: &mut Val
         .collect();
     let skipped = ctx.dependents(failed);
     report["tests"] = run(ctx, None, &skipped, affected.as_ref(), "Tests before edits")?;
+    let mut progress = ctx.opt.run.stage("test passes", count);
     for (index, (_, job)) in schedule.into_iter().enumerate() {
         let phase = format!("Test {}/{count} · {}", index + 1, job.c.title);
         let after = ctx.with_edits(&job.c, |lab| {
@@ -47,6 +48,7 @@ pub(super) fn alternatives(ctx: &mut Lab<'_>, jobs: &mut [Job], report: &mut Val
         fix["compiler_proof"] = fix["proof"].clone();
         fix["proof"] = json!(format!("{} · {}", name(&fix["proof"]), label(&change)));
         fix["tests"] = change;
+        progress.finish(1);
     }
     Ok(())
 }

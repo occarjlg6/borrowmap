@@ -974,6 +974,8 @@ impl Lab<'_> {
             .map(|j| self.impact(&j.c).len())
             .collect::<Vec<_>>();
         order.sort_by_key(|i| depth[*i]);
+        let planned = work.iter().filter(|j| j.fix["check"].is_null()).count();
+        let mut trials = self.opt.run.stage("patches", planned);
         for (pos, &index) in order.iter().enumerate() {
             self.opt.run.checkpoint()?;
             if !work[index].fix["check"].is_null() {
@@ -997,7 +999,9 @@ impl Lab<'_> {
                 }
             }
             self.execute(&group, &mut work, report, &cache)?;
+            trials.finish(group.len());
         }
+        drop(trials);
         self.companions(&mut work, report, &cache)?;
         let total = list(&report["cases"]).len();
         let mut results = vec![Vec::<(u8, Value)>::new(); total];
