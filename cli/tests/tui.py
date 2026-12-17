@@ -58,7 +58,8 @@ class Session:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait()
-        os.close(self.master)
+        if self.master is not None:
+            os.close(self.master)
         os.close(self.slave)
 
     def drain(self, timeout):
@@ -150,7 +151,12 @@ fn main() {
         ui.wait("y confirm")
         ui.resize(35, 8)
         ui.wait("Enlarge")
+        # A SIGWINCH can overtake input still queued on the PTY. Finish
+        # the small-screen turn before sending the second resize.
         ui.send("y")
+        while ui.drain(.12):
+            pass
+        assert main.read_bytes() == before
         ui.resize(125, 36)
         ui.wait("y confirm")
         assert main.read_bytes() == before
@@ -337,6 +343,18 @@ fn main() {
         ui.proc.send_signal(signal.SIGTERM)
         ui.done(130)
     print("PASS termination restores cursor, alternate screen and input settings")
+
+    # Closing a terminal tab may deliver EOF without sending SIGHUP. In
+    # particular there is no controlling terminal in this test session.
+    with Session(root, "show", **env) as ui:
+        ui.wait("Can apply")
+        while ui.drain(.05):
+            pass
+        os.close(ui.master)
+        ui.master = None
+        assert ui.proc.wait(5) == 130
+    assert json.loads(report.read_text())["report_id"] == token
+    print("PASS closing a terminal exits the reviewer without an orphaned reader")
 
     # A private comparison has multiple observations per site. Opening a
     # saved one must never evaluate the commands printed in the build list.
