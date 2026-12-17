@@ -283,8 +283,8 @@ fn migrate_a_receipted_preview_cache_but_never_downgrade_missing_ownership() {
     let receipts = root.0.with_extension("state").join("borrowmap");
     let stamp = fs::read_dir(receipts)
         .unwrap()
-        .next()
-        .unwrap()
+        .flatten()
+        .find(|f| f.path().extension().is_none())
         .unwrap()
         .path();
     old.as_object_mut().unwrap().remove("member_manifests");
@@ -318,4 +318,169 @@ fn migrate_a_receipted_preview_cache_but_never_downgrade_missing_ownership() {
     root.put("target/borrowmap/scratch/new-data", "mine");
     assert!(root.run(&["clean"], 2).contains("Unverified"));
     assert!(root.scratch().join("new-data").is_file());
+}
+
+/// Include ignored and empty directories so this catches leftovers that
+/// would be invisible in a git diff. Keep state outside this inventory.
+fn contents(root: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+    let mut entries = std::collections::BTreeMap::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            let key = path.strip_prefix(root).unwrap().to_path_buf();
+            let data = if entry.file_type().unwrap().is_dir() {
+                pending.push(path);
+                None
+            } else {
+                Some(fs::read(path).unwrap())
+            };
+            entries.insert(key, data);
+        }
+    }
+    entries
+}
+
+#[test]
+fn full_cleanup_restores_the_original_tree_and_never_launches_cargo() {
+    for existing in [false, true] {
+        let demo = Demo::new();
+        demo.put(".gitignore", "target\n");
+        if existing {
+            fs::create_dir(demo.0.join("target")).unwrap();
+        }
+        let before = contents(&demo.0);
+        demo.build();
+        demo.run(&["report", "--html", "--filter", "error:E0382"], 0);
+        demo.run(&["report", "--redacted", "--html"], 0);
+        let all = contents(&demo.0);
+        let preview = demo.run(
+            &[
+                "clean",
+                "--dry-run",
+                "--all",
+                "--manifest-path",
+                "app/Cargo.toml",
+            ],
+            0,
+        );
+        assert!(
+            preview.contains("Would remove")
+                && preview.contains("reports")
+                && preview.contains("scratch")
+        );
+        assert_eq!(preview.contains("empty target/"), !existing);
+        assert!(contents(&demo.0) == all);
+        let cleaned = demo
+            .cmd()
+            .current_dir(demo.0.join("app/src"))
+            .env("PATH", "")
+            .args(["clean", "--all"])
+            .output()
+            .unwrap();
+        assert!(cleaned.status.success(), "{cleaned:?}");
+        assert_eq!(contents(&demo.0), before);
+        assert!(demo.run(&["clean", "--all"], 0).contains("0 bytes"));
+        assert_eq!(contents(&demo.0), before);
+        demo.put("app/src/main.rs", "fn main() {}\n");
+        let before_audit = contents(&demo.0);
+        demo.run(&["audit", "--html", "--offline", "--plain"], 0);
+        demo.run(&["clean", "--all"], 0);
+        assert_eq!(contents(&demo.0), before_audit);
+    }
+}
+
+#[test]
+fn full_cleanup_requires_separate_undo_consent_and_preserves_edits_and_settings() {
+    let demo = Demo::new();
+    demo.put("target/debug/keep", "ordinary Cargo build");
+    demo.build();
+    demo.run(&["apply", "1"], 0);
+    let prefs = demo
+        .0
+        .with_extension("state")
+        .join("borrowmap/settings.views");
+    fs::write(&prefs, "chosen by user").unwrap();
+    let before = contents(&demo.0);
+    let edited = fs::read_to_string(demo.0.join("app/src/main.rs")).unwrap();
+    assert_ne!(edited, SOURCE);
+    assert!(demo
+        .run(&["clean", "--all", "--dry-run"], 0)
+        .contains("undo history"));
+    assert!(demo.run(&["clean", "--all"], 2).contains("--forget-undo"));
+    for flags in [
+        &["clean", "--forget-undo"][..],
+        &["clean", "--all", "--forget-undo", "--dry-run"],
+        &["clean", "--all", "--all"],
+        &["cache", "status", "--all"],
+        &["clean", "--all", "--forget-undo", "--forget-undo"],
+    ] {
+        demo.run(flags, 2);
+    }
+    assert!(contents(&demo.0) == before);
+    demo.run(&["undo", "--dry-run"], 0);
+    demo.run(&["clean", "--all", "--forget-undo"], 0);
+    assert_eq!(
+        fs::read_to_string(demo.0.join("app/src/main.rs")).unwrap(),
+        edited
+    );
+    assert_eq!(
+        fs::read_to_string(demo.0.join("target/debug/keep")).unwrap(),
+        "ordinary Cargo build"
+    );
+    assert_eq!(fs::read_to_string(prefs).unwrap(), "chosen by user");
+    assert!(!demo.0.join("target/borrowmap").exists());
+    demo.run(&["undo"], 2);
+}
+
+#[test]
+fn full_cleanup_refuses_unknown_files_and_aliases_before_removing_anything() {
+    let demo = Demo::new();
+    demo.build();
+    let dir = demo.0.join("target/borrowmap");
+    let page = fs::read(dir.join("index.html")).unwrap();
+    demo.put("target/borrowmap/index.html", "personal notes");
+    assert!(demo.run(&["clean", "--all"], 2).contains("index.html"));
+    assert!(demo.scratch().is_dir());
+    fs::write(dir.join("index.html"), page).unwrap();
+    for unknown in ["extra", ".borrowmap-123-45.tmp", "filtered.html"] {
+        fs::write(dir.join(unknown), "mine").unwrap();
+        let before = contents(&demo.0);
+        assert!(demo.run(&["clean", "--all"], 2).contains(unknown));
+        assert!(contents(&demo.0) == before);
+        fs::remove_file(dir.join(unknown)).unwrap();
+    }
+    let alias = demo.0.join("user-copy.html");
+    fs::hard_link(dir.join("index.html"), &alias).unwrap();
+    demo.run(&["clean", "--all"], 2);
+    assert!(alias.is_file() && demo.scratch().is_dir());
+    fs::remove_file(alias).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(demo.0.join("app"), dir.join("filtered.html")).unwrap();
+        demo.run(&["clean", "--all"], 2);
+        fs::remove_file(dir.join("filtered.html")).unwrap();
+    }
+    demo.run(&["clean", "--all"], 0);
+    assert!(!dir.exists());
+    demo.put("target/borrowmap/index.html", "mine");
+    demo.run(&["clean", "--all"], 2);
+    assert!(dir.join("index.html").is_file());
+}
+
+#[test]
+fn full_cleanup_handles_interrupted_analysis_and_refuses_busy_workspaces() {
+    let demo = Demo::new();
+    demo.put("app/src/main.rs", "fn main() { ??? }\n");
+    demo.run(&["audit", "--offline"], 2);
+    let guard = workspace::lock(&demo.0).unwrap();
+    assert!(demo.run(&["clean", "--all"], 2).contains("running"));
+    drop(guard);
+    let before = contents(&demo.0);
+    let result =
+        workspace::scratch::purge::clean(&demo.0, false, false, || Err("Cancelled".into()));
+    assert!(matches!(result,Err(msg) if msg=="Cancelled"));
+    assert!(contents(&demo.0) == before);
+    demo.run(&["clean", "--all"], 0);
+    assert!(!demo.0.join("target").exists());
 }

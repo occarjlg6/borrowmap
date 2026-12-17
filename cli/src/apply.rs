@@ -89,7 +89,7 @@ fn receipt(root: &Path) -> Result<PathBuf> {
     receipt_path(root, true)
 }
 
-fn receipt_path(root: &Path, create: bool) -> Result<PathBuf> {
+pub(crate) fn receipt_path(root: &Path, create: bool) -> Result<PathBuf> {
     let root = root.canonicalize().map_err(|e| e.to_string())?;
     let dir = state_path(&root, create)?;
     Ok(dir.join(hash(root.as_os_str().as_encoded_bytes())))
@@ -264,6 +264,17 @@ pub fn publish(
     checkpoint()?;
     transaction::install(root, vec![], updates)?;
     Ok(state.err())
+}
+
+/// Commit a browser export and its cleanup receipt together.
+pub fn write_export(root: &Path, name: &str, html: String) -> Result<PathBuf> {
+    if !matches!(name, "index.html" | "redacted.html" | "filtered.html") {
+        return Err("Invalid export name".into());
+    }
+    let path = root.join("target/borrowmap").join(name);
+    let update = Update::new(path.clone(), Some(html.into_bytes()))?;
+    transaction::install(root, vec![], vec![update])?;
+    Ok(path)
 }
 
 fn verified_report(root: &Path) -> Result<Value> {

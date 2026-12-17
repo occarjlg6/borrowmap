@@ -406,8 +406,8 @@ fn report_staging_error_keeps_prior_html_json_and_receipt() {
     let state = p.0.with_extension("state").join("borrowmap");
     let receipt = fs::read_dir(&state)
         .unwrap()
-        .next()
-        .unwrap()
+        .flatten()
+        .find(|f| f.path().extension().is_none())
         .unwrap()
         .path();
     let temp = state.join("held");

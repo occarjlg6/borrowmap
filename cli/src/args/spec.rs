@@ -11,6 +11,7 @@ const MATRIX: &str = "--plan --max-configs --max-trials --matrix-timeout";
 pub const SHOW: &str = "--report --plain --tui --filter --gaps";
 pub const REPORT: &str = "--html --open --redacted --filter";
 pub const APPLY: &str = "--report --dry-run";
+const CLEAN: &str = "--all --dry-run --forget-undo";
 pub const UNDO: &str = "--report --dry-run --forget";
 const ARGUMENTS: &str = "--cache-mib --max-configs --max-trials --matrix-timeout --manifest-path --report --filter --format --test-scope --test-timeout --profile --diff --bin --test --example --bench --target --features -F --package -p --exclude";
 const SCOPES: &str = "selected affected workspace";
@@ -18,6 +19,7 @@ const SCOPES: &str = "selected affected workspace";
 pub fn words() -> impl Iterator<Item = &'static str> {
     [
         COMMANDS, TOPICS, GENERAL, OUTPUT, SELECTION, AUDIT, MATRIX, SHOW, REPORT, APPLY, UNDO,
+        CLEAN,
     ]
     .into_iter()
     .flat_map(str::split_whitespace)

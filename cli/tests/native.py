@@ -95,7 +95,7 @@ def main():
         run(binary, 'show', '1')
         # A digest-only receipt from 0.2 must not let either version apply
         # an analysis checked under the other version's assumptions.
-        receipt, = (base / 'state/borrowmap').iterdir()
+        receipt, = (p for p in (base / 'state/borrowmap').iterdir() if not p.suffix)
         snapshot = (root / 'target/borrowmap/latest.json').read_bytes()
         legacy = hashlib.sha256(snapshot).hexdigest().encode()
         stamp = receipt.read_bytes()

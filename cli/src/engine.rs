@@ -379,12 +379,10 @@ pub fn export(
     } else {
         "index.html"
     };
-    let path = root.join("target/borrowmap").join(file);
     let html = if redacted {
         cargo_borrowmap::html::redacted(&view.report)
     } else {
         cargo_borrowmap::html::render(&view.report)
     };
-    workspace::write_private(&path, html.as_bytes())?;
-    Ok(path)
+    apply::write_export(&root, file, html)
 }

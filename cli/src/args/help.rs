@@ -374,11 +374,18 @@ The command prints shell code. It never writes to your startup files.
 const CACHE: &str = r#"cargo borrowmap cache status [--manifest-path PATH]
 cargo borrowmap clean --dry-run
 cargo borrowmap clean
+cargo borrowmap clean --all [--dry-run | --forget-undo]
 
 Status shows the retained scratch size, free disk and the default budget.
 Preview with clean --dry-run. Clean removes the verified workspace scratch
 copy. It keeps normal builds, reports, HTML, saved views and undo. The next
 build may take longer. These commands do not run Cargo builds or tests.
+
+Use clean --all --dry-run to preview removal of all verified BorrowMap
+files in this checkout, including reports and HTML. Clean --all requires
+--forget-undo when recovery exists. Applied source edits and settings stay.
+Only an empty target created by BorrowMap is eligible for removal. Unknown
+files, links and busy workspaces stop cleanup. No Cargo command runs.
 
   --cache-mib N    Keep up to N MiB of scratch after a check or audit.
   --low-storage    Disable incremental trial builds and retain no scratch.
