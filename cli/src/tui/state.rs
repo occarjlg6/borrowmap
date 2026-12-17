@@ -238,7 +238,7 @@ impl App {
             invalid: String::new(),
             context: false,
             split: false,
-            wrap: false,
+            wrap: true,
             trail: vec![],
             stored: views::Views::default(),
             help: false,

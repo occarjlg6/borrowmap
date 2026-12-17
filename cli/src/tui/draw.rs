@@ -215,23 +215,58 @@ fn take_row(s: &str, width: usize) -> (&str, &str) {
     let point = if word > 0 { word } else { end };
     (&s[..point], s[point..].trim_start())
 }
+/// Prefer a boundary in the latter half of the line, but keep every byte
+/// of code, including indentation and spaces inside string literals.
+fn code_row(s: &str, width: usize) -> (&str, &str) {
+    debug_assert!(width >= 2);
+    let (mut used, mut boundary) = (0, 0);
+    for (i, c) in s.char_indices() {
+        if used > width / 2 && matches!(c, ' ' | '.') {
+            boundary = i;
+        }
+        used += c.width().unwrap_or_default();
+        if used > width {
+            return s.split_at(if boundary == 0 { i } else { boundary });
+        }
+    }
+    (s, "")
+}
+
+#[test]
+fn wrapped_code_preserves_spaces_and_multibyte_characters() {
+    let original = "            f(\"  緑  🦀      x\").call().other(  )";
+    for width in 8..40 {
+        let mut text = original;
+        let mut collected = String::new();
+        while !text.is_empty() {
+            let (row, more) = code_row(text, width);
+            assert!(!row.is_empty() && row.width() <= width);
+            collected.push_str(row);
+            text = more;
+        }
+        assert_eq!(collected, original);
+    }
+}
+
 /// The width of the sign and both line numbers in a numbered diff row.
 const HANG: &str = "           ";
-/// Like `wrap_row` for a numbered diff row. Later rows start under the code.
-fn wrap_diff(s: &str, width: usize, gutter: usize) -> Vec<String> {
-    let numbered = s.len() > gutter
+fn numbered_diff(s: &str, gutter: usize) -> bool {
+    s.len() > gutter
         && matches!(s.as_bytes()[0], b' ' | b'+' | b'-')
         && s.as_bytes()[1..gutter]
             .iter()
             .all(|b| *b == b' ' || b.is_ascii_digit())
-        && s.as_bytes()[1..gutter].iter().any(u8::is_ascii_digit);
-    if !numbered || width < gutter + 12 {
+        && s.as_bytes()[1..gutter].iter().any(u8::is_ascii_digit)
+}
+/// Like `wrap_row` for a numbered diff row. Later rows start under the code.
+fn wrap_diff(s: &str, width: usize, gutter: usize) -> Vec<String> {
+    if !numbered_diff(s, gutter) || width < gutter + 12 {
         return wrap_row(s, width);
     }
-    let (head, mut rest) = take_row(s, width);
+    let (head, mut rest) = code_row(s, width);
     let mut rows = vec![head.to_owned()];
     while !rest.is_empty() {
-        let (next, tail) = take_row(rest, width - gutter);
+        let (next, tail) = code_row(rest, width - gutter);
         rows.push(format!("{}{next}", &HANG[..gutter]));
         rest = tail;
     }
@@ -433,6 +468,10 @@ fn layout(lines: &[String], width: usize, mode: Mode, t: Theme) -> (Vec<Vec<Seg>
         }
         carried = [None; 2];
         let first = span_width(&lead);
+        let numbered = mode.flow == Flow::Diff && numbered_diff(body, HANG.len());
+        if numbered {
+            hang = HANG.len();
+        }
         if !mode.wrap || width < first.max(hang) + 8 {
             widest = widest.max(safe.width());
             lead.push((style, body.to_owned()));
@@ -442,7 +481,11 @@ fn layout(lines: &[String], width: usize, mode: Mode, t: Theme) -> (Vec<Vec<Seg>
         // Wrapped code stays right of its gutter and a warning under its text.
         let mut room = width - first;
         loop {
-            let (head, tail) = take_row(body, room);
+            let (head, tail) = if first > 0 || numbered {
+                code_row(body, room)
+            } else {
+                take_row(body, room)
+            };
             lead.push((style, head.to_owned()));
             out.push(std::mem::take(&mut lead));
             if tail.is_empty() {
@@ -454,6 +497,36 @@ fn layout(lines: &[String], width: usize, mode: Mode, t: Theme) -> (Vec<Vec<Seg>
         }
     }
     (out, widest)
+}
+
+/// Jump in the same visual coordinates as the Inspector, even when a
+/// single source line or diff occupies multiple terminal rows.
+pub(super) fn jump(app: &App, source: bool, forward: bool) -> Option<usize> {
+    let width = app.inspector_width as usize;
+    let (lines, flow) = if source {
+        (detail::source(app.current(), app.context), Flow::Source)
+    } else {
+        (detail::displayed_patch(app, width), Flow::Diff)
+    };
+    let mode = Mode {
+        wrap: app.wrap,
+        flow,
+    };
+    let (rows, _) = layout(&lines, width, mode, Theme::new());
+    let mut anchors = rows.iter().enumerate().filter_map(|(i, row)| {
+        let text = &row.first()?.1;
+        let target = if source {
+            text.starts_with(['▶', '•'])
+        } else {
+            text.starts_with("@@")
+        };
+        target.then_some(i)
+    });
+    if forward {
+        anchors.find(|i| *i > app.viewport.0)
+    } else {
+        anchors.rfind(|i| *i < app.viewport.0)
+    }
 }
 
 fn rows(

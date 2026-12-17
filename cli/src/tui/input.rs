@@ -172,33 +172,9 @@ impl App {
     }
     fn skip(&mut self, forward: bool) {
         let source = !self.cursor.show_patch || self.selected().is_null();
-        let rows = if source {
-            self.focus(Pane::Source);
-            detail::source(self.current(), self.context)
-        } else {
-            self.focus(Pane::Patch);
-            detail::displayed_patch(self, self.inspector_width as usize)
-        };
-        self.wrap = false;
-        let pos = &mut self.cursor.scroll[self.cursor.pane as usize];
-        let pos = pos.insert(self.viewport.0);
-        let anchor = |s: &String| {
-            if source {
-                s.starts_with(['▶', '•'])
-            } else {
-                s.starts_with("@@")
-            }
-        };
-        if forward {
-            if let Some(i) = rows
-                .iter()
-                .enumerate()
-                .find(|(i, s)| *i > *pos && anchor(s))
-            {
-                *pos = i.0;
-            }
-        } else {
-            *pos = rows.iter().take(*pos).rposition(anchor).unwrap_or(0);
+        self.focus(if source { Pane::Source } else { Pane::Patch });
+        if let Some(pos) = draw::jump(self, source, forward) {
+            self.cursor.scroll[self.cursor.pane as usize] = Some(pos);
         }
     }
     fn escape(&mut self) {

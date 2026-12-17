@@ -851,6 +851,34 @@ fn quoted_completion_and_layout_independent_keys_keep_text_inert() {
 }
 
 #[test]
+fn long_edits_are_visible_by_default_and_jumps_follow_wrapped_rows() {
+    let mut report = fixture(1);
+    let prefix = "            Object(map) => map.very_long_lookup(key).entry";
+    report["cases"][0]["fixes"][0]["patch"] = json!(format!(
+        "@@ -8 +8 @@\n-{prefix}(self.to_owned())\n+{prefix}(self)\n{}@@ -80 +80 @@\n- old\n+ new\n{}",
+        " context\n".repeat(22),
+        " more context\n".repeat(22)
+    ));
+    let mut app = make(report);
+    app.shortcut('p');
+    let frame = render(&mut app, 97, 22);
+    assert!(
+        frame.contains(".to_owned()") && frame.contains("(self)"),
+        "{frame}"
+    );
+    app.shortcut('n');
+    let next = render(&mut app, 97, 22);
+    assert!(next.contains("@@  −80  +80") && app.wrap, "{next}");
+    assert!(app.viewport.0 > 25);
+    app.shortcut('N');
+    assert_eq!(render(&mut app, 97, 22), frame);
+    tap(&mut app, Key::Right);
+    assert!(!app.wrap);
+    app.shortcut('w');
+    assert_eq!(render(&mut app, 97, 22), frame);
+}
+
+#[test]
 fn split_wraps_both_sides_and_restores_the_two_pane_layout() {
     let mut data = audit_pair();
     data["cases"][0]["fixes"][0]["patch"] = json!(format!(

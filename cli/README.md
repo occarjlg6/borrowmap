@@ -254,7 +254,7 @@ Start with `L` for keys or `Ctrl+P` and type part of an action, such as `compare
 | See original lines | `s` opens source, `c` toggles context, `n` and `N` move forward and back through locations, `o` shows rustc's message. |
 | Read the change | `p` opens the patch. `n` and `N` move forward and back through hunks (also `]` and `[`). Lowercase `l` switches to side by side (also the vertical bar). A split needs 68 columns. |
 | Change the proposal | `B` and `D` select the previous and next matching choice (also `<` and `>`). |
-| Make room | `z` maximizes or restores a pane. `w` toggles wrapping. `←` and `→` scroll source or patch sideways. |
+| Make room | `z` maximizes or restores a pane. Long lines wrap by default. `w` toggles wrapping. `←` and `→` turn off wrapping and scroll source or patch sideways. |
 | Compare two choices | `d` opens the comparison. Tab changes sides. Up and Down change that side when there are further choices. `v` or `=` toggles equal rows. Enter selects, `Esc` returns. |
 | Inspect evidence | `i` shows the workspace, `e` the selected change. `T` searches test targets and failures. `G` inspects audit gaps. `M` inspects configuration builds. |
 | Jump or sort | `g` then a fix ID, file, location or error code. `S` sorts by package, path, code, category, risk or tests. Risk puts **Read first** at the top. Sorting by tests shows failures with an edit, even on a later matching choice. |
@@ -2057,7 +2057,7 @@ A busy workspace, an unknown file, an unsafe link, a modified report or missing 
 | --- | --- |
 | I prefer plain text or use a screen reader | Run `cargo borrowmap --plain` or `cargo borrowmap show --plain`. Set `BORROWMAP_UI=plain` in your shell for future sessions. |
 | No full-screen interface appears | Try `--tui` in a real terminal with no pipe, no CI flag and no explicit format. In Git Bash try a Windows Terminal profile if terminal detection fails. |
-| I only see part of the patch | Press `p` then `z` to maximize and `w` to wrap. `Esc` restores the layout. |
+| I only see part of the patch | Press `p` then `z` to maximize. If you scrolled sideways, `w` restores wrapping. `Esc` restores the layout. |
 | My HTML page disappeared | Run `cargo borrowmap report --open` to export the latest result again. Use `--html` on the original check to generate a page each time. |
 | I cannot find a finding | Clear the filter with `Esc`, inspect the selected scope with `i` and check unconfirmed audit sites with `G`. |
 | `no such command: borrowmap` | Confirm `cargo-borrowmap` is on `PATH`. Check the Cargo installation directory, typically `$HOME/.cargo/bin` or `%USERPROFILE%\.cargo\bin`. |
