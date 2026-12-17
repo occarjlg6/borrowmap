@@ -8,7 +8,7 @@ const TOP: &str = r#"BorrowMap · Review compiler-checked Rust ownership fixes i
   cargo borrowmap apply 1        Write a fix. Add --dry-run to preview
   cargo borrowmap undo           Reverse the last apply. Supports --dry-run
   cargo borrowmap report         Export saved HTML and open it on a terminal
-  cargo borrowmap cache status   Inspect storage. Preview with clean --dry-run
+  cargo borrowmap cache status   Inspect cache. Preview clean with --dry-run
   cargo borrowmap completions    Set up Tab completion for Zsh or Bash
   cargo borrowmap help TOPIC     check, tui, filters, tests, profiles or command
 
@@ -24,7 +24,7 @@ const TOP: &str = r#"BorrowMap · Review compiler-checked Rust ownership fixes i
 Cargo flags work directly, including -p, -F, --workspace and --all-features.
 Use -- --tests to compile tests. The deprecated --tests alone executes tests.
 Trust the project first. Cargo can run build scripts and procedural macros.
-Press ? for keys, H for the guide, Ctrl+P for commands or q to quit.
+Press L for keys, H for the guide, Ctrl+P for commands or q to quit.
 "#;
 
 const TUI: &str = r#"cargo borrowmap [--tui | --plain]
@@ -36,13 +36,20 @@ CI, unsupported terminals and explicit output formats use ordinary text or
 the requested format. Set BORROWMAP_UI=plain to opt out across projects.
 Use --tui to require the interface. It fails if the terminal is unsupported.
 
+Start in Findings or, for a single result, its Inspector. Check shows the
+cause first. Audit opens the patch. With several choices use the selector.
+Use Enter to inspect on narrow screens. Esc returns to the list.
+
   ↑↓ or j k              Move through findings or alternatives. Scroll a pane.
-  Tab / Shift+Tab        Change pane. 1 findings, 2 fixes, 3 source, 4 patch.
+  Tab / Shift+Tab        Switch Findings and Inspector. Also 1 and 2.
   Enter / Esc            Open or go back. Esc also clears an active filter.
-  z / w / |              Maximize, wrap lines or toggle split patch view.
-  s / c / o              Source, context or original compiler diagnostic.
+  z / w / l              Maximize, wrap or toggle side by side (also |).
+  p / s                  Patch or source. Also 4 and 3.
+  n / N                  Next or previous location or hunk (also ] and [).
+  B / D                  Previous or next choice (also < and >).
+  c / o                  Toggle context or read the original diagnostic.
   d / e / i              Compare fixes, check evidence or see workspace scope.
-  / or f                 Search or pick filters. See help filters.
+  f / F                  Pick a filter or type a query (also /).
   g / S / v / V          Jump, sort, load a view or save a structured view.
   a / u                  Preview apply or undo. Review before confirming.
   Space / m / C          Mark fixes, review marks or clear the set.
@@ -52,14 +59,20 @@ Use --tui to require the interface. It fails if the terminal is unsupported.
   h / y / G              Export HTML, copy, inspect audit coverage gaps.
   M                      Review configuration builds. See help matrix.
   K                      Inspect cache size and preview cleanup.
-  ? / Ctrl+P             Keyboard guide or searchable commands.
-  H                      Full guide. Tab contents, / search, b browser.
+  R                      Review or reset remembered confirmations.
+  L / Ctrl+P             Keyboard guide (also ?) or searchable commands.
+  H                      Full guide. Tab contents, F search, b browser.
   Ctrl+C / q             Cancel active work or quit from the main screen.
 
 Can apply     A numbered fix passed the recorded checks. Review the diff.
 Read first    A numbered fix has a trade-off. Read the warning and type its ID.
-Review only   Inspect the edit manually. Apply is unavailable.
+Review only   Manual review in the Inspector. Use e for why or y to copy.
 Not offered   The attempt did not produce a verified edit.
+
+For eligible mode switches and Watch, y allows once and Shift+Y remembers
+that action in this workspace. Tests, writes and cleanup still ask.
+The footer counts finished work in the current stage. A moving indicator
+means the total is unknown. Any time remaining applies to that stage only.
 
 Tests can change data and contact services. Passing tests do not prove
 equivalence. Saved evidence can go stale. Check again after editing.
@@ -68,9 +81,11 @@ equivalence. Saved evidence can go stale. Check again after editing.
 const FILTERS: &str = r#"cargo borrowmap show --filter QUERY
 cargo borrowmap report --html --filter QUERY
 
-Press f in the terminal for fields and available values, b for packages,
-or / to type. Tab completes a term. Ctrl+U clears the input. Enter accepts
-the filter. Esc cancels editing or clears an active filter. Use v for views.
+Press f. Choose a field with arrows and Enter, then choose a value.
+Enter adds it. Ctrl+E excludes it. Open f again to remove terms or clear.
+F (also /) previews a typed query. Tab completes a suggestion. On an empty
+query, Enter picks the highlighted field. Enter confirms a value or the
+typed query. Esc restores. Ctrl+U then Enter clears an active query.
 
   cargo borrowmap show --filter 'error:E0382 eligibility:can-apply'
   cargo borrowmap show --filter 'path:**/src/** -fix:clone'
@@ -81,12 +96,13 @@ Text searches ignore case. Use "two words" for a phrase or ~abc for fuzzy
 matching. Prefix a term with - to exclude it. Repeated fields and comma lists
 match any value. Different fields must match together on the same alternative.
 Use * or ? inside a path component, ** across directories, or a trailing /.
-A match selects a finding. Its other alternatives remain available for review.
+The Inspector shows matching choices. Clear filters to see every choice.
 
-Finding     package target path error kind profile triple git
+Finding     package target path error kind profile triple git impact
 Fix         fix id edits status eligibility confidence feature config
 Evidence    tests test-kind allocation effects api sync panic
 
+Audit impact ranks direct, indirect and low. It never grants permission.
 Use values recorded in the current report. No explicit copy does not prove
 zero allocation. The git field uses the revision already checked by audit
 --diff. Filtering never starts Cargo or changes permission to edit.
@@ -302,13 +318,14 @@ const MATRIX: &str = r#"cargo borrowmap audit --matrix [--plan] [OPTIONS]
 Compare Cargo feature selections. This is a bounded, read-only experiment.
 Use it on trusted projects. The first build uses your requested flags.
 
-  cargo borrowmap audit --matrix --plan
+  cargo borrowmap audit --matrix --plan --verify-tests
   cargo borrowmap audit --matrix -p core_lib --max-configs 4
   cargo borrowmap show --plain --filter 'config:m2'
   cargo borrowmap show --gaps
 
   --plan              Preview exact builds from sources and Cargo metadata.
-                      No checks, tests or reports. Add --json for tooling.
+                      No checks, tests or reports. With --verify-tests,
+                      estimate test passes. Add --json for tooling.
   --max-configs N     1..16 builds including the first. Default 8.
   --max-trials N      1..4096 Cargo checks across builds. Default 512.
                       Includes baselines, activity probes and retries.
@@ -481,6 +498,7 @@ mod tests {
             CHECK,
             TESTS,
             AUDIT,
+            MATRIX,
             APPLY,
             SHOW,
             UNDO,

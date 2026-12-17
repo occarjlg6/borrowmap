@@ -27,6 +27,7 @@ The interactive terminal opens on the first finding. With one finding, the first
 | Restore the last change | `cargo borrowmap undo` |
 | Check retained storage | `cargo borrowmap cache status` or `K` in the terminal |
 | Preview cache cleanup | `cargo borrowmap clean --dry-run` |
+| Preview removal of all BorrowMap files in the project | `cargo borrowmap clean --all --dry-run` |
 | Enable Tab in Zsh or Bash | [Shell completion](#shell-completion) · `cargo borrowmap help completions` |
 | Look up a command | `cargo help borrowmap` or `cargo borrowmap help tests` |
 
@@ -125,7 +126,7 @@ cargo borrowmap --offline
 `log_name(user)` transfers ownership of the `String`. The next line still needs it. In the terminal, try this before writing anything.
 
 1. Press `s`. Find the creation on line 6, move on line 7 and rejected read on line 8. `c` adds surrounding lines. `o` opens the compiler message. Press `Esc` to close it.
-2. Press `2` to focus **Fixes**. Select the borrow with the arrows. Press `d`. Compare the changed helper and caller with the extra copy in the clone alternative. `Esc` closes comparison.
+2. Press `2` to focus the choice selector in the **Inspector**. Select the borrow with the arrows. Press `d`. Compare the changed helper and caller with the extra copy in the clone alternative. `Esc` closes comparison.
 3. Highlight **Use the value before moving it**. Read the warning in the patch or press `e`. It would print `done` **before** `logging`. This is why the result says **Read first**, even though the compiler accepted the edit.
 4. Return to the first choice. Press `a` and read both hunks. Press `Esc` to cancel the preview and `q` to return to your shell. The rest of the exercise uses the same saved report.
 
@@ -215,13 +216,15 @@ Undo can preserve an unrelated edit, such as a comment appended to the file. It 
 
 ## Review in the terminal
 
-Press `?` for keys or **`H` (Shift+H)** for the full offline guide. The guide opens at a topic for your selection. `Ctrl+P` also offers **Open full guide**. Use `Tab` for contents, `/` to search across the crate guide and Cargo help, and `Enter` to open a result. Press `n` or `N` for the next or previous match. Scroll with the arrows or Page Up and Page Down. Use `←` and `→` to change topic. `Esc` backs out one level. In a text field, `H` is ordinary text.
+Press `L` or `?` for keys or **`H` (Shift+H)** for the full offline guide. The guide opens at a topic for your selection. `Ctrl+P` also offers **Open full guide**. Use `Tab` for contents, `F` or `/` to search across the crate guide and Cargo help, and `Enter` to open a result. Press `n` or `N` for the next or previous match. Scroll with the arrows or Page Up and Page Down. Use `←` and `→` to change topic. `Esc` backs out one level. In a text field, `H` is ordinary text.
 
 Press `b` while reading to open the same manual in your browser. This writes one HTML file for this version to the BorrowMap user state directory. It contains no workspace data, scripts or external resources. Reading inside the terminal requires no file export, browser, network or Cargo command.
 
-**One selection drives the whole screen.** Move through findings on the left, then compare the possible edits. The source shows why the compiler objected. The patch shows what would change. The highlighted border and `▸` mark keyboard focus. At 80 × 24, source and patch share the bottom area. On a narrow screen use `1` through `4` to switch panes. Below 44 × 11 enlarge the terminal before confirming anything.
+**Findings** lists one item per issue. The description and location move together. `1 of 2` means the first of two findings. Press Enter to inspect it. With a single finding you start in the **Inspector**. Use Tab to switch focus and Esc to go back. The `▸` marks the focused pane. Below 78 columns you see one pane at a time. The minimum size is 44 × 11.
 
-**The top row names both modes.** `● Check` explains borrow and ownership errors and tries fixes. `○ Audit` reviews code that already compiles. The filled circle marks the mode of the result on screen, and `x` switches. The two bottom rows hold the keys. The first row changes with the highlighted pane. The second row works everywhere.
+**Check** opens at the cause. **Audit** opens at the proposed change. Press `s` for source, `p` for the patch, `c` for context and `e` for evidence. With several choices, `2` focuses the selector. Use the arrows to compare proposals in place and Enter to scroll the patch. The count includes rejected attempts. Only a numbered patch can be applied. If there is no change to try, read the guidance and press `o` for the diagnostic.
+
+**During work**, the bottom line shows the current stage. A moving indicator means the total is unknown. A bar counts completed patches, test passes or builds. A time estimate appears only for a steady sequence of comparable trials. It covers that stage alone. Press Ctrl+C to cancel. The top row shows the mode of the displayed result until fresh results arrive.
 
 **A run with nothing to list ends on a short result screen.** It says what happened in one line, names what the run did not cover and offers the next steps as a list. After a clean check the first choice is **Audit working code**. Move with the arrows and press Enter, or press the key shown beside a choice.
 
@@ -239,19 +242,20 @@ Both input and output need an interactive terminal. Piping, redirection, CI, `TE
 
 ### Find the next action
 
-Start with `?` for keys or `Ctrl+P` and type part of an action, such as `compare`. Uppercase letters mean Shift plus the letter. A key typed in a search field becomes text. Press `Esc` to leave that field first.
+Start with `L` for keys or `Ctrl+P` and type part of an action, such as `compare`. Uppercase letters mean Shift plus the letter. A key typed in a search field becomes text. Press `Esc` to leave that field first.
 
 | Goal | Keys |
 | --- | --- |
-| Look up a key, command or label | `?` for keys, `H` for the offline guide. Inside the guide press `/` to search or `b` for the browser. |
+| Look up a key, command or label | `L` or `?` for keys, `H` for the offline guide. Inside the guide press `F` to search or `b` for the browser. |
 | Review storage | `K` shows the trial cache. Press `c` to preview cleanup or `Esc` to leave it alone. |
 | Move through a list or scroll | `↑` and `↓`, or `k` and `j`. Use Page Up, Page Down, Home and End for distance. |
-| Switch panes | Tab or Shift+Tab. `1` Findings, `2` Fixes, `3` Source, `4` Patch. Numbers focus panes. Use `g` for a fix number. |
+| Switch panes | Tab or Shift+Tab switches between Findings (`1`) and Inspector (`2`). `3` and `4` open source and patch. Use `g` for an ID. |
 | Follow the selection | Enter opens the next detail. `Esc` closes one level, restores a maximized pane, clears an active query or goes back. |
-| See original lines | `s` opens source, `c` toggles context, `[` and `]` step between locations, `o` shows rustc's message. |
-| Read the change | `p` opens the patch. `[` and `]` jump between hunks. Press the vertical bar key to toggle split diff. |
+| See original lines | `s` opens source, `c` toggles context, `n` and `N` move forward and back through locations, `o` shows rustc's message. |
+| Read the change | `p` opens the patch. `n` and `N` move forward and back through hunks (also `]` and `[`). Lowercase `l` switches to side by side (also the vertical bar). A split needs 68 columns. |
+| Change the proposal | `B` and `D` select the previous and next matching choice (also `<` and `>`). |
 | Make room | `z` maximizes or restores a pane. `w` toggles wrapping. `←` and `→` scroll source or patch sideways. |
-| Compare two choices | `d` opens the comparison. Tab changes sides. Up and Down change that side when there are further choices. `=` toggles equal rows. Enter selects, `Esc` returns. |
+| Compare two choices | `d` opens the comparison. Tab changes sides. Up and Down change that side when there are further choices. `v` or `=` toggles equal rows. Enter selects, `Esc` returns. |
 | Inspect evidence | `i` shows the workspace, `e` the selected change. `T` searches test targets and failures. `G` inspects audit gaps. `M` inspects configuration builds. |
 | Jump or sort | `g` then a fix ID, file, location or error code. `S` sorts by package, path, code, category, risk or tests. Risk puts **Read first** at the top. Sorting by tests shows failures with an edit, even on a later matching choice. |
 | Export without rerunning | `h` offers HTML. `y` offers location, patch or command copy via OSC 52 when the terminal allows it. |
@@ -259,7 +263,7 @@ Start with `?` for keys or `Ctrl+P` and type part of an action, such as `compare
 
 ### Review a large workspace
 
-Try this on the [three-crate stockroom project](#follow-a-borrow-across-crates). From its root run `cargo borrowmap --profile ci`. Press `i` to check package selection, then `Esc`. Press `b` and select `checkout`. Press `s` and step through the evidence with `]`. Compare a local edit with a library change using `d`. Inspect the checked consumers and API risk with `e` before choosing.
+Try this on the [three-crate stockroom project](#follow-a-borrow-across-crates). From its root run `cargo borrowmap --profile ci`. Press `i` to check package selection, then `Esc`. Press `b` and select `checkout`. Press `s` and step through the evidence with `n`. Compare a local edit with a library change using `d`. Inspect the checked consumers and API risk with `e` before choosing.
 
 Press `t` to see the proposed test command. Use Tab to cycle through selected, affected and workspace scope. Press `i` in this prompt for unit tests only. Press `y` only when the project and its services are safe to exercise. The result replaces the previous report. `T` opens a searchable list of recorded test targets and failures. Press Enter for detail and `Esc` to go back to the same search.
 
@@ -267,7 +271,9 @@ Press `t` to see the proposed test command. Use Tab to cycle through selected, a
 
 ### Search, filters and saved views
 
-Press `f` to see fields and values recorded in this report. Enter adds a value, Ctrl+E excludes it. Open `f` again to remove one term or clear the query. For keyboard entry press `/`. Tab completes a term, Ctrl+U clears the input, Enter keeps the filter, and `Esc` restores the previous view. Another `Esc` on the main screen clears the active filter.
+**Pick without typing.** Press `f`, select `path` with the arrows and press Enter. Pick a file and press Enter to include it or Ctrl+E to exclude it. Use `f` again to remove a term or clear all. Press `b` to start with packages.
+
+**Type a query.** Press `F` (also `/`) and try `error:E0382`. Watch the count as you type. With an empty search, Enter picks the highlighted field, then Enter picks a value. Tab completes a suggestion for further editing. Enter keeps a valid query. Esc restores the previous selection. To remove an existing query use Ctrl+U then Enter, or Esc from Findings.
 
 | Question | Query |
 | --- | --- |
@@ -279,11 +285,12 @@ Press `f` to see fields and values recorded in this report. Enter adds a value, 
 | Where did we see no explicit copy and no test run? | `allocation:no-explicit-copy tests:none-ran` |
 | Which choices need manual review? | `eligibility:review-only` |
 | Which diagnostics have no verified fix? | `status:no-verified-fix` |
+| Which audit suggestions may move work into a function? | `impact:indirect` |
 | Which observations come from the second feature build? | `config:m2` |
 
 Different fields must match **the same alternative in the same build**. Use commas or repeat a field for alternatives. Prefix a term with `-` to exclude it. Bare words search case-insensitively. Use quotes for phrases, `~text` for fuzzy matching, `*` and `?` within a path, `**` across folders. `path` refers to the primary location. `edits` refers to changed files. `allocation:no-explicit-copy` cannot establish zero allocation. Missing evidence is never a passing test.
 
-Filtering selects findings and highlights matching choices. Other choices stay available. Check the eligibility, files and warnings on the selected patch. Use `V` to save a named structured query and sort order locally. `v` opens built-in and saved views. Ctrl+R renames and Ctrl+D deletes the selected local view. Literal searches, fix IDs and configuration IDs are specific to a report and cannot be saved.
+The Inspector, jump menu and comparison stay within matching choices. Clear the filter to see every alternative. The HTML export includes all alternatives of a matching finding. Check the eligibility, files and warnings on the selected patch. Use `V` to save a named structured query and sort order locally. `v` opens built-in and saved views. Ctrl+R renames and Ctrl+D deletes the selected local view. Literal searches, fix IDs and configuration IDs are specific to a report and cannot be saved.
 
 ```sh
 cargo borrowmap show --filter 'package:checkout error:E0502'
@@ -296,8 +303,9 @@ cargo borrowmap help filters
 - `a` previews the selected change. Check filenames, changed lines and any commands that will run. Press `y` to confirm an ordinary choice. **Read first**, marked batches, hidden selections and replacing an existing undo record require typing the exact numbers displayed and pressing Enter. `Esc` cancels.
 - For a set, press Space on each numbered choice. `m` lists marks and `C` clears them. **When marks exist, `a` previews the entire set**, including marks outside a filter. Check the list. BorrowMap refuses incompatible edits and rechecks combinations before writing. Requested tests can run again.
 - `u` previews the last undo, even after reanalysis. Verify the reverse patch and press `y`. There is [one recovery step](#undo-an-apply). A stale or already consumed report cannot authorize another edit.
-- `r` starts a new compiler-only check or audit. `x` switches between those modes with confirmation. A saved report opens without running Cargo. Starting fresh from it uses current defaults. Recorded command text is never executed automatically.
+- `r` starts a new compiler-only check or audit. `x` offers to switch between those modes. A saved report opens without running Cargo. Starting fresh from it uses current defaults. Recorded command text is never executed automatically.
 - `W` offers watch mode after a live, single-configuration run. Confirm to check immediately and then after saves settle. The watcher polls tracked input metadata, ignores build output, and starts **no project tests** on save. Cargo can still run build scripts and procedural macros. `W` again stops it. Review edits and use `r` to refresh after a mutation.
+- **Remember a prompt.** Where offered, `y` approves once. Shift+Y remembers only that action in this workspace. Switching to Check, switching to Audit and starting Watch are separate choices. Press `R` or use `Ctrl+P` → **Remembered confirmations** to restore one or all prompts. Changes to the build selection, manifests, lockfile, tracked build scripts or Cargo configuration can bring a prompt back. Saved reports, tests, applying edits, undo and cleanup always keep their safeguards. Remembering a choice does not sandbox project code.
 
 Press `q` to exit. After a completed live check, the shell shows how to reopen that exact snapshot with `cargo borrowmap show --report <ID>`, or how to preview undo after applying. Keep the printed ID when sharing a terminal between runs. Only the latest snapshot is retained.
 
@@ -350,7 +358,7 @@ Use the light or dark mode button to switch themes. The page URL remembers the s
 | --- | --- |
 | Can apply | A lower-risk option. Copies, destructors and user-defined methods still deserve review. |
 | Read first | A numbered choice can affect publicly visible types, order, locking or panic conditions. Read the full diff. |
-| Review only | There is no apply number. Examples include an incomplete test comparison, a new failure or an advisory API suggestion. |
+| Review only (Manual review in the Inspector) | There is no apply number. Examples include an incomplete test comparison, a new failure or an advisory API suggestion. |
 | Not offered / Other attempts | An edit may have exposed a related error, failed a compiler trial or lacked evidence. Read the reason. |
 | No verified fix (terminal) or No verified repair (HTML) | The bounded search did not produce an applicable edit. Use the source evidence and guidance to make a manual change. |
 
@@ -360,7 +368,7 @@ A successful compiler trial means **the targeted diagnostic disappeared without 
 
 A review ID like `r1` is for manual edits. A signature can compile and still affect other callers. A test failure or a feature comparison can also rule out automatic application.
 
-Press `e` for the reason or `p` for the patch. In a shell, use the ID on screen.
+Press `e` for the reason, `p` for the patch or `y` for copy options. In a shell, use the ID on screen.
 
 ```sh
 cargo borrowmap show r1
@@ -1712,6 +1720,10 @@ cargo borrowmap show 1
 - **Private signature.** `width` only reads the string. The suggested shared access is advisory. Inspect the saved patch with `cargo borrowmap show r1`.
 - **Public API.** `--public` includes additional decisions such as relaxing `length`. Signature findings have no apply number.
 
+Changing `&mut self` to `&self` lets the method use a shared reference. This can change method resolution or invalidate assumptions in unsafe code. Review callers before making a manual edit. A passing test suite only covers the cases it ran.
+
+Audit orders direct suggestions first, then indirect conversions and low-impact cases such as unused inputs. Removing `.to_owned()` from a function argument may just move the allocation into that function. Use `e` for evidence or filter with `impact:direct`, `impact:indirect` or `impact:low`. This ranking estimates usefulness. Eligibility and compiler evidence are separate.
+
 The summary distinguishes inspected sites from findings and unconfirmed attempts. Check conversion costs, the semantics of `Clone` and drop timing. A user-defined clone can run arbitrary work. Approval by the compiler does not establish that removing it leaves effects unchanged.
 
 ### Review only a Git change
@@ -1783,9 +1795,9 @@ cargo borrowmap show --gaps
 cargo borrowmap audit -F remote --verify-tests --offline
 ```
 
-**Every comparison patch is review only.** Review a single build to obtain a number for an eligible change. After editing, check the other builds again. A successful trial of one patch in one configuration cannot establish that a combination is safe elsewhere.
+**Every comparison patch is review only.** Review a single build to obtain a number for an eligible change. After editing, check the other builds again. A successful trial of one patch in one configuration cannot establish that a combination is safe elsewhere. Press `M` to inspect builds, `G` to review gaps and `T` for recorded tests. The offline HTML export also lists evidence by build.
 
-- `--plan` reads metadata, manifests and source hints. It does no builds, tests or report writes. Add `--json` for the ordered selections, commands and omitted proposals. Run the same options without `--plan` to execute.
+- `--plan` reads metadata, manifests and source hints. It does no builds, tests or report writes. Add `--verify-tests` to estimate a provisional upper bound on test passes, including baselines and eligible edits. A pass may contain zero tests. Add `--json` for `test_plan` when requested, ordered selections, commands and omitted proposals. Run the same options without `--plan` to execute.
 - Defaults are at most eight builds, 512 Cargo checks and 180 seconds. Narrow a run with `--max-configs 3 --max-trials 80 --matrix-timeout 90`. The check count includes probes and retries. Tests have their own per-command timeout and share the elapsed budget.
 - Explicit package, feature and target selections stay in place. `--all-features` requests one build. The planner uses declared features, target requirements and source hints. When a feature appears in both positive and negative conditions, an early sample can combine up to eight such features. Inspect the commands before running them. Features interact and one combined build cannot substitute for individual checks. The planner does not enumerate all feature combinations, platforms, macro expansions or build-script conditions.
 - A failed build or exhausted budget gives exit `2`. Completed builds can still be inspected. If none completed, or the operation was cancelled, the previous report remains. Builds excluded by the plan limit are marked omitted.
@@ -1930,6 +1942,8 @@ The script exits `1` because the original project fails. For the feature-enabled
 | `configuration_checks`, `new_warnings` | Look for extra checks under default features and newly visible lints. They can come from code that previously failed to compile. |
 | `permission`, `reasons`, `summary_warning` | Per choice. Explain the decision and risk. The live apply gate still checks the local report and input files. |
 | `tests_verdict`, `tests_label` | Per choice. Use the verdict code for scripts and show the label to a person. |
+| `cases[].impact`, `impact_reason` | Optional audit ranking and its rationale. |
+| `matrix.site_attempts` | Number of inspected sites summed across builds. The same site can count more than once. |
 | `audit_gaps`, `matrix.rows`, `cases[].matrix_evidence` | Inspect unsuccessful sites, completed builds and per-site observations. Match the fix's `configuration` to the row's `name` to find baseline tests. |
 | `application` | A saved report can become read-only after applying, undoing or discarding a recovery record. |
 
@@ -2003,7 +2017,7 @@ cargo borrowmap clean --dry-run
 cargo borrowmap clean
 ```
 
-Cleanup removes only the verified trial copy at `target/borrowmap/scratch`. Your normal build, sources, reports, HTML, saved views and undo record stay in place. The next check may need to rebuild dependencies. If BorrowMap cannot verify the tree or another command holds the lock, it refuses cleanup. Run at the workspace root or pass `--manifest-path path/to/Cargo.toml`.
+Ordinary cleanup removes only the verified trial copy at `target/borrowmap/scratch`. Your normal build, sources, reports, HTML, saved views and undo record stay in place. The next check may need to rebuild dependencies. If BorrowMap cannot verify the tree or another command holds the lock, it refuses cleanup. Run at the workspace root or pass `--manifest-path path/to/Cargo.toml`.
 
 The default keeps up to **256 MiB of scratch per workspace**. Try `cargo borrowmap audit --cache-mib 512` to favor reuse. Use `cargo borrowmap --low-storage` to remove the previous trial copy, turn off incremental compilation for trials and keep no scratch after the run. Zero MiB has the same effect. Set `BORROWMAP_CACHE_MIB` for a persistent shell preference. A command-line limit takes precedence.
 
@@ -2011,12 +2025,27 @@ The budget applies after a run. Builds and tests may temporarily need more space
 
 A forced process kill can leave temporary files. Inspect them again with `K` or `cache status`. If a moved or older workspace has an unverified cache, stop builds and inspect the directory yourself. Keep anything you need before moving the old `scratch` directory aside. Avoid `cargo clean` if you want to keep recovery data.
 
+### Remove BorrowMap files from the project
+
+Use this when you are finished with the saved report. Quit BorrowMap and other runs in this workspace first.
+
+```sh
+cargo borrowmap clean --all --dry-run
+cargo borrowmap clean --all
+```
+
+Inspect the preview before the second command. Full cleanup removes verified files under `target/borrowmap/`, including reports, HTML, scratch and locks. It removes an empty `target/` only when BorrowMap recorded creating it. Your source edits, other builds, global Cargo caches, saved views and remembered prompts stay in place.
+
+**If an undo record exists, cleanup stops.** Use `cargo borrowmap undo --dry-run` to inspect it. To reverse the change run `cargo borrowmap undo` before cleanup. To keep the change and permanently discard recovery, explicitly run `cargo borrowmap clean --all --forget-undo`.
+
+A busy workspace, an unknown file, an unsafe link, a modified report or missing proof of ownership can prevent removal. Inspect the named leftovers and keep anything you need. A second run on a clean project reports zero bytes.
+
 ## Limits and local data
 
 - **Scope.** BorrowMap reads saved files in a Cargo workspace. It does not see unsaved buffers, accept a loose Rust snippet or draw a complete lifetime graph. A clean run means the selected targets passed that check. Try other features, platforms and downstream clients separately.
 - **Search.** It uses structured rustc diagnostics and targeted source transformations. It tries up to six candidates per finding. Independent edits can share a batch of up to 32. For blocked consumers, a joint attempt can combine 2 to 16 independent functions and at most 16 edits. It does not search all combinations. Macros, generated code, complex trait bounds, conditional compilation and dependencies outside the workspace can limit the evidence or leave only guidance.
 - **Behavior.** A trial does not prove equivalent output, lock order, drop order, API compatibility, zero allocation or the cheapest repair. Rustc warnings can survive. BorrowMap blocks specific hazards such as a new `dropping_references` lint. It protects explicit `drop` and `forget` calls and checks for known guard types in move diagnostics. A helper can take a lock guard by value and release it as it returns. Borrowing the guard instead could leave the lock held. When available, inspect the alternative that saves a scalar before the transfer. Arbitrary destructors, aliases and methods with side effects can escape these checks. Test coverage is only as good as the selected tests. Use your normal checks, Clippy, tests and review.
-- **Disk and time.** Cargo may fetch or build dependencies and update its normal cache. A locked clean check can avoid a scratch copy. On eligible builds BorrowMap copies selected registry build products into its private cache. Cargo can still rebuild them. Analysis of failures can require many compiler calls and extra disk space. Source access for an edit is limited to regular workspace Rust files up to 2 MiB. The source mirror has a 512 MiB budget, separate from compiler outputs. Audit limits unique source data to 128 MiB. Saved reports over 64 MiB cannot be previewed or applied.
+- **Disk and time.** Cargo may fetch or build dependencies and update its normal cache. A locked check can reuse an existing ordinary build directory when eligible. Fresh builds and low-storage trials use private scratch. On eligible builds BorrowMap copies selected registry build products into its private cache. Cargo can still rebuild them. Analysis of failures can require many compiler calls and extra disk space. Source access for an edit is limited to regular workspace Rust files up to 2 MiB. The source mirror has a 512 MiB budget, separate from compiler outputs. Audit limits unique source data to 128 MiB. Saved reports over 64 MiB cannot be previewed or applied.
 - **Privacy.** BorrowMap has no account, upload service or telemetry. `--offline` restricts Cargo dependency access. Build scripts, macros and tests can still access the network. The HTML works offline with JavaScript enabled. `target/borrowmap/` can contain paths, source, tests, patches and whole files in `scratch/`. Keep it out of version control and public CI artifacts.
 - **Writing files.** The CLI checks a separate local receipt plus recorded inputs such as Rust files, manifests, Cargo locks and configuration. It cannot detect every new file, environment variable or external change. It refuses linked edit paths through symlinks. Replacing a hardlinked file by name leaves its other names pointing to the previous contents. Replacement is atomic per file. A crash or concurrent edit can interrupt a multi-file update. Stop simultaneous saves and keep a backup.
 
