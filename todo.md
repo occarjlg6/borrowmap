@@ -377,3 +377,16 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 
 - [ ] Verify the shortcut across multiple prompts and after restart. Remembering Watch leaves Audit and other workspaces unaffected. Choosing `y` or `Esc` saves nothing.
 - [ ] Verify reset and changed scope bring the prompt back, protected actions still require consent, and no preference files appear in the project.
+
+## BM-014 · Distinguish pane numbers from result counts
+
+**Proposed · Medium · Terminal usability**
+
+**User impact.** When the selected finding has one suggestion, `2 Fixes · 1 review only` makes it look as though a second fix is missing.
+
+In Check and Audit, put pane numbers in brackets and keep counts after the title. Use `[1] Findings · 1 of 2`, `[2] Fixes · 1 review only`, `[3] Source` and `[4] Patch`. Keep the distinction visible without color or extra instructions.
+
+### Acceptance checks
+
+- [ ] Switch between findings with zero, one and several fixes. Pane numbers stay fixed while the counts reflect the selection and active filters.
+- [ ] Verify titles remain unambiguous in narrow terminals and with color disabled.
