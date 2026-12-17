@@ -175,8 +175,9 @@ fn main() {
         ui.send("y")
         ui.wait("changed")
         assert main.read_bytes() == new
-        ui.send("\033")
-        ui.wait("q quit")
+        # The footer stays on screen behind a dialog, so closing one need
+        # not print it again.
+        ui.back()
         ui.send("q")
         ui.done(1)
         assert not re.search(rb"\033\[(?:38|48);", ui.data)
@@ -193,8 +194,7 @@ fn main() {
         ui.wait("Read only")
         ui.send("r")
         ui.wait("y start")
-        ui.send("\033")
-        ui.wait("q quit")
+        ui.back()
         ui.send("q")
         ui.done(0)
     for options, extra in [

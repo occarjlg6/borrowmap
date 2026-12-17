@@ -154,12 +154,24 @@ impl Task {
                     .map(usize::to_string)
                     .collect::<Vec<_>>()
                     .join(" ");
+                let checks = if !plan.needs_recheck() {
+                    "None. No additional checks or tests will run."
+                } else if plan.report["invocation"]["tests"] == true {
+                    "! Cargo will recheck the selection and run tests. Tests can change data and contact services."
+                } else {
+                    "! Cargo will recheck these edits together in a private copy."
+                };
+                let undo = if previous.is_empty() {
+                    "One undo step will be saved."
+                } else {
+                    "! This replaces the previous undo record. Only one step is kept."
+                };
                 let mut lines = vec![
-                    format!("Report {id}  ·  {}", base.display()),
-                    format!(
-                        "Files  {}",
-                        files.into_iter().collect::<Vec<_>>().join(", ")
-                    ),
+                    detail::kv("Report", &id),
+                    detail::kv("Workspace", &base.display().to_string()),
+                    detail::kv("Files", &files.into_iter().collect::<Vec<_>>().join(", ")),
+                    detail::kv("Checks", checks),
+                    detail::kv("Undo", undo),
                 ];
                 if hidden > 0 {
                     let subject = if hidden == 1 {
@@ -171,33 +183,23 @@ impl Task {
                         "! {hidden} {subject} hidden by the current filter. All are shown below."
                     ));
                 }
-                if !previous.is_empty() {
-                    lines.push(
-                        "! This replaces the previous undo record. Only one step is kept.".into(),
-                    );
-                }
                 if plan.report["git"]["dirty"] == true {
                     lines.push("! This project had uncommitted changes when analyzed.".into());
                 }
-                lines.push(if plan.needs_recheck(){
-                    if plan.report["invocation"]["tests"]==true {
-                        "! Cargo will recheck the selection and run tests. Tests can change data and contact services."
-                    }else{"! Cargo will recheck these edits together in a private copy."}
-                }else{"No additional checks or tests will run. One undo step will be saved."}.into());
                 let review = plan.choices().any(|f| f["permission"] == "read-first");
                 for f in plan.choices() {
                     lines.push(String::new());
                     lines.push(format!(
-                        "#{}  {}  ·  {}",
+                        "› #{}  {}  ·  {}",
                         handle(f),
                         string(&f["title"]),
                         actions::label(f)
                     ));
-                    lines.push(format!(
+                    lines.push(detail::dim(&format!(
                         "{}  ·  {}",
                         string(&f["proof"]),
                         string(&f["scope"])
-                    ));
+                    )));
                     if f["remaining"].as_u64().unwrap_or(0) > 0 {
                         let label = match string(&f["remaining_basis"]) {
                             "baseline_outside_function" => "Baseline estimate outside the function",
@@ -206,7 +208,7 @@ impl Task {
                             }
                             _ => "Other diagnostics observed",
                         };
-                        lines.push(format!("! {label}  {}", f["remaining"]));
+                        lines.push(format!("! {label}: {}", f["remaining"]));
                     }
                     if !f["tests"].is_object() {
                         lines.push(format!("! {}", string(&f["tests_label"])));
@@ -219,7 +221,9 @@ impl Task {
                             }
                         }
                     }
-                    lines.extend(string(&f["patch"]).lines().map(str::to_owned));
+                    lines.push(String::new());
+                    // Shown as written. Layout marks in a patch stay visible.
+                    lines.extend(string(&f["patch"]).lines().map(clean));
                 }
                 let required = if review || targets.len() > 1 || hidden > 0 || !previous.is_empty()
                 {
@@ -228,7 +232,7 @@ impl Task {
                     String::new()
                 };
                 Ok(Outcome::Preview(Preview {
-                    title: format!("Apply {ids}"),
+                    title: format!("Apply fix {ids}"),
                     lines,
                     required,
                     commit: Self::Apply {
@@ -254,13 +258,18 @@ impl Task {
                     apply::undo(base, Some(&id), apply::Undo::Restore)?;
                     return Ok(Outcome::Changed(Change::Undone));
                 }
-                let mut lines=vec![format!("Original report {}  ·  fixes {}",preview.report_id,preview.numbers),
-                    format!("Files  {}",preview.files.join(", ")),
-                    "This restores the last apply and clears the single undo slot. No Cargo commands.".into()];
+                let mut lines = vec![
+                    "This restores the last apply and clears the single undo slot. No Cargo commands.".to_owned(),
+                ];
                 if preview.preserved {
                     lines.push("Edits outside the affected lines will be preserved.".into());
                 }
-                lines.extend(preview.patch.lines().map(str::to_owned));
+                lines.push(String::new());
+                lines.push(detail::kv("Report", &preview.report_id));
+                lines.push(detail::kv("Fixes", &preview.numbers.to_string()));
+                lines.push(detail::kv("Files", &preview.files.join(", ")));
+                lines.push(String::new());
+                lines.extend(preview.patch.lines().map(clean));
                 Ok(Outcome::Preview(Preview {
                     title: "Undo last apply".into(),
                     lines,

@@ -2,12 +2,50 @@
 //! strings from a snapshot are evaluated by the terminal.
 use super::*;
 
+/// Layout marks inside otherwise plain rows. `SEP` splits a label from its
+/// value so that a group of rows shares one label column. `DIM` at the start
+/// of a row or value makes it quiet. Both are control characters. A report
+/// string that carries one can only change how that row is laid out. Every
+/// other control character is still escaped when the row is drawn.
+pub(super) const SEP: char = '\u{1f}';
+pub(super) const DIM: char = '\u{1e}';
+
+pub(super) fn kv(label: &str, value: &str) -> String {
+    let plain = |s: &str| s.replace([SEP, DIM], " ");
+    format!("{}{SEP}{}", plain(label), plain(value))
+}
+pub(super) fn dim(text: &str) -> String {
+    format!("{DIM}{text}")
+}
+/// A quiet line under the value column of the previous labelled row.
+fn hint(text: &str) -> String {
+    format!("{SEP}{DIM}{text}")
+}
+fn section(lines: &mut Vec<String>, title: &str) {
+    if !lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines.push(format!("› {title}"));
+}
+
 pub(super) fn joined(v: &Value) -> String {
     list(v)
         .iter()
         .filter_map(Value::as_str)
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// A warning that names its subject, as one row that wraps under itself.
+fn alert(lines: &mut Vec<String>, label: &str, value: &Value) {
+    let text = if value.is_array() {
+        joined(value)
+    } else {
+        string(value).to_owned()
+    };
+    if !text.is_empty() {
+        lines.push(format!("! {label}: {text}"));
+    }
 }
 
 fn field(lines: &mut Vec<String>, label: &str, value: &Value) {
@@ -17,7 +55,7 @@ fn field(lines: &mut Vec<String>, label: &str, value: &Value) {
         string(value).to_owned()
     };
     if !text.is_empty() {
-        lines.push(format!("{label}  {text}"));
+        lines.push(kv(label, &text));
     }
 }
 
@@ -32,6 +70,18 @@ pub(super) fn label(app: &App, f: &Value) -> &'static str {
 pub(super) fn proof(f: &Value) -> String {
     let compiler = f["compiler_proof"].as_str().unwrap_or(string(&f["proof"]));
     format!("{compiler} · {}", string(&f["tests_label"]))
+}
+
+/// What the list should say under a choice. A clean compile with no test
+/// request is the ordinary case and stays silent.
+pub(super) fn remark(f: &Value) -> String {
+    let compiler = f["compiler_proof"].as_str().unwrap_or(string(&f["proof"]));
+    let tests = string(&f["tests_label"]);
+    [compiler, tests]
+        .into_iter()
+        .filter(|s| !s.is_empty() && *s != "rustc ok" && *s != "Tests not requested")
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 pub(super) fn warnings(f: &Value) -> Vec<String> {
@@ -140,7 +190,6 @@ pub(super) fn pad(s: &str, n: usize) -> String {
 
 pub(super) fn source(case: &Value, context: bool) -> Vec<String> {
     let mut out = vec![];
-    field(&mut out, "Why", &case["cause"]);
     let head = primary(case);
     let mut files = vec![string(&head["file"])];
     for p in list(&case["pins"]) {
@@ -215,53 +264,63 @@ pub(super) fn evidence(app: &App) -> Vec<String> {
     let f = app.selected();
     if f.is_null() {
         field(&mut lines, "Next", &app.current()["guidance"]);
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
         lines.extend(scope(r));
         return lines;
     }
     lines.push(format!("{} · {}", label(app, f), string(&f["title"])));
     lines.extend(warnings(f));
-    lines.push("› Compiler".into());
-    lines.push(proof(f));
+    section(&mut lines, "Compiler");
+    lines.push(kv("Result", &proof(f)));
     field(&mut lines, "Checked", &f["scope"]);
     field(&mut lines, "Files", &f["modified_files"]);
+    field(&mut lines, "Consumers", &f["verified_dependents"]);
+    for c in list(&f["configuration_checks"]) {
+        lines.push(kv(
+            "Configuration",
+            &format!(
+                "{} · {} features · {}",
+                string(&c["package"]),
+                string(&c["features"]),
+                string(&c["result"])
+            ),
+        ));
+    }
+    alert(
+        &mut lines,
+        "Consumers not checked",
+        &f["unchecked_dependents"],
+    );
+    alert(&mut lines, "Consumers failing", &f["failed_dependents"]);
+    alert(&mut lines, "Compiler detail", &f["error"]);
     if let Some(n) = f["remaining"].as_u64() {
         let basis = match string(&f["remaining_basis"]) {
             "baseline_outside_function" => "Baseline estimate outside the function",
             "checked_plus_unchecked_baseline" => "Observed plus baseline outside the selection",
             _ => "Other diagnostics observed",
         };
-        lines.push(format!("{basis}  {n}"));
+        lines.push(dim(&if n == 0 && basis.starts_with("Other") {
+            "No other diagnostics observed.".to_owned()
+        } else {
+            format!("{basis}: {n}")
+        }));
         if let Some(observed) = f["batch_remaining"].as_u64() {
-            lines.push(format!(
-                "Other diagnostics in the combined check  {observed}"
-            ));
+            lines.push(dim(&format!(
+                "Other diagnostics in the combined check: {observed}"
+            )));
         }
     }
     if f["verified_solo"] == true {
-        lines.push("Checked individually.".into());
+        lines.push(dim("Checked individually."));
     } else if let Some(n) = f["batch"].as_u64().filter(|n| *n > 1) {
-        lines.push(format!(
+        lines.push(dim(&format!(
             "Checked in a batch of {n}. Applying a selection rechecks it."
-        ));
-    }
-    for (field_name, label) in [
-        ("verified_dependents", "Consumers checked"),
-        ("unchecked_dependents", "! Consumers not checked"),
-        ("failed_dependents", "! Consumers failing"),
-        ("error", "! Compiler detail"),
-    ] {
-        field(&mut lines, label, &f[field_name]);
-    }
-    for c in list(&f["configuration_checks"]) {
-        lines.push(format!(
-            "{} · {} features · {}",
-            string(&c["package"]),
-            string(&c["features"]),
-            string(&c["result"])
-        ));
+        )));
     }
     if let Some(rows) = app.current()["matrix_evidence"].as_array() {
-        lines.push("› Configurations · M opens all builds".into());
+        section(&mut lines, "Configurations · M opens all builds");
         for slice in rows {
             lines.push(format!(
                 "{} · {} · {}",
@@ -273,7 +332,7 @@ pub(super) fn evidence(app: &App) -> Vec<String> {
             ));
         }
     }
-    lines.push("› Trade-offs".into());
+    section(&mut lines, "Trade-offs");
     for (k, v) in [
         ("allocation", "Allocation"),
         ("effects", "Effects"),
@@ -283,21 +342,27 @@ pub(super) fn evidence(app: &App) -> Vec<String> {
     ] {
         field(&mut lines, v, &f["dimensions"][k]);
     }
+    lines.push(String::new());
     lines.extend(tests(&f["tests"]));
-    field(&mut lines, "Next", &app.current()["guidance"]);
+    let mut next = vec![];
+    field(&mut next, "Next", &app.current()["guidance"]);
+    if !next.is_empty() {
+        lines.push(String::new());
+        lines.extend(next);
+    }
     lines
 }
 
 pub(super) fn tests(t: &Value) -> Vec<String> {
     let mut lines = vec!["› Test evidence".into()];
     if !t.is_object() {
-        lines.push("No test evidence. Press t to review scope and request a test run.".into());
+        lines.push("No tests have run. Press t to choose a scope and run them.".into());
         return lines;
     }
     field(&mut lines, "Before", &t["before"]);
     field(&mut lines, "After", &t["after"]);
     field(&mut lines, "Baseline", &t["summary"]);
-    lines.push("Passing tests do not establish that an edited line ran.".into());
+    field(&mut lines, "Tested packages", &t["exercised"]);
     for (key, label) in [
         ("new_failure_details", "! New failure"),
         ("existing_failure_details", "! Already failing"),
@@ -319,22 +384,28 @@ pub(super) fn tests(t: &Value) -> Vec<String> {
         }
     }
     for (key, label) in [
-        ("missing", "! Missing after edit"),
-        ("lost_features", "! Missing features"),
-        ("protected", "! Excluded by policy"),
-        ("empty_edited", "! No tests ran in"),
-        ("edited_tested_after_only", "! Tested only after edit"),
-        ("after_skipped", "! Skipped after edit"),
-        ("untested_dependents", "! Affected without tests"),
-        ("exercised", "Tested packages"),
-        ("outside_selection", "! Outside selection"),
+        ("missing", "Missing after edit"),
+        ("lost_features", "Missing features"),
+        ("protected", "Excluded by policy"),
+        ("empty_edited", "No tests ran in"),
+        ("edited_tested_after_only", "Tested only after edit"),
+        ("after_skipped", "Skipped after edit"),
+        ("untested_dependents", "Affected without tests"),
+        ("outside_selection", "Outside selection"),
     ] {
-        field(&mut lines, label, &t[key]);
+        alert(&mut lines, label, &t[key]);
     }
     for n in list(&t["notes"]).iter().chain(list(&t["errors"])) {
         lines.extend(string(n).lines().map(|s| format!("! {s}")));
     }
-    for target in list(&t["targets"]) {
+    lines.push(dim(
+        "Passing tests do not establish that an edited line ran.",
+    ));
+    let targets = list(&t["targets"]);
+    if !targets.is_empty() {
+        lines.push(String::new());
+    }
+    for target in targets {
         let outcome = if target["custom_unparsed"] == true {
             "custom · counts unavailable".into()
         } else {
@@ -343,11 +414,13 @@ pub(super) fn tests(t: &Value) -> Vec<String> {
                 target["passed"], target["failed"], target["ignored"]
             )
         };
-        lines.push(format!(
-            "{} · {} · {}  {outcome}",
-            string(&target["package"]),
-            string(&target["kind"]),
-            string(&target["file"])
+        lines.push(kv(
+            &format!(
+                "{} · {}",
+                string(&target["package"]),
+                string(&target["kind"])
+            ),
+            &format!("{outcome}  ·  {}", string(&target["file"])),
         ));
     }
     lines
@@ -369,26 +442,79 @@ pub(super) fn age(r: &Value) -> String {
     }
 }
 
-pub(super) fn scope(r: &Value) -> Vec<String> {
+/// Why a passing check is still a partial answer. The result screen names
+/// the first item and counts the rest. The details list every one.
+pub(super) fn gaps(r: &Value, brief: bool) -> Vec<String> {
     let s = &r["selection"];
-    let mut out = vec![
-        format!(
-            "Report {} · rustc {}",
-            string(&r["report_id"]),
-            string(&r["by"]["version"])
-        ),
-        format!("Snapshot  {}   ·   Unix time {}", age(r), r["timestamp"]),
-        format!("Workspace  {}", string(&r["workspace"])),
-        state::scope_line(s),
-    ];
-    field(&mut out, "Reproduce", &r["invocation"]["plain"]);
-    field(&mut out, "Checked", &s["effective"]);
-    field(&mut out, "Selected", &s["selected"]);
-    field(&mut out, "! Outside selection", &s["omitted"]);
-    field(&mut out, "! Inactive features", &s["inactive_features"]);
-    field(&mut out, "Git revision", &r["git"]["head"]);
+    let mut out = vec![];
+    if brief {
+        let some = |v: &Value, one: &str, many: &str| {
+            let names = list(v);
+            let shown = if names.len() <= 4 {
+                joined(v)
+            } else {
+                format!("{} and {} more", string(&names[0]), names.len() - 1)
+            };
+            let noun = if names.len() == 1 { one } else { many };
+            (!names.is_empty()).then(|| format!("{} {noun}: {shown}", names.len()))
+        };
+        let parts: Vec<String> = [
+            some(&s["omitted"], "other package", "other packages"),
+            some(
+                &s["inactive_features"],
+                "optional feature",
+                "optional features",
+            ),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !parts.is_empty() {
+            out.push(kv("! Not checked", &parts.join(" · ")));
+        }
+    } else {
+        field(&mut out, "! Outside selection", &s["omitted"]);
+        field(&mut out, "! Inactive features", &s["inactive_features"]);
+    }
     if r["git"]["dirty"] == true {
         out.push("! Tracked edits were present during analysis.".into());
+    }
+    out
+}
+
+pub(super) fn scope(r: &Value) -> Vec<String> {
+    let s = &r["selection"];
+    let mut out = vec!["› What ran".to_owned()];
+    field(&mut out, "Packages", &s["selected"]);
+    field(&mut out, "Features", &s["features"]);
+    field(&mut out, "Targets", &s["targets"]);
+    field(&mut out, "Profile", &s["profile"]);
+    field(&mut out, "Checked", &s["effective"]);
+    if r["matrix"].is_object() {
+        let m = &r["matrix"];
+        out.push(kv(
+            "Builds",
+            &format!(
+                "{} completed · {} omitted · {} compiler checks · M opens all builds",
+                m["completed"], m["omitted_count"], m["cargo_checks"]
+            ),
+        ));
+        if m["partial"] == true {
+            out.push("! Some planned builds failed or stopped before completion.".into());
+        }
+        out.extend(list(&m["notes"]).iter().map(|v| string(v).into()));
+        out.push(kv(
+            "Tests",
+            if m["verify_tests"] == true {
+                "T opens test evidence for the selected build."
+            } else {
+                "No tests requested. Press t to choose scope."
+            },
+        ));
+    } else if r["tests"].is_object() {
+        out.push(kv("Tests", "T opens test targets and failures."));
+    } else {
+        out.push(kv("Tests", "Tests not requested. Press t to choose scope."));
     }
     if let Some(rev) = r["audit_diff"]["revision"].as_str() {
         out.push(format!(
@@ -398,89 +524,156 @@ pub(super) fn scope(r: &Value) -> Vec<String> {
     }
     if r["audit_counts"].is_object() {
         let c = &r["audit_counts"];
-        out.push(format!(
-            "Audit · {} examined · {} found · {} unconfirmed · {} other",
-            c["sites"], c["findings"], c["unconfirmed"], c["other"]
+        out.push(kv(
+            "Audit",
+            &format!(
+                "{} examined · {} found · {} unconfirmed · {} other",
+                c["sites"], c["findings"], c["unconfirmed"], c["other"]
+            ),
         ));
     }
+    let mut limits = gaps(r, false);
     for hint in list(&s["hints"]) {
-        out.push(format!("Try  {}", string(hint)));
+        limits.push(kv("Try", string(hint)));
     }
-    if r["matrix"].is_object() {
-        let m = &r["matrix"];
-        out.push(format!(
-            "M opens all builds · {} completed · {} omitted · {} compiler checks",
-            m["completed"], m["omitted_count"], m["cargo_checks"]
-        ));
-        if m["partial"] == true {
-            out.push("! Some planned builds failed or stopped before completion.".into());
-        }
-        out.extend(list(&m["notes"]).iter().map(|v| string(v).into()));
-        out.push(if m["verify_tests"] == true {
-            "T opens test evidence for the selected build.".into()
-        } else {
-            "No tests requested. Press t to choose scope.".into()
-        });
-    } else if r["tests"].is_object() {
-        out.push("T opens test targets and failures.".into());
+    if !limits.is_empty() {
+        section(&mut out, "Not covered");
+        out.extend(limits);
+    }
+    section(&mut out, "Report");
+    field(&mut out, "ID", &r["report_id"]);
+    out.push(kv(
+        "Saved",
+        &format!("{} · Unix time {}", age(r), r["timestamp"]),
+    ));
+    field(&mut out, "Workspace", &r["workspace"]);
+    field(&mut out, "Git revision", &r["git"]["head"]);
+    field(&mut out, "rustc", &r["by"]["version"]);
+    field(&mut out, "Reproduce", &r["invocation"]["plain"]);
+    if !r["matrix"].is_object() && r["tests"].is_object() {
+        out.push(String::new());
         out.extend(tests(&r["tests"]));
-    } else {
-        out.push("Tests not requested. Press t to choose scope.".into());
     }
     out
 }
 
+/// Purpose first, then the risk, then the settings. The keys that change a
+/// setting are listed under the dialog.
 pub(super) fn consent(o: &Options, app: &App) -> Vec<String> {
     let s = &app.report()["selection"];
-    let mut rows = vec![
-        if o.audit {
-            "Start a fresh audit"
+    let mut rows = vec![];
+    rows.push(
+        if o.tests && o.audit {
+            "Audit this code and run its tests before and after each change, to see which changes keep them passing."
+        } else if o.tests {
+            "Run the project's tests before and after each fix, to see which fixes keep them passing."
+        } else if o.audit {
+            "Audit code that already compiles. BorrowMap tries dropping copies and loosening signatures, and shows what still compiles."
         } else {
-            "Start a fresh compiler check"
+            "Run the compiler check again and try fixes for each borrow or ownership error."
         }
-        .into(),
-        o.plain_command(),
-        "Cargo can run build scripts and procedural macros. Trust this workspace first.".into(),
-    ];
-    field(&mut rows, "Last selection", &s["selected"]);
-    field(&mut rows, "Outside selection", &s["omitted"]);
-    field(&mut rows, "Targets", &s["targets"]);
+        .to_owned(),
+    );
+    rows.push(dim(
+        "Every trial runs in a private copy. Your files stay as they are.",
+    ));
+    rows.push(String::new());
+    rows.push(
+        if o.tests {
+            "! Tests can change data and contact services. Cargo can also run build scripts and procedural macros. Continue only in a workspace you trust."
+        } else {
+            "! Cargo can run build scripts and procedural macros. Continue only in a workspace you trust."
+        }
+        .to_owned(),
+    );
+    if app.saved {
+        rows.push("! This starts a default selection in the current directory. Saved Cargo arguments are never executed.".into());
+    }
     if app.saved && app.report()["matrix"].is_object() {
         rows.push("! This saved comparison will be replaced by one build using the current defaults. M shows each command.".into());
     }
-    if o.matrix {
-        rows.push(format!("Up to {} configurations · {} checks total · {}s. Tests repeat per configuration when requested.",o.max_configs.unwrap_or(8),o.max_trials.unwrap_or(512),o.matrix_timeout.unwrap_or(180)));
+    if !app.marks.is_empty() {
+        rows.push("! A successful run clears all marks and replaces the current report.".into());
     }
+    rows.push(String::new());
     if o.tests {
-        rows.push("! Tests can change data and contact services.".into());
-        rows.push(format!(
-            "Scope  {}   ·   {}   ·   {}s per command",
-            o.test_scope.as_str(),
+        let pick = |scope: args::TestScope| {
+            format!(
+                "{} {}",
+                if o.test_scope == scope { "●" } else { "○" },
+                scope.as_str()
+            )
+        };
+        use args::TestScope::{Affected, Selected, Workspace};
+        rows.push(kv(
+            "Test scope",
+            &format!(
+                "{}   {}   {}",
+                pick(Selected),
+                pick(Affected),
+                pick(Workspace)
+            ),
+        ));
+        rows.push(match o.test_scope {
+            Selected => hint("The packages this check selected."),
+            Affected => {
+                hint("Only crates a fix changes and the workspace crates that depend on them.")
+            }
+            Workspace => kv(
+                "",
+                "! Includes other workspace members except explicit exclusions.",
+            ),
+        });
+        rows.push(kv(
+            "Test kinds",
             if o.unit_only {
                 "unit only"
             } else {
                 "selected targets + eligible doctests"
             },
-            o.timeout()
         ));
-        rows.push("BorrowMap can run a baseline and repeat tests for each eligible edit.".into());
-        if o.test_scope == args::TestScope::Workspace {
-            rows.push("! Includes other workspace members except explicit exclusions.".into());
-        }
-        rows.push("Workspace test policy applies. A pass can contain zero test cases.".into());
+        rows.push(kv("Time limit", &format!("{}s per command", o.timeout())));
+    } else {
+        rows.push(kv(
+            "Tests",
+            "None will run. To request them, press t on the main screen.",
+        ));
+    }
+    field(
+        &mut rows,
+        if app.saved {
+            "Last selection"
+        } else {
+            "Packages"
+        },
+        &s["selected"],
+    );
+    field(&mut rows, "Outside selection", &s["omitted"]);
+    field(&mut rows, "Targets", &s["targets"]);
+    if o.matrix {
+        rows.push(kv(
+            "Budget",
+            &format!(
+                "Up to {} configurations · {} checks total · {}s. Tests repeat per configuration when requested.",
+                o.max_configs.unwrap_or(8),
+                o.max_trials.unwrap_or(512),
+                o.matrix_timeout.unwrap_or(180)
+            ),
+        ));
+    }
+    if o.tests {
         field(
             &mut rows,
             "Previously excluded",
             &app.report()["tests"]["protected"],
         );
-        rows.push("Tab changes test scope. Press i to toggle unit tests only.".into());
-    } else {
-        rows.push(
-            "No project tests will be executed. Press t on the main screen to request them.".into(),
-        );
     }
-    if !app.marks.is_empty() {
-        rows.push("! A successful run clears all marks and replaces the current report.".into());
+    rows.push(kv("Command", &o.plain_command()));
+    if o.tests {
+        rows.push(String::new());
+        rows.push(dim(
+            "BorrowMap can run a baseline and repeat tests for each eligible edit. Workspace test policy applies. A pass can contain zero test cases.",
+        ));
     }
     rows
 }

@@ -215,6 +215,10 @@ Undo can preserve an unrelated edit, such as a comment appended to the file. It 
 
 **One selection drives the whole screen.** Move through findings on the left, then compare the possible edits. The source shows why the compiler objected. The patch shows what would change. The highlighted border and `▸` mark keyboard focus. At 80 × 24, source and patch share the bottom area. On a narrow screen use `1` through `4` to switch panes. Below 44 × 11 enlarge the terminal before confirming anything.
 
+**The top row names both modes.** `● Check` explains borrow and ownership errors and tries fixes. `○ Audit` reviews code that already compiles. The filled circle marks the mode of the result on screen, and `x` switches. The two bottom rows hold the keys. The first row changes with the highlighted pane. The second row works everywhere.
+
+**A run with nothing to list ends on a short result screen.** It says what happened in one line, names what the run did not cover and offers the next steps as a list. After a clean check the first choice is **Audit working code**. Move with the arrows and press Enter, or press the key shown beside a choice.
+
 **Choose your entry point.**
 
 | Situation | Command | What runs |
