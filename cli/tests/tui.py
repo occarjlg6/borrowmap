@@ -42,7 +42,10 @@ class Session:
         self.proc = subprocess.Popen(
             argv or [BIN, "borrowmap", *args], cwd=root,
             stdin=self.slave, stdout=self.slave, stderr=self.slave,
-            env={**ENV, **extra}, start_new_session=True,
+            # On macOS a session leader can acquire the slave as its
+            # controlling terminal and revoke it on exit. Keep the slave
+            # available for the parent's post-exit termios comparison.
+            env={**ENV, **extra}, start_new_session=sys.platform != "darwin",
         )
 
     def resize(self, width, height):
@@ -236,7 +239,7 @@ fn main() {
             ui.send("b")
             ui.wait("Browser unavailable", 4)
             page = Path(opened.read_text())
-            assert page.parent == base / "state/borrowmap"
+            assert page.parent.samefile(base / "state/borrowmap")
             html = page.read_text()
             assert "cargo borrowmap show r1" in html and "default-src 'none'" in html
             assert not any(s in html for s in ("<script", str(root), token, "salute"))
@@ -580,6 +583,7 @@ if __name__ == "__main__":
     if "--panic-probe" in sys.argv:
         check_panic()
     with tempfile.TemporaryDirectory(prefix="borrowmap-pty-") as temp:
-        main(Path(temp))
-        marked_edits(Path(temp))
-        confirmations(Path(temp))
+        base = Path(temp).resolve()
+        main(base)
+        marked_edits(base)
+        confirmations(base)
