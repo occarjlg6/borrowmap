@@ -27,6 +27,16 @@ python3 -B bench/production/verify.py cli/target/release/cargo-borrowmap --repea
 
 Each invocation prints elapsed milliseconds and sizes. The warm median excludes the first run. Full verification executes the baseline and three trials. The reduced comparison uses the union of affected members. These are different jobs from a single plain `cargo test`. Compare on an idle host, keep toolchain and flags fixed and repeat before drawing conclusions. Absolute timings are observations and do not determine test correctness.
 
+## Catch a regression in one of two builds
+
+```sh
+python3 -B bench/production/matrix.py cli/target/release/cargo-borrowmap
+```
+
+[The matrix check](matrix.py) adds a custom `Clone` implementation to the same workspace. It changes the serial number only with `hub_cli/admin`. Removing the call compiles in both builds. The ordinary build still passes, while the admin build must name the failing unit test.
+
+The script checks that planning leaves the project untouched, then independently runs Cargo for each build. It compares 569 passing tests across 48 targets and 570 across 49 targets, including ignored counts, package names and test kinds. Both versions of the patch must remain available for review with no apply number. Finally it checks that cleanup leaves Cargo's own builds, source and lockfile intact.
+
 ## Triage 20 independent failures
 
 The [triage generator](triage.py) combines twenty small [guide examples](../../cli/README.md) into one Cargo workspace. Each member is a binary with one intentional ownership error. From the repository root, with the subcommand installed, try the interactive route.
