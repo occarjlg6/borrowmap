@@ -347,7 +347,12 @@ impl Scan {
                 }
             };
             if let Some(token) = mutable {
-                offer("Try shared access", token.span, token.span.byte_range());
+                let label = match (param, lt) {
+                    (FnArg::Receiver(_), None) => "Replace &mut self with &self",
+                    (FnArg::Receiver(_), _) => "Borrow self without mut",
+                    (FnArg::Typed(_), _) => "Borrow the argument without mut",
+                };
+                offer(label, token.span, token.span.byte_range());
             }
             if let Some(t) = lt.filter(|t| t.ident != "_") {
                 if times.0.get(&t.ident.to_string()) == Some(&2)
@@ -472,7 +477,7 @@ impl<'ast> Visit<'ast> for Scan {
             )
         {
             self.sites.push(Site {
-                title: format!("Try removing .{method}()"),
+                title: format!("Remove explicit .{method}()"),
                 category: "copy",
                 token: call.method.span(),
                 keep: None,
@@ -503,7 +508,7 @@ impl<'ast> Visit<'ast> for Scan {
                         | Expr::MethodCall(_)
                 );
                 self.sites.push(Site {
-                    title: "Try removing the explicit clone".into(),
+                    title: "Remove the explicit clone".into(),
                     category: "copy",
                     token: p.path.segments.last().unwrap().ident.span(),
                     range: p.span().byte_range().start..call.span().byte_range().end,

@@ -46,7 +46,7 @@ pub(super) fn draw(f: &mut Frame, r: &mut Reader, t: Theme) {
                 ("↑↓", "choose"),
                 ("Enter", "open"),
                 ("Esc", "back"),
-                ("/", "search"),
+                ("F", "search"),
             ]);
         }
         View::Search => {
@@ -207,14 +207,14 @@ pub(super) fn draw(f: &mut Frame, r: &mut Reader, t: Theme) {
             if compact {
                 controls.extend([
                     ("Tab", "list"),
-                    ("/", "find"),
+                    ("F", "find"),
                     ("b", "HTML"),
                     ("Esc", "back"),
                 ]);
             } else {
                 controls.extend([
                     ("Tab", "contents"),
-                    ("/", "search"),
+                    ("F", "search"),
                     ("b", "browser"),
                     ("Esc", "back"),
                 ]);

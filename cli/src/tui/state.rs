@@ -1,5 +1,7 @@
 use super::*;
 
+// Two visible panes. Fixes is the Inspector's alternative selector,
+// Source and Patch are scroll targets inside that same pane.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub(super) enum Pane {
     #[default]
@@ -9,14 +11,6 @@ pub(super) enum Pane {
     Patch,
 }
 impl Pane {
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Findings => "Findings",
-            Self::Fixes => "Fixes",
-            Self::Source => "Source",
-            Self::Patch => "Patch",
-        }
-    }
     pub const ALL: [Self; 4] = [Self::Findings, Self::Fixes, Self::Source, Self::Patch];
 }
 
@@ -147,6 +141,7 @@ pub(super) struct Cursor {
     pub fix: usize,
     pub pane: Pane,
     pub zoom: bool,
+    pub show_patch: bool,
     pub scroll: [usize; 4],
     pub x: [usize; 4],
 }
@@ -176,16 +171,18 @@ pub(super) struct App {
     pub dx: usize,
     pub page: usize,
     pub field: String,
+    pub picking: bool,
     pub previous: Option<(String, Cursor)>,
     pub invalid: String,
     pub context: bool,
     pub split: bool,
     pub wrap: bool,
-    pub keys: Vec<Pane>,
+    pub trail: Vec<(Pane, bool)>,
     pub stored: views::Views,
     pub help: bool,
     pub reader: Option<guide::Reader>,
     pub too_small: bool,
+    pub inspector_width: u16,
     pub watch: Option<watch::Watch>,
     pub menu: usize,
     pub undo: bool,
@@ -229,17 +226,19 @@ impl App {
             dx: 0,
             page: 8,
             field: String::new(),
+            picking: false,
             cursor: Cursor::default(),
             previous: None,
             invalid: String::new(),
             context: false,
             split: false,
             wrap: false,
-            keys: vec![],
+            trail: vec![],
             stored: views::Views::default(),
             help: false,
             reader: None,
             too_small: false,
+            inspector_width: 0,
             watch: None,
             menu: 0,
             undo: apply::locate(start).is_ok_and(|root| apply::has_recovery(&root)),
@@ -397,13 +396,26 @@ impl App {
     pub fn matches(&self) -> &[usize] {
         self.hits.get(self.cursor.row).map_or(&[], |h| &h.fixes)
     }
-    pub fn alternatives(&self) -> Vec<usize> {
-        let hits = self.matches();
-        hits.iter()
-            .copied()
-            .chain((0..self.fixes().len()).filter(|i| !hits.contains(i)))
-            .collect()
+    pub fn inspector(&self) -> Pane {
+        if self.matches().len() > 1 {
+            Pane::Fixes
+        } else if self.cursor.show_patch && !self.selected().is_null() {
+            Pane::Patch
+        } else {
+            Pane::Source
+        }
     }
+
+    /// The same gate drives the hint, palette and keyboard dispatch. The
+    /// worker still rechecks the exact report and patch IDs before a write.
+    pub fn apply_reason(&self) -> Option<&str> {
+        if self.marks.is_empty() {
+            self.reason()
+        } else {
+            self.locked()
+        }
+    }
+
     pub fn locked(&self) -> Option<&str> {
         if self.worker.is_some() {
             Some("Wait for the current operation or cancel with Ctrl+C.")
@@ -425,7 +437,7 @@ impl App {
             return Some(reason);
         }
         let f = self.selected();
-        if f.is_null() {
+        if f.is_null() || !self.matches().contains(&self.cursor.fix) {
             return Some("No fix selected.");
         }
         if Target::from(f).is_none() {
@@ -623,6 +635,7 @@ impl App {
         }
         self.data = Some(p);
         self.hits.clear();
+        self.trail.clear();
         self.cursor.row = 0;
         self.cursor.fix = 0;
         self.cursor.scroll = [0; 4];
@@ -656,8 +669,12 @@ impl App {
         if had_marks {
             self.note = "New report · previous marks cleared. Review the new patches.".into();
         }
-        if (first || was_empty) && self.hits.len() == 1 && !self.fixes().is_empty() {
-            self.cursor.pane = Pane::Fixes;
+        if first || was_empty || self.cursor.pane != Pane::Findings {
+            self.cursor.pane = if self.hits.len() == 1 {
+                self.inspector()
+            } else {
+                Pane::Findings
+            };
         }
         if self.opt.gaps {
             self.gaps();
@@ -667,10 +684,21 @@ impl App {
     pub fn choose_row(&mut self, row: usize) {
         self.cursor.row = row.min(self.hits.len().saturating_sub(1));
         self.cursor.fix = self.matches().first().copied().unwrap_or(0);
+        self.cursor.show_patch = self.report()["audit"] == true && !self.selected().is_null();
         self.cursor.scroll = [0; 4];
         self.cursor.x = [0; 4];
     }
     pub fn choose_fix(&mut self, i: usize) {
+        if !self.matches().contains(&i) {
+            return;
+        }
+        self.cursor.show_patch = true;
+        if self.cursor.pane == Pane::Source {
+            self.cursor.pane = Pane::Patch;
+        }
+        if self.cursor.fix == i {
+            return;
+        }
         self.cursor.fix = i;
         self.cursor.scroll[3] = 0;
         self.cursor.x[3] = 0;
@@ -701,23 +729,43 @@ impl App {
             }
             self.choose_row(0);
         }
+        if self.cursor.pane != Pane::Findings
+            && (keep.is_none() || (self.cursor.pane == Pane::Fixes && self.matches().len() < 2))
+        {
+            self.cursor.pane = self.inspector();
+        }
         Ok(())
     }
     pub fn focus(&mut self, p: Pane) {
-        if self.cursor.pane != p {
-            if self.keys.last() != Some(&self.cursor.pane) {
-                self.keys.push(self.cursor.pane);
-            }
-            if self.keys.len() > 12 {
-                self.keys.remove(0);
-            }
-            self.cursor.pane = p;
+        let p = match p {
+            Pane::Fixes => self.inspector(),
+            Pane::Patch if self.selected().is_null() => Pane::Source,
+            other => other,
+        };
+        if self.cursor.pane == p {
+            return;
+        }
+        // Switching columns is never a nested visit. Returning to a view
+        // removes it from the trail so Esc cannot cycle between two views.
+        if p == Pane::Findings {
+            self.trail.clear();
+        } else if let Some(i) = self.trail.iter().position(|(old, _)| *old == p) {
+            self.trail.truncate(i);
+        } else {
+            self.trail.push((self.cursor.pane, self.cursor.show_patch));
+        }
+        self.cursor.pane = p;
+        match p {
+            Pane::Source => self.cursor.show_patch = false,
+            Pane::Patch => self.cursor.show_patch = true,
+            _ => {}
         }
     }
     pub fn close(&mut self) {
         self.dialog = None;
         self.parent = None;
         self.field.clear();
+        self.picking = false;
         self.invalid.clear();
         self.offset = 0;
         self.dx = 0;

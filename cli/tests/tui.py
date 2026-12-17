@@ -129,9 +129,10 @@ fn main() {
     report = data / "latest.json"
     with Session(root, "--offline", size=(80, 24)) as ui:
         ui.wait(ALT)
-        ui.wait("Read first")
+        ui.wait("Can apply")
         assert report.exists() and not (data / "index.html").exists()
         ui.send("jj")
+        ui.wait("Read first")
         ui.wait('Runs println!')
         ui.send("a")
         ui.wait("Type 3 then Enter")
@@ -139,7 +140,7 @@ fn main() {
         ui.wait("numbers must match")
         assert main.read_bytes() == before
         ui.send("\033")
-        ui.wait("Can apply")
+        ui.wait("Read first")
         ui.send("kkd")
         ui.wait("Enter chooses this fix")
         ui.send("a")
@@ -167,7 +168,7 @@ fn main() {
     print("PASS interactive check, compare, typed risk, resize, apply, undo and terminal restoration")
 
     with Session(root, "--offline", "--tui", NO_COLOR="1", BORROWMAP_UI="plain") as ui:
-        ui.wait("Read first")
+        ui.wait("Can apply")
         ui.send("a")
         ui.wait("y confirm")
         new = before + b"\n// saved by the editor\n"
@@ -288,7 +289,7 @@ fn main() {
         raise AssertionError(("refresh did not complete", ui.data[-300:]))
 
     with Session(root, "--offline", "--verify-tests") as ui:
-        ui.wait("Read first")
+        ui.wait("Can apply")
         first = json.loads(report.read_text())
         assert first["invocation"]["tests"]
         ui.send("W")
@@ -332,7 +333,7 @@ fn main() {
     print("PASS Ctrl+C stops a live child, preserves previous report and restores terminal")
 
     with Session(root, "show", **env) as ui:
-        ui.wait("Read first")
+        ui.wait("Can apply")
         ui.proc.send_signal(signal.SIGTERM)
         ui.done(130)
     print("PASS termination restores cursor, alternate screen and input settings")
@@ -370,8 +371,8 @@ fn main() {
         ui.send("/config:m2\r")
         ui.wait("config:m2")
         ui.send("a")
-        ui.wait("Cannot apply")
-        ui.back()
+        ui.wait("e evidence")
+        assert b"Cannot apply" not in ui.data
         ui.send("q")
         ui.done(0)
     assert not marker.exists() and main.read_bytes() == body

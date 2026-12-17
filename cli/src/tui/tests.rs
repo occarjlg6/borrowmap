@@ -75,7 +75,7 @@ fn arrow_keys_choose_a_fix_and_back_preserves_selection() {
     tap(&mut app, Key::Enter);
     for (w, h) in [(140, 40), (80, 24), (60, 18), (44, 11)] {
         let screen = render(&mut app, w, h);
-        assert!(screen.contains("4 Patch · 2"), "{screen}");
+        assert!(screen.contains("Inspector · Patch"), "{screen}");
         assert!(screen.contains("Read first"));
         assert_eq!(app.cursor.fix, 1);
     }
@@ -660,4 +660,190 @@ fn guide_returns_to_scrolled_help_and_suspends_confirmation() {
     app.input(KeyEvent::new(Key::Char('H'), Mods::SHIFT));
     assert_eq!(app.field, "H");
     assert!(app.reader.is_none());
+}
+
+fn audit_pair() -> Value {
+    let mut r = fixture(2);
+    r["audit"] = json!(true);
+    for (i, c) in r["cases"].as_array_mut().unwrap().iter_mut().enumerate() {
+        c["kind"] = json!("audit");
+        c["function"] = json!(format!("inspect_{i}"));
+        c["title"] = json!(format!("inspect_{i} · Replace &mut self with &self"));
+        let mut f = c["fixes"][if i == 0 { 2 } else { 0 }].take();
+        f["patch"] = json!(format!(
+            "--- a/src/file{i}.rs\n+++ b/src/file{i}.rs\n@@ -8 +8 @@\n- old{i}\n+ new{i}"
+        ));
+        c["fixes"] = json!([f]);
+    }
+    r
+}
+
+#[test]
+fn audit_has_one_selectable_entry_and_no_dead_apply_path() {
+    let mut app = make(audit_pair());
+    let before = render(&mut app, 135, 28);
+    assert!(before.contains("Findings · 1 of 2") && before.contains("Inspector · Patch"));
+    assert!(before.contains("Manual review") && before.contains("new0"));
+    assert!(!before.contains("2 Fixes") && !before.contains("a preview"));
+    assert!(app.choices(&Prompt::Commands).iter().all(|(k, _)| k != "a"));
+    tap(&mut app, Key::Char('a'));
+    assert!(app.worker.is_none() && app.dialog.is_none());
+    assert!(render(&mut app, 80, 24).contains("new0"));
+    tap(&mut app, Key::Esc);
+    tap(&mut app, Key::Down);
+    let next = render(&mut app, 135, 28);
+    assert!(next.contains("Findings · 2 of 2") && next.contains("new1"));
+    assert!(next.contains("a preview"));
+    tap(&mut app, Key::Char(' '));
+    tap(&mut app, Key::Up);
+    assert!(app.reason().is_some() && app.apply_reason().is_none());
+    assert!(render(&mut app, 135, 28).contains("a preview marked"));
+    assert!(app
+        .choices(&Prompt::Commands)
+        .iter()
+        .any(|(k, s)| k == "a" && s.contains("marked")));
+    app.consumed = Some(job::Change::Applied);
+    assert!(app.apply_reason().is_some());
+    tap(&mut app, Key::Char('a'));
+    assert!(app.worker.is_none());
+}
+
+#[test]
+fn two_columns_and_narrow_return_preserve_view_and_filter() {
+    let mut app = make(audit_pair());
+    app.search("kind:audit").unwrap();
+    tap(&mut app, Key::Down);
+    let mut term = Terminal::new(TestBackend::new(136, 30)).unwrap();
+    term.draw(|f| draw::draw(f, &mut app)).unwrap();
+    // Highlight the description and its locator together, including NO_COLOR.
+    let rows = term
+        .backend()
+        .buffer()
+        .content
+        .chunks(136)
+        .filter(|line| {
+            line[3]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
+        .count();
+    assert_eq!(rows, 2);
+    assert!(!render(&mut app, 60, 18).contains("Inspector"));
+    tap(&mut app, Key::Enter);
+    assert_eq!(app.cursor.pane, Pane::Patch);
+    let evidence = render(&mut app, 60, 18);
+    assert!(!evidence.contains("Findings") && evidence.contains("new1"));
+    tap(&mut app, Key::Char('c'));
+    assert!(render(&mut app, 135, 30).contains("Inspector · Source"));
+    tap(&mut app, Key::Esc);
+    assert_eq!(app.cursor.pane, Pane::Patch);
+    tap(&mut app, Key::Esc);
+    assert_eq!(app.cursor.pane, Pane::Findings);
+    assert_eq!(app.query, "kind:audit");
+    assert_eq!(app.cursor.row, 1);
+    tap(&mut app, Key::Tab);
+    tap(&mut app, Key::Tab);
+    assert_eq!(app.cursor.pane, Pane::Findings);
+    assert_eq!(app.selected()["patch_id"], "first1");
+}
+
+#[test]
+fn keyboard_filter_completion_picker_and_typing_reach_the_same_patch() {
+    for data in [fixture(2), audit_pair()] {
+        for method in ["choose", "complete", "type", "picker"] {
+            let mut app = make(data.clone());
+            let path = "server/src/entry1.rs";
+            if method == "picker" {
+                app.shortcut('f');
+                tap(&mut app, Key::Down); // path
+                tap(&mut app, Key::Enter);
+                assert!(render(&mut app, 94, 22).contains("1 / 2 with this filter"));
+            } else {
+                app.shortcut('F');
+                if method == "type" {
+                    app.paste(&format!("path:{path}"));
+                } else {
+                    tap(&mut app, Key::Down);
+                    tap(
+                        &mut app,
+                        if method == "complete" {
+                            Key::Tab
+                        } else {
+                            Key::Enter
+                        },
+                    );
+                    assert_eq!(app.field, "path:");
+                    assert!(app.dialog.is_some());
+                    if method == "complete" {
+                        tap(&mut app, Key::Tab);
+                    }
+                }
+            }
+            tap(&mut app, Key::Enter);
+            assert!(app.dialog.is_none(), "{method}");
+            assert_eq!(app.hits.len(), 1, "{method}");
+            assert_eq!(app.selected()["patch_id"], "first1", "{method}");
+            app.shortcut('/');
+            app.input(KeyEvent::new(Key::Char('u'), Mods::CONTROL));
+            tap(&mut app, Key::Enter);
+            assert_eq!(app.hits.len(), 2);
+            assert_eq!(app.selected()["patch_id"], "first1");
+        }
+    }
+}
+
+#[test]
+fn filtered_inspector_cannot_jump_or_compare_into_an_unrelated_patch() {
+    let mut app = make(fixture(1));
+    app.search("id:r1").unwrap();
+    app.shortcut('g');
+    app.paste("1");
+    tap(&mut app, Key::Enter);
+    for key in ['D', 'B', 'd', 'a', ' '] {
+        app.shortcut(key);
+    }
+    assert!(app.dialog.is_none() && app.worker.is_none() && app.marks.is_empty());
+    assert_eq!(app.selected()["patch_id"], "third0");
+    app.shortcut('F');
+    app.paste(" package:nothing");
+    assert!(app.hits.is_empty());
+    tap(&mut app, Key::Esc);
+    assert_eq!(app.selected()["patch_id"], "third0");
+    app.search("eligibility:can-apply package:storage").unwrap();
+    assert_eq!(app.selected()["patch_id"], "first0");
+    app.shortcut('D');
+    assert_eq!(app.selected()["patch_id"], "first0");
+}
+
+#[test]
+fn quoted_completion_and_layout_independent_keys_keep_text_inert() {
+    let mut data = fixture(2);
+    data["cases"][1]["pins"][0]["file"] = json!("source folder/wide,名.rs");
+    let mut app = make(data);
+    app.shortcut('F');
+    app.paste("path:\"source fol");
+    tap(&mut app, Key::Tab);
+    assert_eq!(app.field, "path:\"source folder/wide,名.rs\" ");
+    tap(&mut app, Key::Enter);
+    assert_eq!(app.hits.len(), 1);
+    assert_eq!(app.selected()["patch_id"], "first1");
+    for q in ["split", "side by side"] {
+        app.prompt(Prompt::Commands);
+        app.paste(q);
+        assert_eq!(app.choices(&Prompt::Commands)[0].0, "l");
+        tap(&mut app, Key::Esc);
+    }
+    render(&mut app, 140, 30);
+    app.shortcut('l');
+    assert!(app.split && app.cursor.pane == Pane::Patch);
+    app.shortcut('|');
+    assert!(!app.split);
+    app.shortcut('L');
+    assert!(app.help);
+    tap(&mut app, Key::Esc);
+    app.shortcut('F');
+    app.input(KeyEvent::new(Key::Char('|'), Mods::CONTROL | Mods::ALT));
+    assert!(app.field.ends_with('|') && !app.split);
+    tap(&mut app, Key::Esc);
+    assert_eq!(app.selected()["patch_id"], "first1");
 }

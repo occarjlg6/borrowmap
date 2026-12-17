@@ -1,7 +1,7 @@
 use super::*;
 
 fn ctrl(key: KeyEvent, ch: char) -> bool {
-    key.code == Key::Char(ch) && key.modifiers.contains(Mods::CONTROL)
+    key.code == Key::Char(ch) && key.modifiers == Mods::CONTROL
 }
 fn step(cur: usize, by: isize, len: usize) -> usize {
     cur.saturating_add_signed(by).min(len.saturating_sub(1))
@@ -9,6 +9,14 @@ fn step(cur: usize, by: isize, len: usize) -> usize {
 
 impl App {
     pub fn input(&mut self, k: KeyEvent) {
+        // Some terminals encode printable AltGr keys as Ctrl+Alt. In a text
+        // field they are characters, never commands or confirmations.
+        if k.modifiers.contains(Mods::CONTROL | Mods::ALT) {
+            if let Key::Char(c) = k.code {
+                self.paste(&c.to_string());
+            }
+            return;
+        }
         if self.reader.is_some() {
             if ctrl(k, 'c') {
                 self.reader = None;
@@ -59,7 +67,7 @@ impl App {
             return;
         }
         if self.help {
-            if matches!(k.code, Key::Char('q' | '?') | Key::Enter) {
+            if matches!(k.code, Key::Char('q' | '?' | 'L') | Key::Enter) {
                 self.help = false;
                 self.offset = 0;
             } else {
@@ -100,15 +108,15 @@ impl App {
             return;
         }
         match k.code {
-            Key::Tab | Key::BackTab => {
-                let back = k.code == Key::BackTab || k.modifiers.contains(Mods::SHIFT);
-                self.focus(Pane::ALL[(self.cursor.pane as usize + if back { 3 } else { 1 }) % 4]);
-            }
+            Key::Tab | Key::BackTab => self.focus(if self.cursor.pane == Pane::Findings {
+                self.inspector()
+            } else {
+                Pane::Findings
+            }),
             Key::Enter => match self.cursor.pane {
-                Pane::Findings if self.fixes().is_empty() => self.focus(Pane::Source),
-                Pane::Findings => self.focus(Pane::Fixes),
-                Pane::Fixes => self.focus(Pane::Patch),
-                Pane::Source => self.focus(Pane::Patch),
+                Pane::Findings => self.focus(self.inspector()),
+                Pane::Source if self.selected().is_null() => self.shortcut('o'),
+                Pane::Fixes | Pane::Source => self.focus(Pane::Patch),
                 Pane::Patch => self.shortcut('e'),
             },
             Key::Up | Key::Char('k') => self.move_by(-1),
@@ -137,7 +145,12 @@ impl App {
             return;
         }
         match self.cursor.pane {
-            Pane::Findings => self.choose_row(step(self.cursor.row, by, self.hits.len())),
+            Pane::Findings => {
+                let row = step(self.cursor.row, by, self.hits.len());
+                if row != self.cursor.row {
+                    self.choose_row(row);
+                }
+            }
             Pane::Fixes => self.next_fix(by),
             pane => {
                 let pos = &mut self.cursor.scroll[pane as usize];
@@ -146,7 +159,7 @@ impl App {
         }
     }
     fn next_fix(&mut self, by: isize) {
-        let choices = self.alternatives();
+        let choices = self.matches();
         let pos = choices
             .iter()
             .position(|i| *i == self.cursor.fix)
@@ -156,12 +169,17 @@ impl App {
         }
     }
     fn skip(&mut self, forward: bool) {
-        let source = self.cursor.pane == Pane::Source;
+        let source = !self.cursor.show_patch || self.selected().is_null();
         let rows = if source {
+            self.focus(Pane::Source);
             detail::source(self.current(), self.context)
         } else {
             self.focus(Pane::Patch);
-            detail::patch(self.selected(), self.split, 100)
+            detail::patch(
+                self.selected(),
+                self.split && self.inspector_width >= 64,
+                self.inspector_width as usize,
+            )
         };
         self.wrap = false;
         let pos = &mut self.cursor.scroll[self.cursor.pane as usize];
@@ -209,16 +227,27 @@ impl App {
             }
         } else if self.cursor.zoom {
             self.cursor.zoom = false;
+        } else if !self.hits.is_empty() && self.cursor.pane != Pane::Findings {
+            let (last, patch) = self
+                .trail
+                .pop()
+                .unwrap_or((Pane::Findings, self.cursor.show_patch));
+            if last != Pane::Findings {
+                self.cursor.show_patch = patch && !self.selected().is_null();
+            }
+            self.cursor.pane = match last {
+                Pane::Fixes => self.inspector(),
+                Pane::Patch if self.selected().is_null() => Pane::Source,
+                pane => pane,
+            };
         } else if !self.query.is_empty() {
             let _ = self.search("");
             self.note = "Filters cleared.".into();
-        } else if let Some(last) = self.keys.pop() {
-            self.cursor.pane = last;
         } else if let Some(w) = &self.worker {
             w.run.cancel();
         } else {
             self.cursor.pane = Pane::Findings;
-            self.note = "q quits   ? shows shortcuts".into();
+            self.note = "q quits   L shows shortcuts".into();
         }
     }
     fn scroll_sheet(&mut self, k: KeyEvent) {
@@ -332,7 +361,7 @@ impl App {
         }
     }
     fn compare_key(&mut self, k: KeyEvent) {
-        let alts = self.alternatives();
+        let alts = self.matches().to_owned();
         let Some(Dialog::Compare {
             left,
             right,
@@ -347,7 +376,7 @@ impl App {
             Key::Left => *second = false,
             Key::Right => *second = true,
             Key::Tab | Key::BackTab => *second = !*second,
-            Key::Char('=') => *all = !*all,
+            Key::Char('=' | 'v') => *all = !*all,
             Key::Enter => {
                 let fix = if *second { *right } else { *left };
                 self.choose_fix(fix);
@@ -397,6 +426,7 @@ impl App {
         }
     }
     fn edited(&mut self) {
+        self.picking = false;
         self.invalid.clear();
         self.offset = 0;
         if matches!(self.dialog, Some(Dialog::Input(Prompt::Query))) {
@@ -405,6 +435,17 @@ impl App {
             }
         }
     }
+    fn insert_suggestion(&mut self, choice: &str) {
+        let start = filter::last_start(&self.field);
+        self.field
+            .truncate(start + usize::from(self.field[start..].starts_with('-')));
+        self.field.push_str(choice);
+        if !choice.ends_with(':') {
+            self.field.push(' ');
+        }
+        self.edited();
+    }
+
     fn text_key(&mut self, k: KeyEvent) {
         let query = matches!(self.dialog, Some(Dialog::Input(Prompt::Query)));
         if matches!(self.dialog, Some(Dialog::Input(Prompt::Views)))
@@ -434,6 +475,14 @@ impl App {
         if k.code == Key::Enter
             || (ctrl(k, 'e') && matches!(self.dialog, Some(Dialog::Input(Prompt::Values(_)))))
         {
+            if query && self.choosing_suggestion() {
+                if let Some(s) = self.suggest().get(self.offset) {
+                    self.insert_suggestion(s);
+                    if s.ends_with(':') {
+                        return;
+                    }
+                }
+            }
             if query && !self.invalid.is_empty() {
                 return;
             }
@@ -444,7 +493,7 @@ impl App {
             self.field.clear();
         } else if ctrl(k, 'w') {
             self.field
-                .truncate(self.field.trim_end().rfind(' ').map_or(0, |i| i + 1));
+                .truncate(filter::last_start(self.field.trim_end()));
         } else {
             match k.code {
                 Key::Char(c)
@@ -461,18 +510,17 @@ impl App {
                 }
                 Key::Down | Key::Up | Key::PageDown | Key::PageUp | Key::End | Key::Home => {
                     self.scroll_sheet(k);
+                    if query {
+                        self.picking = true;
+                        self.offset = self.offset.min(self.suggest().len().saturating_sub(1));
+                    }
                     return;
                 }
                 Key::Tab if query => {
                     if let Some(s) = self.suggest().get(self.offset) {
-                        let start = self.field.rfind(' ').map_or(0, |i| i + 1);
-                        self.field
-                            .truncate(start + usize::from(self.field[start..].starts_with('-')));
-                        self.field.push_str(s);
-                        if !s.ends_with(':') {
-                            self.field.push(' ');
-                        }
+                        self.insert_suggestion(s);
                     }
+                    return;
                 }
                 _ => return,
             }
@@ -512,21 +560,21 @@ impl App {
         );
     }
     fn apply(&mut self) {
-        if let Some(why) = self.locked() {
-            self.note = why.to_owned();
+        if let Some(why) = self.apply_reason() {
+            if self.locked().is_some() || self.selected().is_null() {
+                self.note = why.to_owned();
+            } else {
+                self.focus(Pane::Patch);
+                self.note = if self.selected()["review_id"].is_string() {
+                    "Manual review · e evidence   y copy"
+                } else {
+                    "Unavailable · e evidence"
+                }
+                .into();
+            }
             return;
         }
         let targets = if self.marks.is_empty() {
-            if let Some(reason) = self.reason() {
-                self.info(
-                    "Cannot apply",
-                    vec![
-                        reason.to_owned(),
-                        "The patch is available for inspection only.".into(),
-                    ],
-                );
-                return;
-            }
             let Some(t) = Target::from(self.selected()) else {
                 return;
             };
@@ -603,7 +651,7 @@ impl App {
             self.reader = Some(guide::Reader::new(self));
             return;
         }
-        if c == '?' {
+        if matches!(c, '?' | 'L') {
             self.help = true;
             self.offset = 0;
             return;
@@ -649,18 +697,26 @@ impl App {
                 self.wrap = !self.wrap;
                 self.cursor.x = [0; 4];
             }
-            '|' => {
+            '|' | 'l' => {
+                if self.selected().is_null() {
+                    self.note = "No diff for this finding.".into();
+                    return;
+                }
                 self.split = !self.split;
                 self.focus(Pane::Patch);
+                if self.split && self.inspector_width < 64 {
+                    self.cursor.zoom = true;
+                    self.note = "Split view needs 68 columns · Esc restores the layout".into();
+                }
             }
             'c' => {
                 self.context = !self.context;
                 self.focus(Pane::Source);
                 self.cursor.scroll[2] = 0;
             }
-            '[' | ']' => self.skip(c == ']'),
-            '<' | '>' => self.next_fix(if c == '>' { 1 } else { -1 }),
-            '/' => {
+            '[' | ']' | 'n' | 'N' => self.skip(matches!(c, ']' | 'n')),
+            '<' | '>' | 'B' | 'D' => self.next_fix(if matches!(c, '>' | 'D') { 1 } else { -1 }),
+            '/' | 'F' => {
                 self.prompt(Prompt::Query);
                 self.previous = Some((self.query.clone(), self.cursor));
                 self.field = self.query.clone();
@@ -690,7 +746,7 @@ impl App {
             'e' => self.info("Evidence", detail::evidence(self)),
             'd' => {
                 let left = self.cursor.fix;
-                if let Some(right) = self.alternatives().into_iter().find(|n| *n != left) {
+                if let Some(right) = self.matches().iter().copied().find(|n| *n != left) {
                     self.open(Dialog::Compare {
                         left,
                         right,

@@ -345,6 +345,20 @@ impl Index {
     }
 }
 
+// Use the same token boundaries for editing, completion and parsing.
+// In particular, a space inside a partial quoted path is not a separator.
+pub fn last_start(raw: &str) -> usize {
+    let (mut quote, mut start) = (false, 0);
+    for (i, c) in raw.char_indices() {
+        if c == '"' {
+            quote = !quote;
+        }
+        if !quote && c.is_whitespace() {
+            start = i + c.len_utf8();
+        }
+    }
+    start
+}
 pub fn parts(raw: &str) -> Vec<String> {
     let mut quote = false;
     raw.split(|c: char| {
@@ -400,8 +414,15 @@ impl Query {
         let mut quote = false;
         let mut token = String::new();
         let mut quoted_literal = false;
-        for c in raw.chars().chain([' ']) {
+        let mut chars = raw.chars().chain([' ']).peekable();
+        let mut commas = vec![];
+        while let Some(c) = chars.next() {
             if c == '"' {
+                if quote && chars.peek() == Some(&'"') {
+                    chars.next();
+                    token.push('"');
+                    continue;
+                }
                 if !quote && (token.is_empty() || token == "-") {
                     quoted_literal = true;
                 }
@@ -411,32 +432,40 @@ impl Query {
                     quoted_literal = false;
                     continue;
                 }
-                let raw = token.replace('\\', "/").to_lowercase();
-                let neg = raw.starts_with('-');
-                let word = raw.strip_prefix('-').unwrap_or(&raw);
+                let neg = token.starts_with('-');
+                let word = token.strip_prefix('-').unwrap_or(&token);
+                let normalize = |s: &str| s.replace('\\', "/").to_lowercase();
                 if let Some((field, value)) = word.split_once(':').filter(|_| !quoted_literal) {
-                    if !FIELDS.contains(&field) {
+                    let field = field.to_lowercase();
+                    if !FIELDS.contains(&field.as_str()) {
                         return Err(format!("Unknown field {field:?}. Use f to choose a field."));
                     }
-                    let terms = q.groups.entry(field.to_string()).or_default();
-                    for s in value.split(',') {
+                    let terms = q.groups.entry(field.clone()).or_default();
+                    let mut start = token.len() - value.len();
+                    for end in commas.iter().copied().chain([token.len()]) {
+                        let s = &token[start..end];
                         if s.is_empty() {
                             return Err(format!("Enter a {field} value."));
                         }
                         if neg {
-                            terms.exclude.push(s.into());
+                            terms.exclude.push(normalize(s));
                         } else {
-                            terms.include.push(s.into());
+                            terms.include.push(normalize(s));
                         }
+                        start = end + 1;
                     }
                 } else if !word.is_empty() {
                     let fuzzy = word.starts_with('~') && !quoted_literal;
                     q.words
-                        .push((word[usize::from(fuzzy)..].to_string(), neg, fuzzy));
+                        .push((normalize(&word[usize::from(fuzzy)..]), neg, fuzzy));
                 }
                 token.clear();
+                commas.clear();
                 quoted_literal = false;
             } else {
+                if c == ',' && !quote && token.contains(':') {
+                    commas.push(token.len());
+                }
                 token.push(c);
             }
         }

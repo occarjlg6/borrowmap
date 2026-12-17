@@ -252,7 +252,7 @@ impl Reader {
                     self.mode = Mode::Contents;
                 }
             }
-            Key::Char('/') => {
+            Key::Char('/' | 'F') => {
                 self.mode = Mode::Search;
                 self.query.clear();
                 self.search();

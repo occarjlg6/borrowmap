@@ -2,6 +2,7 @@
 //! as a menu. A list shows a title and one quiet line per row. Details stay
 //! one key away, and every dialog is sized to what it has to say.
 mod reader;
+mod review;
 use super::*;
 use detail::{COLUMN, DIM, SEP};
 use ratatui::{
@@ -71,7 +72,7 @@ impl Theme {
         match string(&f["permission"]) {
             "can-apply" => self.plus,
             "read-first" => self.warn,
-            "review-only" => self.minus,
+            "review-only" => self.warn,
             _ => self.muted,
         }
     }
@@ -500,6 +501,7 @@ fn fit<'a>(pairs: &'a [(&'a str, &'a str)], room: usize, t: Theme) -> &'a [(&'a 
 pub(super) fn draw(f: &mut Frame, app: &mut App) {
     let t = Theme::new();
     let area = f.area();
+    app.inspector_width = area.width.saturating_sub(4);
     app.too_small = area.width < 44 || area.height < 11;
     if app.too_small {
         line(f, area, 0, "Enlarge terminal · q quit · --plain", t.warn);
@@ -512,72 +514,16 @@ pub(super) fn draw(f: &mut Frame, app: &mut App) {
         reader::draw(f, reader, t);
         return;
     }
-    let narrow = area.width < 78 || area.height < 21;
-    let wide = area.width >= 114 && area.height >= 29;
     let (header, rest) = split_y(area, 2);
-    let (body, footer) = split_y(rest, rest.height - 2);
+    let (body, footer) = split_y(rest, rest.height - 1);
     header_rows(f, header, app, t);
     app.page = body.height.saturating_sub(4).max(1) as usize;
     if app.data.is_none() {
         progress(f, body, app, t);
     } else if app.hits.is_empty() {
         outcome(f, body, app, t);
-    } else if app.cursor.zoom || narrow {
-        let compact = app.cursor.pane != Pane::Findings && body.height >= 9;
-        let (locator, rest) = split_y(body, u16::from(compact));
-        if compact {
-            let c = app.current();
-            let tag = if c["kind"] == "audit" {
-                string(&c["category"])
-            } else {
-                string(&c["code"])
-            };
-            line(
-                f,
-                locator,
-                0,
-                &format!(
-                    " {tag}  {}  ·  {}",
-                    location(primary(c)),
-                    string(&c["title"])
-                ),
-                t.title,
-            );
-        }
-        pane(f, rest, app, app.cursor.pane, t);
-    } else if wide {
-        let (left, right) = split_x(body, percent(body.width, 40).clamp(44, 72));
-        // A short list of findings leaves the rest of the column to the fixes.
-        let most = (left.height / 2).max(9);
-        let height = if app.hits.len() == 1 {
-            findings_need(app, left.width.saturating_sub(6) as usize).min(most)
-        } else {
-            ((app.hits.len().min(40) * 3 + 1) as u16).clamp(7, most)
-        };
-        let (a, b) = split_y(left, height);
-        // The source takes the rows it needs so that the patch gets the rest.
-        let need = source_need(app, right.width.saturating_sub(4) as usize, t);
-        let (c, d) = split_y(right, need.clamp(9, percent(right.height, 60).max(9)));
-        pane(f, a, app, Pane::Findings, t);
-        pane(f, b, app, Pane::Fixes, t);
-        pane(f, c, app, Pane::Source, t);
-        pane(f, d, app, Pane::Patch, t);
     } else {
-        let h = if app.hits.len() == 1 && app.fixes().len() <= 5 {
-            7
-        } else {
-            percent(body.height, 40).clamp(7, 11)
-        };
-        let (top, bottom) = split_y(body, h);
-        let (a, b) = split_x(top, percent(top.width, 38));
-        pane(f, a, app, Pane::Findings, t);
-        pane(f, b, app, Pane::Fixes, t);
-        let selected = if app.cursor.pane == Pane::Source || app.selected().is_null() {
-            Pane::Source
-        } else {
-            Pane::Patch
-        };
-        pane(f, bottom, app, selected, t);
+        review::draw(f, body, app, t);
     }
     footer_rows(f, footer, app, t);
     if app.dialog.is_some() || app.help {
@@ -762,7 +708,7 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
             row,
             1,
             &format!(
-                "/ {} of {total}  ·  {}  ·  Esc clears",
+                "Filter · {} of {total}  ·  {}  ·  f edit",
                 app.hits.len(),
                 app.query
             ),
@@ -771,165 +717,60 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     }
 }
 
-/// Two rows. The first says what the highlighted pane can do next. The
-/// second holds the few keys that work everywhere.
+/// One persistent action row. Keep back/help on the right, even on a laptop.
 fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     let r = Rect::new(r.x + 1, r.y, r.width.saturating_sub(2), r.height);
     let width = r.width as usize;
     if let Some(w) = &app.worker {
-        let time = w.run.elapsed();
+        let stop = keys(&[("Ctrl+C", "cancel")], t, false);
+        let (left, right) = split_x(r, width.saturating_sub(span_width(&stop)) as u16);
         let mut now = vec![(
             t.accent,
-            format!(
-                "{}  {}.{:01}s",
-                w.name,
-                time.as_secs(),
-                time.subsec_millis() / 100
-            ),
+            format!("{}  {:.1}s", w.name, w.run.elapsed().as_secs_f32()),
         )];
-        if !app.phase.is_empty() {
+        if let Some(text) = &app.disk_warning {
+            now.push((t.warn, format!("  {text}")));
+        } else if !app.phase.is_empty() {
             now.push((t.base, format!("  ·  {}", app.phase)));
         }
-        if let Some(text) = &app.disk_warning {
-            // Keep the timer and the active job visible during long builds.
-            let brief = text
-                .split_once(". ")
-                .map_or(text.as_str(), |(free, _)| free);
-            let budget = width.saturating_sub(now[0].1.width() + 3);
-            let warning = if text.width() <= budget { text } else { brief };
-            now.insert(0, (t.warn, format!("{warning}   ")));
-        }
-        paint(f, r, 0, &now, 0, None);
-        let stop = [("Ctrl+C", "cancel"), ("q", "stop & quit"), ("?", "keys")];
-        paint(f, r, 1, &keys(&stop, t, true), 0, None);
+        paint(f, left, 0, &now, 0, None);
+        paint(f, right, 0, &stop, 0, None);
         return;
     }
-    let menu = !app.actions().is_empty();
-    let notice = if !app.note.is_empty() {
-        Some(app.note.clone())
-    } else {
-        app.locked().map(str::to_owned)
-    };
-    let tests = if app.report()["tests"].is_object() {
-        ("T", "test results")
-    } else {
-        ("t", "run tests")
-    };
-    let context: Vec<Seg> = if let Some(text) = notice {
-        vec![(t.warn, text)]
-    } else if app.data.is_some() && app.report()["matrix"].is_object() {
-        let m = &app.report()["matrix"];
-        let builds = format!(
-            "builds {}/{}{}",
-            m["completed"],
-            list(&m["rows"]).len(),
-            if m["partial"] == true { " partial" } else { "" }
-        );
-        let pairs = [
-            ("M", builds.as_str()),
-            ("e", "evidence"),
-            ("G", "gaps"),
-            ("/", "config:m1"),
-        ];
-        let mut row = keys(fit(&pairs, width.saturating_sub(16), t), t, false);
-        row.push((t.muted, "   ·   review only".to_owned()));
-        row
-    } else if menu {
-        vec![]
-    } else if !app.marks.is_empty() {
-        let mut row = vec![(t.warn, format!("{} marked   ", app.marks.len()))];
-        let pairs = [
-            ("a", "preview entire set"),
-            ("m", "inspect"),
-            ("C", "clear"),
-        ];
-        row.extend(keys(&pairs, t, false));
-        row
-    } else if app.cursor.pane == Pane::Findings && app.hits.len() > 1 {
-        let open = if app.fixes().is_empty() {
-            "see the source"
-        } else {
-            "see its fixes"
-        };
-        let pairs = [("↑↓", "choose a finding"), ("Enter", open), tests];
-        keys(fit(&pairs, width, t), t, false)
-    } else if app.cursor.pane == Pane::Source {
-        let pairs = [
-            ("↑↓", "scroll"),
-            ("[ ]", "next mark"),
-            ("c", "more context"),
-            ("o", "compiler message"),
-            ("z", "full size"),
-            ("w", "wrap"),
-        ];
-        keys(fit(&pairs, width, t), t, false)
-    } else if app.cursor.pane == Pane::Patch {
-        let pairs = [
-            ("↑↓", "scroll"),
-            ("[ ]", "next change"),
-            ("a", "apply…"),
-            ("e", "evidence"),
-            ("|", "side by side"),
-            ("z", "full size"),
-        ];
-        keys(fit(&pairs, width, t), t, false)
-    } else if let Some(why) = app.reason() {
-        if app.selected().is_null() {
-            let pairs = [
-                ("s", "source"),
-                ("o", "compiler message"),
-                ("e", "evidence"),
-            ];
-            let mut row = keys(&pairs, t, false);
-            row.push((t.warn, "   ·   No verified fix".to_owned()));
-            row
-        } else {
-            let mut row = keys(&[("e", "details")], t, false);
-            row.push((t.warn, format!("   ·   {why}")));
-            row
-        }
-    } else {
-        let mut pairs = vec![
-            ("↑↓", "choose a fix"),
-            ("Enter", "read the patch"),
-            ("a", "apply…"),
-        ];
-        if app.fixes().len() > 1 {
-            pairs.push(("d", "compare"));
-        }
-        pairs.extend([("e", "evidence"), tests]);
-        keys(fit(&pairs, width, t), t, false)
-    };
-    paint(f, r, 0, &context, 0, None);
-    // Keep the way out in view even at the smallest supported size.
-    let back = app.cursor.zoom || !app.query.is_empty() || !app.keys.is_empty();
-    let mut end = vec![("?", "keys"), ("q", "quit")];
-    if back && !menu {
-        end.insert(0, ("Esc", "back"));
+    let back = app.cursor.zoom
+        || !app.query.is_empty()
+        || (!app.hits.is_empty() && app.cursor.pane != Pane::Findings);
+    let mut end = vec![];
+    if width >= 70 {
+        end.push(("Ctrl+P", "actions"));
+    }
+    if back {
+        end.push(("Esc", "back"));
+    }
+    if width >= 54 || !back {
+        end.push(("L", "keys"));
+    }
+    if width >= 60 || !back {
+        end.push(("q", "quit"));
     }
     let end = keys(&end, t, true);
-    let again = if app.opt.audit {
-        "audit again"
+    let room = width.saturating_sub(span_width(&end) + 2);
+    let (left, right) = split_x(r, width.saturating_sub(span_width(&end)) as u16);
+    if !app.note.is_empty() {
+        line(f, left, 0, &app.note, t.warn);
+    } else if let Some(reason) = app.locked() {
+        line(f, left, 0, reason, t.warn);
     } else {
-        "check again"
-    };
-    let nav: Vec<(&str, &str)> = if menu {
-        vec![("↑↓", "choose"), ("Enter", "select")]
-    } else if app.data.is_none() {
-        vec![]
-    } else {
-        vec![
-            ("Tab", "next pane"),
-            ("/", "filter"),
-            ("r", again),
-            ("Ctrl+P", "all actions"),
-        ]
-    };
-    let room = width.saturating_sub(span_width(&end) + 3);
-    paint(f, r, 1, &keys(fit(&nav, room, t), t, true), 0, None);
-    let w = span_width(&end) as u16;
-    let right = Rect::new(r.right().saturating_sub(w), r.y, w.min(r.width), r.height);
-    paint(f, right, 1, &end, 0, None);
+        let pairs = if !app.actions().is_empty() {
+            vec![("↑↓", "choose"), ("Enter", "select")]
+        } else if !app.hits.is_empty() {
+            review::hints(app)
+        } else {
+            vec![]
+        };
+        paint(f, left, 0, &keys(fit(&pairs, room, t), t, false), 0, None);
+    }
+    paint(f, right, 0, &end, 0, None);
 }
 
 /// A headline, a few sentences and, when there is a choice to make, a menu.
@@ -1191,373 +1032,6 @@ fn outcome(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     card(f, r, app, t, c);
 }
 
-fn pane(f: &mut Frame, r: Rect, app: &mut App, pane: Pane, t: Theme) {
-    let c = app.current();
-    let sel = app.selected();
-    let suffix = match pane {
-        Pane::Findings => {
-            let sort = if app.sort == Sort::Report {
-                String::new()
-            } else {
-                format!(" · by {}", app.sort.name())
-            };
-            format!("{} of {}{sort}", app.cursor.row + 1, app.hits.len())
-        }
-        Pane::Fixes => {
-            if app.fixes().is_empty() {
-                "no verified fix".to_string()
-            } else if !app.query.is_empty() {
-                format!(
-                    "{} match / {} total",
-                    app.matches().len(),
-                    app.fixes().len()
-                )
-            } else {
-                let total = app.fixes().len();
-                let ready = app.fixes().iter().filter(|f| f["number"].is_u64()).count();
-                let previews = app
-                    .fixes()
-                    .iter()
-                    .filter(|f| f["review_id"].is_string())
-                    .count();
-                if app.report()["matrix"].is_object() {
-                    format!("{total} build{}", if total == 1 { "" } else { "s" })
-                } else if ready + previews == 0 {
-                    "no verified fix".into()
-                } else if ready == total {
-                    format!("{ready} choice{}", if ready == 1 { "" } else { "s" })
-                } else if ready == 0 {
-                    format!("{previews} review only")
-                } else {
-                    format!("{ready} of {total} can be applied")
-                }
-            }
-        }
-        Pane::Source => location(primary(c)),
-        Pane::Patch if sel.is_null() => "unavailable".into(),
-        Pane::Patch if handle(sel).is_empty() => string(&sel["title"]).into(),
-        Pane::Patch => format!("{} · {}", handle(sel), string(&sel["title"])),
-    };
-    let title = format!("{} {} · {suffix}", pane as usize + 1, pane.title());
-    let active = pane == app.cursor.pane;
-    let b = inside(f, r, &title, active, t);
-    if active {
-        app.page = b.height.saturating_sub(1).max(1) as usize;
-    }
-    if b.is_empty() {
-        return;
-    }
-    match pane {
-        Pane::Findings => findings(f, b, app, t),
-        Pane::Fixes => fixes(f, b, app, t),
-        Pane::Source => source(f, b, app, t),
-        Pane::Patch => patch(f, b, app, t),
-    }
-}
-
-fn findings(f: &mut Frame, b: Rect, app: &App, t: Theme) {
-    let height = b.height as usize;
-    let count = app.hits.len();
-    // A blank row between findings when there is room for it.
-    let stride = if count == 1 || count * 2 > height {
-        if count * 2 > height {
-            1
-        } else {
-            2
-        }
-    } else if count * 3 <= height {
-        3
-    } else {
-        2
-    };
-    for (row, i) in window(count, app.cursor.row, (height / stride).max(1)).enumerate() {
-        let hit = &app.hits[i];
-        let c = item(app.report(), hit.index);
-        let selected = i == app.cursor.row;
-        let pin = primary(c);
-        let place = location(pin);
-        let place = if count > 1 && place.width() + 10 > b.width as usize {
-            let file = string(&pin["file"]).rsplit('/').next().unwrap_or("");
-            format!("{} · {file}:{}", string(&c["package"]), pin["line"])
-        } else {
-            place
-        };
-        let code = if c["kind"] == "audit" {
-            string(&c["category"])
-        } else {
-            string(&c["code"])
-        };
-        let marker = if selected { "›" } else { " " };
-        let style = if selected {
-            if app.cursor.pane == Pane::Findings {
-                t.active
-            } else {
-                t.title
-            }
-        } else {
-            t.base
-        };
-        let pos = (row * stride) as u16;
-        line(f, b, pos, &format!("{marker} {code}  {place}"), style);
-        if count == 1 {
-            // One finding has the pane to itself, so its title is never cut.
-            let room = b.width.saturating_sub(2) as usize;
-            let (title, why) = single(c, room);
-            let mut y = 1;
-            for s in title.iter().take(2) {
-                line(f, b, y, &format!("  {s}"), t.title);
-                y += 1;
-            }
-            let fit = height.saturating_sub(y as usize);
-            for (n, s) in why.iter().take(fit).enumerate() {
-                // Say so when the reason continues in the source pane.
-                let more = if n + 1 == fit && why.len() > fit {
-                    " …"
-                } else {
-                    ""
-                };
-                line(f, b, y, &format!("  {s}{more}"), t.muted);
-                y += 1;
-            }
-            return;
-        }
-        if stride > 1 {
-            line(
-                f,
-                b,
-                pos + 1,
-                &format!("  {}", string(&c["title"])),
-                if selected { t.title } else { t.muted },
-            );
-        }
-    }
-}
-
-/// The wrapped title and reason of a finding that is alone in its list.
-fn single(c: &Value, room: usize) -> (Vec<String>, Vec<String>) {
-    let why = string(&c["cause"]);
-    let text = if why.is_empty() {
-        string(&c["guidance"])
-    } else {
-        why
-    };
-    let wrap = |s: &str| {
-        if s.is_empty() {
-            vec![]
-        } else {
-            wrap_row(&clean(s), room)
-        }
-    };
-    (wrap(string(&c["title"])), wrap(text))
-}
-/// Rows a lone finding needs, borders included.
-fn findings_need(app: &App, room: usize) -> u16 {
-    let (title, why) = single(app.current(), room);
-    (1 + title.len().min(2) + why.len().min(3) + 3) as u16
-}
-
-/// Each choice is a title, then what it costs and whether it can be applied.
-/// A third row appears only when the compiler or the tests have more to say.
-fn fixes(f: &mut Frame, b: Rect, app: &App, t: Theme) {
-    let choices = app.alternatives();
-    if choices.is_empty() {
-        line(
-            f,
-            b,
-            0,
-            "No verified fix. Inspect the source with s.",
-            t.warn,
-        );
-        for (i, s) in wrap_row(&clean(string(&app.current()["guidance"])), b.width as usize)
-            .iter()
-            .enumerate()
-        {
-            line(f, b, (i + 2) as u16, s, t.base);
-        }
-        return;
-    }
-    let at = choices
-        .iter()
-        .position(|k| *k == app.cursor.fix)
-        .unwrap_or_default();
-    let height = b.height as usize;
-    let stride = if height >= choices.len() * 3 {
-        3
-    } else if height >= choices.len() * 2 {
-        2
-    } else {
-        1
-    };
-    for (i, ix) in window(choices.len(), at, (height / stride).max(1)).enumerate() {
-        let index = choices[ix];
-        let v = &app.fixes()[index];
-        let selected = ix == at;
-        let hidden = !app.matches().contains(&index);
-        let marked = Target::from(v).is_some_and(|v| app.marks.contains(&v));
-        let mark = if marked {
-            "✓"
-        } else if hidden {
-            "·"
-        } else if selected {
-            "›"
-        } else {
-            " "
-        };
-        let id = handle(v);
-        let name = format!(
-            "{mark} {:>2}  {}",
-            if id.is_empty() { "–" } else { &id },
-            string(&v["title"])
-        );
-        let tag = detail::label(app, v);
-        let y = (i * stride) as u16;
-        let style = if selected {
-            if app.cursor.pane == Pane::Fixes {
-                t.active
-            } else {
-                t.title
-            }
-        } else if hidden {
-            t.muted
-        } else {
-            t.base
-        };
-        let permission = if app.locked().is_some() {
-            t.muted
-        } else {
-            t.permission(v)
-        };
-        if stride == 1 {
-            let (left, right) = split_x(b, b.width.saturating_sub(tag.width() as u16 + 1));
-            let (left, _) = split_x(left, left.width.saturating_sub(1));
-            line(f, left, y, &name, style);
-            line(f, right, y, tag, permission);
-            continue;
-        }
-        line(f, b, y, &name, style);
-        let cost = string(&v["cost"]);
-        let mut about = vec![(t.base, "      ".to_owned()), (permission, tag.to_owned())];
-        if !cost.is_empty() {
-            about.push((t.muted, format!(" · {cost}")));
-        }
-        paint(f, b, y + 1, &about, 0, None);
-        let remark = detail::remark(v);
-        if stride > 2 && !remark.is_empty() {
-            line(f, b, y + 2, &format!("      {remark}"), t.muted);
-        }
-    }
-}
-
-/// Rows the source pane needs to show its reason and code without scrolling.
-fn source_need(app: &App, width: usize, t: Theme) -> u16 {
-    let cause = string(&app.current()["cause"]);
-    let why = if cause.is_empty() {
-        0
-    } else {
-        let rows = layout(&[detail::kv("Why", cause)], width, PROSE, t).0;
-        rows.len().min(3) + 1
-    };
-    let mode = Mode {
-        wrap: app.wrap,
-        flow: Flow::Source,
-    };
-    let code = layout(&detail::source(app.current(), app.context), width, mode, t).0;
-    (why + code.len() + 2).min(usize::from(u16::MAX)) as u16
-}
-
-fn source(f: &mut Frame, b: Rect, app: &mut App, t: Theme) {
-    // The reason stays put while the code below it scrolls.
-    let cause = string(&app.current()["cause"]);
-    let roomy = b.height >= 9;
-    let mut used = 0;
-    if !cause.is_empty() {
-        let why = layout(&[detail::kv("Why", cause)], b.width as usize, PROSE, t).0;
-        for row in why.iter().take(if roomy { 3 } else { 1 }) {
-            paint(f, b, used, row, 0, None);
-            used += 1;
-        }
-        used += u16::from(roomy);
-    }
-    let (_, area) = split_y(b, used);
-    let lines = detail::source(app.current(), app.context);
-    rows(
-        f,
-        area,
-        t,
-        &lines,
-        (&mut app.cursor.scroll[2], &mut app.cursor.x[2]),
-        Mode {
-            wrap: app.wrap,
-            flow: Flow::Source,
-        },
-    );
-}
-
-fn patch(f: &mut Frame, b: Rect, app: &mut App, t: Theme) {
-    let v = app.selected();
-    if v.is_null() {
-        line(f, b, 0, "No patch recorded for this finding.", t.warn);
-        return;
-    }
-    let label = detail::label(app, v);
-    let permission = if app.locked().is_some() {
-        t.warn
-    } else {
-        t.permission(v)
-    };
-    paint(
-        f,
-        b,
-        0,
-        &[
-            (permission, label.to_owned()),
-            (t.muted, format!(" · {}", detail::proof(v))),
-        ],
-        0,
-        None,
-    );
-    let warn = if v["summary_warning"].is_string() {
-        string(&v["summary_warning"])
-    } else {
-        string(&v["cost"])
-    };
-    let mut n = 1;
-    for row in wrap_row(&clean(warn), b.width as usize).iter().take(2) {
-        line(
-            f,
-            b,
-            n,
-            row,
-            if v["summary_warning"].is_string() {
-                t.warn
-            } else {
-                t.muted
-            },
-        );
-        n += 1;
-    }
-    n += u16::from(b.height >= 9);
-    let (_, area) = split_y(b, n);
-    let mut lines = detail::patch(v, app.split && b.width >= 64, b.width as usize);
-    if !string(&v["error"]).is_empty() {
-        lines.push(format!("! {}", string(&v["error"])));
-    }
-    if lines.is_empty() {
-        lines.push("This attempt has no available patch. Press e for evidence.".into());
-    }
-    rows(
-        f,
-        area,
-        t,
-        &lines,
-        (&mut app.cursor.scroll[3], &mut app.cursor.x[3]),
-        Mode {
-            wrap: app.wrap,
-            flow: Flow::Diff,
-        },
-    );
-}
-
 // Keep each reminder to one row even at the 44-column minimum.
 // The manual carries the full explanations and decision criteria.
 const HELP: &str = "› Start here
@@ -1573,18 +1047,21 @@ const HELP: &str = "› Start here
 
 › Inspect
   Tab      Next pane · Shift+Tab back
-  1–4      Focus a pane
+  1 2      Findings, Inspector
+  3 4      Source, patch
+  L or ?   Keyboard help
   z        Maximize or restore
   s c o    Source, context, rustc
-  p w |    Patch, wrap, split diff
-  [ ]      Jump to pin or hunk
-  < >      Previous or next fix
+  p w l    Patch, wrap, split (also |)
+  n N      Next / previous pin or hunk (] [)
+  B D      Previous / next fix (< >)
+  v or =   Equal rows in comparison
   d        Compare two fixes
   e        Evidence and risks
   i        Scope, command, report ID
 
 › Find
-  /        Search · Tab completes
+  F or /   Search · Tab completes
   f b      Filters, package
   g        Jump to ID, line or path
   S v V    Sort, views, save view
@@ -1886,31 +1363,53 @@ fn picker(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
         app.choices(p)
     };
     let n = main.height.saturating_sub(2) as usize;
+    let choosing = query && app.choosing_suggestion() && !choices.is_empty();
     app.offset = app.offset.min(choices.len().saturating_sub(1));
     for (row, i) in window(choices.len(), app.offset, n).enumerate() {
-        line(
-            f,
-            main,
-            2 + row as u16,
-            &choices[i].1,
-            if i == app.offset { t.active } else { t.base },
-        );
+        let selected = i == app.offset;
+        let style = if selected && (!query || choosing) {
+            t.active
+        } else if selected {
+            t.accent
+        } else {
+            t.base
+        };
+        line(f, main, 2 + row as u16, &choices[i].1, style);
     }
-    if !app.invalid.is_empty() {
+    let total = app.data.as_ref().map_or(0, |p| p.index.len());
+    if !app.invalid.is_empty() && !(choosing && app.field.ends_with(':')) {
         line(f, foot, 0, &app.invalid, t.alert);
     } else if query {
-        let total = app.data.as_ref().map_or(0, |p| p.index.len());
+        let detail = if choosing && app.field.ends_with(':') {
+            "Choose a value"
+        } else if app.hits.is_empty() {
+            "No match"
+        } else {
+            string(&app.current()["title"])
+        };
         line(
             f,
             foot,
             0,
-            &format!(
-                "{} / {total} findings  ·  {}",
-                app.hits.len(),
-                string(&app.current()["title"])
-            ),
-            t.plus,
+            &format!("{} / {total} findings  ·  {detail}", app.hits.len()),
+            if app.hits.is_empty() { t.warn } else { t.plus },
         );
+    } else if let (Prompt::Values(field), Some((value, _)), Some(data)) =
+        (p, choices.get(app.offset), app.data.as_ref())
+    {
+        // Global counts belong to the value list. This preview shows the
+        // number that will remain with *all* active terms applied.
+        let q = app.with_filter(field, value, false);
+        match data.index.search(&q) {
+            Ok(hits) => line(
+                f,
+                foot,
+                0,
+                &format!("{} / {total} with this filter  ·  {q}", hits.len()),
+                t.plus,
+            ),
+            Err(e) => line(f, foot, 0, &e, t.warn),
+        }
     } else if choices.is_empty() && !matches!(p, Prompt::Save | Prompt::Rename(_) | Prompt::Jump) {
         line(f, foot, 0, "No matching values.", t.warn);
     } else if !choices.is_empty() {
@@ -1923,10 +1422,24 @@ fn picker(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
         );
     }
     let pairs: Vec<(&str, &str)> = match p {
+        Prompt::Query if choosing => vec![
+            ("↑↓", "choose"),
+            (
+                "Enter",
+                if choices[app.offset].1.ends_with(':') {
+                    "values"
+                } else {
+                    "apply"
+                },
+            ),
+            ("Esc", "back"),
+            ("Tab", "insert"),
+            ("Ctrl+U", "clear"),
+        ],
         Prompt::Query => vec![
-            ("Tab", "complete"),
-            ("Enter", "keep"),
+            ("Enter", "apply"),
             ("Esc", "restore"),
+            ("Tab", "complete"),
             ("Ctrl+U", "clear"),
         ],
         Prompt::Values(_) => vec![
@@ -2007,7 +1520,7 @@ fn comparison(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
     let pairs = [
         ("←→", "side"),
         ("↑↓", "alternative"),
-        ("=", "equal rows"),
+        ("v", "equal rows"),
         ("PgUp/PgDn", "scroll"),
         ("Esc", "back"),
     ];
