@@ -484,3 +484,70 @@ fn full_cleanup_handles_interrupted_analysis_and_refuses_busy_workspaces() {
     demo.run(&["clean", "--all"], 0);
     assert!(!demo.0.join("target").exists());
 }
+
+#[test]
+fn full_cleanup_keeps_locked_sources_and_unrelated_builds_byte_for_byte() {
+    for existing in [false, true] {
+        let demo = Demo::new();
+        demo.put("app/src/main.rs", "fn main() { println!(\"Hello\"); }\n");
+        demo.put(
+            "Cargo.lock",
+            "version = 3\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n",
+        );
+        if existing {
+            demo.put("target/release/keep", "other build\n");
+            demo.put("target/documentation/guide.html", "other tool\n");
+        }
+        let before = contents(&demo.0);
+        let report: Value =
+            serde_json::from_str(&demo.run(&["--offline", "--locked", "--html", "--json"], 0))
+                .unwrap();
+        assert_eq!(report["baseline"], "scratch");
+        let full = contents(&demo.0);
+        let preview = demo.run(&["clean", "--all", "--dry-run"], 0);
+        assert_eq!(preview.contains("empty target/"), !existing);
+        assert!(contents(&demo.0) == full);
+        demo.run(&["clean", "--all"], 0);
+        assert_eq!(contents(&demo.0), before);
+    }
+}
+
+// Use a separate process to match the CLI's isolated user state directory
+// without mutating the process environment shared with other tests.
+#[test]
+fn cancel_full_cleanup_after_preflight() {
+    let demo = Demo::new();
+    let state = demo.0.with_extension("state");
+    if std::env::var_os("BM_STORAGE_TEST_CHILD").is_none() {
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "cancel_full_cleanup_after_preflight"])
+            .env("XDG_STATE_HOME", state)
+            .env("BM_STORAGE_TEST_CHILD", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let output = demo
+        .cmd()
+        .env(
+            "XDG_STATE_HOME",
+            std::env::var_os("XDG_STATE_HOME").unwrap(),
+        )
+        .args(["--offline", "--html", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let full = contents(&demo.0);
+    let calls = std::cell::Cell::new(0);
+    let result = workspace::scratch::purge::clean(&demo.0, false, false, || {
+        calls.set(calls.get() + 1);
+        if calls.get() == 2 {
+            Err("Cancelled".into())
+        } else {
+            Ok(())
+        }
+    });
+    assert_eq!(result.err().as_deref(), Some("Cancelled"));
+    assert!(contents(&demo.0) == full);
+}
