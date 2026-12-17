@@ -93,6 +93,22 @@ fn plan_does_not_build_or_write_and_preserves_selections() {
 }
 
 #[test]
+fn plans_for_wide_feature_graphs_bound_both_runs_and_previews() {
+    let features = (0..300)
+        .map(|i| format!("choice_{i:03}=[]\n"))
+        .collect::<String>();
+    let p = Project::new(&features, "pub fn get(s:String)->String{s.clone()}");
+    let flags = ["--plan", "--max-configs", "3", "--max-trials", "9"];
+    let plan = p.audit(&flags, 0);
+    assert_eq!(plan, p.audit(&flags, 0));
+    assert_eq!(plan["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(plan["limits"]["cargo_checks"], 9);
+    assert_eq!(plan["omitted_count"], 298);
+    assert_eq!(plan["omitted"].as_array().unwrap().len(), 128);
+    assert!(!p.0.join("target").exists());
+}
+
+#[test]
 fn exclusive_variants_keep_separate_positions_and_shared_site_has_each_baseline() {
     let p = Project::new(FEATURES, EXCLUSIVE);
     let r = p.audit(&["--verify-tests"], 0);
@@ -289,6 +305,54 @@ fn completed_build_does_not_imply_completed_tests() {
     assert_eq!(
         report["cases"][0]["matrix_evidence"][0]["tests"],
         "Tests timed out"
+    );
+}
+
+#[test]
+fn unavailable_runner_cannot_turn_an_empty_test_log_into_success() {
+    let p = Project::new(
+        "",
+        "pub fn get(s:String)->String{s.clone()}\n#[test] fn required() {}",
+    );
+    let rustc = Command::new("rustc").arg("-vV").output().unwrap();
+    let version = String::from_utf8(rustc.stdout).unwrap();
+    let host = version
+        .lines()
+        .find_map(|s| s.strip_prefix("host: "))
+        .unwrap()
+        .replace('-', "_")
+        .to_ascii_uppercase();
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-borrowmap"))
+        .args([
+            "borrowmap",
+            "audit",
+            "--matrix",
+            "--max-configs",
+            "1",
+            "--offline",
+            "--verify-tests",
+            "--json",
+        ])
+        .env(
+            format!("CARGO_TARGET_{host}_RUNNER"),
+            "borrowmap-absent-test-runner",
+        )
+        .current_dir(&p.0)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["matrix"]["rows"][0]["tests"]["incomplete"], true);
+    let fix = &report["cases"][0]["fixes"][0];
+    assert_eq!(fix["tests_verdict"], "incomplete");
+    assert_eq!(fix["permission"], "review-only");
+    assert_eq!(
+        report["cases"][0]["matrix_evidence"][0]["tests"],
+        "Tests incomplete"
     );
 }
 
