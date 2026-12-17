@@ -35,7 +35,7 @@ class Session:
         # Readiness on Darwin can change during a resize or mode change.
         # A stale notification must not defeat the deadline in wait().
         os.set_blocking(self.master, False)
-        self.original = termios.tcgetattr(self.slave)
+        self.original = self.settings()
         self.data = bytearray()
         self.at = 0
         self.resize(*size)
@@ -47,6 +47,14 @@ class Session:
             # available for the parent's post-exit termios comparison.
             env={**ENV, **extra}, start_new_session=sys.platform != "darwin",
         )
+
+    def settings(self):
+        # XNU sets the transient PENDIN bit when ICANON is restored.
+        # Ask the driver about pending input (ttnread) before sampling it.
+        # This neither consumes the input nor sets or masks any flags.
+        if sys.platform == "darwin":
+            fcntl.ioctl(self.slave, termios.FIONREAD, bytes(4))
+        return termios.tcgetattr(self.slave)
 
     def resize(self, width, height):
         size = struct.pack("HHHH", height, width, 0, 0)
@@ -119,7 +127,8 @@ class Session:
             self.drain(0.05)
         self.settle()
         assert self.proc.poll() == code, (self.proc.poll(), code, self.data[-300:])
-        assert termios.tcgetattr(self.slave) == self.original, "terminal settings leaked"
+        restored = self.settings()
+        assert restored == self.original, ("terminal settings leaked", self.original, restored)
         assert (ALT in self.data) == screen and (LEAVE in self.data) == screen
         if screen:
             assert self.data.index(ALT) < self.data.index(LEAVE)
