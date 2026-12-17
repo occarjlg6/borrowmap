@@ -129,7 +129,9 @@ impl App {
                 let right = k.code == Key::Right;
                 if matches!(self.cursor.pane, Pane::Patch | Pane::Source) {
                     let x = &mut self.cursor.x[self.cursor.pane as usize];
-                    *x = x.saturating_add_signed(if right { 8 } else { -8 });
+                    *x =
+                        (*x).min(self.viewport.1)
+                            .saturating_add_signed(if right { 8 } else { -8 });
                     self.wrap = false;
                 } else {
                     self.next_fix(if right { 1 } else { -1 });
@@ -154,7 +156,7 @@ impl App {
             Pane::Fixes => self.next_fix(by),
             pane => {
                 let pos = &mut self.cursor.scroll[pane as usize];
-                *pos = pos.saturating_add_signed(by);
+                *pos = (*pos).min(self.viewport.0).saturating_add_signed(by);
             }
         }
     }
@@ -175,14 +177,11 @@ impl App {
             detail::source(self.current(), self.context)
         } else {
             self.focus(Pane::Patch);
-            detail::patch(
-                self.selected(),
-                self.split && self.inspector_width >= 64,
-                self.inspector_width as usize,
-            )
+            detail::displayed_patch(self, self.inspector_width as usize)
         };
         self.wrap = false;
         let pos = &mut self.cursor.scroll[self.cursor.pane as usize];
+        *pos = (*pos).min(self.viewport.0);
         let anchor = |s: &String| {
             if source {
                 s.starts_with(['▶', '•'])
@@ -707,17 +706,21 @@ impl App {
                     self.note = "No diff for this finding.".into();
                     return;
                 }
-                self.split = !self.split;
                 self.focus(Pane::Patch);
-                if self.split && self.inspector_width < 64 {
-                    self.cursor.zoom = true;
-                    self.note = "Split view needs 68 columns · Esc restores the layout".into();
+                if !self.split && self.screen_width < 68 {
+                    self.note = "Side by side needs 68 columns.".into();
+                } else {
+                    self.split = !self.split;
                 }
             }
             'c' => {
                 self.context = !self.context;
-                self.focus(Pane::Source);
-                self.cursor.scroll[2] = 0;
+                self.focus(if self.cursor.show_patch {
+                    Pane::Patch
+                } else {
+                    Pane::Source
+                });
+                self.cursor.scroll[self.cursor.pane as usize] = 0;
             }
             '[' | ']' | 'n' | 'N' => self.skip(matches!(c, ']' | 'n')),
             '<' | '>' | 'B' | 'D' => self.next_fix(if matches!(c, '>' | 'D') { 1 } else { -1 }),

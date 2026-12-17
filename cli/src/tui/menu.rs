@@ -24,7 +24,7 @@ const COMMANDS: &[(char, &str)] = &[
     ('i', "Show workspace scope"),
     ('b', "Filter by package"),
     ('o', "Original rustc output"),
-    ('c', "Toggle source context"),
+    ('c', "Toggle source or patch context"),
     ('z', "Maximize or restore pane"),
     ('w', "Toggle line wrapping"),
     ('l', "Side by side (split) or unified diff"),

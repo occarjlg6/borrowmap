@@ -218,8 +218,7 @@ fn take_row(s: &str, width: usize) -> (&str, &str) {
 /// The width of the sign and both line numbers in a numbered diff row.
 const HANG: &str = "           ";
 /// Like `wrap_row` for a numbered diff row. Later rows start under the code.
-fn wrap_diff(s: &str, width: usize) -> Vec<String> {
-    let gutter = HANG.len();
+fn wrap_diff(s: &str, width: usize, gutter: usize) -> Vec<String> {
     let numbered = s.len() > gutter
         && matches!(s.as_bytes()[0], b' ' | b'+' | b'-')
         && s.as_bytes()[1..gutter]
@@ -233,10 +232,21 @@ fn wrap_diff(s: &str, width: usize) -> Vec<String> {
     let mut rows = vec![head.to_owned()];
     while !rest.is_empty() {
         let (next, tail) = take_row(rest, width - gutter);
-        rows.push(format!("{HANG}{next}"));
+        rows.push(format!("{}{next}", &HANG[..gutter]));
         rest = tail;
     }
     rows
+}
+pub(super) fn side_by_side(out: &mut Vec<String>, x: &str, y: &str, cell: usize, gutter: usize) {
+    let l = wrap_diff(x, cell, gutter);
+    let r = wrap_diff(y, cell, gutter);
+    for j in 0..l.len().max(r.len()) {
+        out.push(format!(
+            "{}{COLUMN}{}",
+            detail::pad(l.get(j).map_or("", String::as_str), cell),
+            r.get(j).map_or("", String::as_str)
+        ));
+    }
 }
 /// Like `wrap_row`, with the later rows of a `! ` warning under its text.
 fn wrap_hang(s: &str, width: usize) -> Vec<String> {
@@ -401,7 +411,7 @@ fn layout(lines: &[String], width: usize, mode: Mode, t: Theme) -> (Vec<Vec<Seg>
                     // diff row continues under its code, past the numbers.
                     let more = match carried[n] {
                         Some(style) if style == t.warn => part.starts_with("  "),
-                        Some(_) => part.starts_with(HANG),
+                        Some(_) => part.starts_with(&HANG[..6]),
                         None => false,
                     };
                     if !more || part.trim().is_empty() {
@@ -502,6 +512,7 @@ fn fit<'a>(pairs: &'a [(&'a str, &'a str)], room: usize, t: Theme) -> &'a [(&'a 
 pub(super) fn draw(f: &mut Frame, app: &mut App) {
     let t = Theme::new();
     let area = f.area();
+    app.screen_width = area.width;
     app.inspector_width = area.width.saturating_sub(4);
     app.too_small = area.width < 44 || area.height < 11;
     if app.too_small {
@@ -1648,7 +1659,7 @@ fn compare(a: &Value, b: &Value, all: bool, width: usize, app: &App) -> Vec<Stri
     }
     if hidden > 0 {
         out.push(detail::dim(&format!(
-            "  {hidden} equal rows hidden · = shows all"
+            "  {hidden} equal rows hidden · v shows all"
         )));
     }
     out.push(String::new());
@@ -1658,15 +1669,7 @@ fn compare(a: &Value, b: &Value, all: bool, width: usize, app: &App) -> Vec<Stri
         for i in 0..left.len().max(right.len()) {
             let x = left.get(i).map_or("", String::as_str);
             let y = right.get(i).map_or("", String::as_str);
-            let l = wrap_diff(x, cell);
-            let r = wrap_diff(y, cell);
-            for j in 0..l.len().max(r.len()) {
-                out.push(format!(
-                    "{}{COLUMN}{}",
-                    detail::pad(l.get(j).map_or("", String::as_str), cell),
-                    r.get(j).map_or("", String::as_str)
-                ));
-            }
+            side_by_side(&mut out, x, y, cell, HANG.len());
         }
     } else {
         out.push(title(a));

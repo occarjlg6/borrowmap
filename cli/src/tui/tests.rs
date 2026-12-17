@@ -734,6 +734,8 @@ fn two_columns_and_narrow_return_preserve_view_and_filter() {
     let evidence = render(&mut app, 60, 18);
     assert!(!evidence.contains("Findings") && evidence.contains("new1"));
     tap(&mut app, Key::Char('c'));
+    assert!(app.context && render(&mut app, 135, 30).contains("Inspector · Patch"));
+    tap(&mut app, Key::Char('s'));
     assert!(render(&mut app, 135, 30).contains("Inspector · Source"));
     tap(&mut app, Key::Esc);
     assert_eq!(app.cursor.pane, Pane::Patch);
@@ -846,4 +848,50 @@ fn quoted_completion_and_layout_independent_keys_keep_text_inert() {
     assert!(app.field.ends_with('|') && !app.split);
     tap(&mut app, Key::Esc);
     assert_eq!(app.selected()["patch_id"], "first1");
+}
+
+#[test]
+fn split_wraps_both_sides_and_restores_the_two_pane_layout() {
+    let mut data = audit_pair();
+    data["cases"][0]["fixes"][0]["patch"] = json!(format!(
+        "--- a/x.rs\n+++ b/x.rs\n@@ -1 +1 @@\n-{} old_end\n+{} new_end",
+        "長い".repeat(12),
+        "x".repeat(60)
+    ));
+    let mut app = make(data);
+    assert!(render(&mut app, 82, 24).contains("Findings"));
+    app.shortcut('l');
+    let split = render(&mut app, 82, 24);
+    assert!(
+        split.contains("old_end") && split.contains("new_end"),
+        "{split}"
+    );
+    assert!(!split.contains("Findings") && !app.cursor.zoom);
+    app.shortcut('l');
+    assert!(render(&mut app, 82, 24).contains("Findings"));
+    render(&mut app, 60, 24);
+    app.shortcut('l');
+    assert!(!app.split && app.note.contains("68 columns"));
+}
+
+#[test]
+fn resize_preserves_independent_scroll_positions_and_choice() {
+    let mut data = fixture(1);
+    data["cases"][0]["fixes"][0]["patch"] =
+        json!((0..35).map(|i| format!("+code {i}\n")).collect::<String>());
+    let mut app = make(data);
+    app.shortcut('p');
+    app.cursor.scroll[3] = 12;
+    let original = render(&mut app, 100, 20);
+    render(&mut app, 140, 65);
+    app.shortcut('s');
+    render(&mut app, 60, 22);
+    tap(&mut app, Key::Esc);
+    assert_eq!(render(&mut app, 100, 20), original);
+    assert_eq!(app.selected()["patch_id"], "first0");
+    tap(&mut app, Key::End);
+    render(&mut app, 100, 20);
+    let last = app.viewport.0;
+    tap(&mut app, Key::Up);
+    assert_eq!(app.cursor.scroll[3], last - 1);
 }

@@ -1,5 +1,6 @@
 //! View text comes only from the selected snapshot. No source or command
 //! strings from a snapshot are evaluated by the terminal.
+mod context;
 use super::*;
 
 /// Private separators are inserted only after escaping variable data. A
@@ -99,6 +100,20 @@ pub(super) fn warnings(f: &Value) -> Vec<String> {
 }
 
 pub(super) fn patch(f: &Value, split: bool, width: usize) -> Vec<String> {
+    patch_lines(string(&f["patch"]), split, width)
+}
+
+pub(super) fn displayed_patch(app: &App, width: usize) -> Vec<String> {
+    let raw = string(&app.selected()["patch"]);
+    let split = app.split && width >= 64;
+    if app.context {
+        patch_lines(&context::expand(app.current(), raw), split, width)
+    } else {
+        patch_lines(raw, split, width)
+    }
+}
+
+fn patch_lines(raw: &str, split: bool, width: usize) -> Vec<String> {
     let mut out = vec![];
     let mut old = 0usize;
     let mut new = 0usize;
@@ -109,12 +124,12 @@ pub(super) fn patch(f: &Value, split: bool, width: usize) -> Vec<String> {
         for i in 0..rm.len().max(add.len()) {
             let left = rm.get(i).map_or("", String::as_str);
             let right = add.get(i).map_or("", String::as_str);
-            out.push(format!("{}{COLUMN}{}", pad(left, column), right));
+            draw::side_by_side(out, left, right, column, 6);
         }
         rm.clear();
         add.clear();
     };
-    for raw in string(&f["patch"]).lines() {
+    for raw in raw.lines() {
         let line = clean(raw);
         if line.starts_with("@@ ") || (line.starts_with("--- a/") && line[6..].contains(".rs")) {
             flush(&mut out, &mut removed, &mut added);
@@ -159,10 +174,13 @@ pub(super) fn patch(f: &Value, split: bool, width: usize) -> Vec<String> {
             Some(b' ') => {
                 flush(&mut out, &mut removed, &mut added);
                 if split {
-                    out.push(format!(
-                        "{}{COLUMN} {new:>4} {text}",
-                        pad(&format!(" {old:>4} {text}"), column)
-                    ));
+                    draw::side_by_side(
+                        &mut out,
+                        &format!(" {old:>4} {text}"),
+                        &format!(" {new:>4} {text}"),
+                        column,
+                        6,
+                    );
                 } else {
                     out.push(format!(" {old:>4} {new:>4} {text}"));
                 }
@@ -217,7 +235,10 @@ pub(super) fn source(case: &Value, context: bool) -> Vec<String> {
             lines.insert(n, string(&p["text"]));
             let label = string(&p["label"]);
             let labels = roles.entry(n).or_default();
-            if !label.is_empty() && !labels.contains(&label) {
+            if !label.is_empty()
+                && !(case["kind"] == "audit" && label == string(&case["title"]))
+                && !labels.contains(&label)
+            {
                 labels.push(label);
             }
         }

@@ -4,7 +4,14 @@
 use super::*;
 
 pub(super) fn draw(f: &mut Frame, body: Rect, app: &mut App, t: Theme) {
-    if body.width < 78 || app.cursor.zoom {
+    // Give two code columns the whole terminal when they cannot fit next
+    // to the list. Leaving the patch restores the previous layout.
+    let left_width = percent(body.width, 34).clamp(34, 50);
+    let expand = app.split
+        && app.cursor.pane != Pane::Findings
+        && app.cursor.show_patch
+        && body.width.saturating_sub(left_width) < 68;
+    if body.width < 78 || app.cursor.zoom || expand {
         if app.cursor.pane == Pane::Findings {
             findings(f, body, app, t);
         } else {
@@ -12,7 +19,7 @@ pub(super) fn draw(f: &mut Frame, body: Rect, app: &mut App, t: Theme) {
         }
         return;
     }
-    let (left, right) = split_x(body, percent(body.width, 34).clamp(30, 50));
+    let (left, right) = split_x(body, left_width);
     findings(f, left, app, t);
     inspector(f, right, app, t);
 }
@@ -204,10 +211,17 @@ fn selector(f: &mut Frame, b: Rect, app: &App, t: Theme) -> u16 {
     if !status.is_empty() {
         evidence.push((t.base, format!(" · {status}")));
     }
+    let warning = clean(risk(choice));
+    let inline = !warning.is_empty()
+        && !choice["summary_warning"].is_string()
+        && !choice["advisory"].is_string()
+        && span_width(&evidence) + 3 + warning.width() <= b.width as usize;
+    if inline {
+        evidence.push((t.muted, format!(" · {warning}")));
+    }
     paint(f, b, used, &evidence, 0, None);
     used += 1;
-    let warning = clean(risk(choice));
-    if !warning.is_empty() {
+    if !inline && !warning.is_empty() {
         let max = if b.height >= 8 { 2 } else { 1 };
         let style = if choice["summary_warning"].is_string() || choice["advisory"].is_string() {
             t.warn
@@ -263,7 +277,7 @@ fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     let (_, area) = split_y(b, y);
     let (lines, flow, index) = if patch {
         let v = app.selected();
-        let mut lines = detail::patch(v, app.split && b.width >= 64, b.width as usize);
+        let mut lines = detail::displayed_patch(app, b.width as usize);
         if !string(&v["error"]).is_empty() {
             lines.push(format!("! {}", string(&v["error"])));
         }
@@ -277,17 +291,22 @@ fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     if active {
         app.page = area.height.saturating_sub(1).max(1) as usize;
     }
+    // Clamp only the viewport. A temporary resize or full-screen view
+    // must not erase the user's position in either document.
+    let mut pos = app.cursor.scroll[index];
+    let mut x = app.cursor.x[index];
     rows(
         f,
         area,
         t,
         &lines,
-        (&mut app.cursor.scroll[index], &mut app.cursor.x[index]),
+        (&mut pos, &mut x),
         Mode {
             wrap: app.wrap,
             flow,
         },
     );
+    app.viewport = (pos, x);
 }
 
 pub(super) fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
@@ -323,7 +342,7 @@ pub(super) fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
         pairs.push(("l", if app.split { "unified" } else { "side by side" }));
         pairs.push(("n", "next change"));
     }
-    if app.cursor.pane == Pane::Fixes {
+    if app.cursor.pane == Pane::Fixes && app.cursor.show_patch {
         pairs.push(("s", "source"));
     }
     if app.apply_reason().is_none() {
