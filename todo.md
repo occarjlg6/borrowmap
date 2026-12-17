@@ -331,3 +331,14 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 
 - [ ] Measure peak and retained bytes, cold and warm run times, and rebuilds across repeated checks, tests, audits and feature matrices on small and multi-crate projects. Confirm the cache settles within budget and verification results stay consistent.
 - [ ] Verify that preview and cleanup agree, a second cleanup is harmless, and saved review and undo still work. Cover interrupted runs, low disk space, concurrent sessions and unsafe paths on Linux, macOS and Windows.
+
+## BM-011 · Open the full BorrowMap guide from Ratatui
+
+**Proposed · Medium · Terminal usability**
+
+Keep `?` for quick key reminders. Add `H` (Shift+H) to open the full BorrowMap manual in a searchable, scrollable terminal view. Advertise it in quick help and under **Open full guide** in the `Ctrl+P` command palette.
+
+- Bundle the [crate guide](cli/README.md) used by Rustdoc and reuse the installed version’s Cargo help text. Explain each command, flag and result label with examples, trade-offs and limits. Include the equivalent shell command where useful.
+- Start at the topic for the current screen or selection. For example, on a **Review only** audit finding, explain why automatic application is unavailable and how to inspect the patch. Offer a table of contents, full-text search and an option to open the same guide in the default browser.
+- [ ] Verify offline access from an installed binary outside the BorrowMap checkout. Opening help must never run Cargo, build the user’s project or send project data anywhere.
+- [ ] Verify that `Esc` returns to the same pane, selection, filters, marks and scroll position. Keep the terminal guide usable if the browser cannot open. Test in VS Code and standalone terminals, including typing uppercase H in search fields.
