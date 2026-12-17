@@ -361,3 +361,19 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 
 - [ ] Compare the full project tree, including ignored files, before and after a check, audit, HTML export and cleanup. Cover fresh and existing build directories, multi-crate workspaces and interrupted runs.
 - [ ] Verify dry-run and cancellation change nothing, undo loss requires consent, unknown files survive, and a second cleanup creates nothing and reports zero bytes.
+
+## BM-013 · Remember recurring confirmations across the terminal UI
+
+**Proposed · Medium · Terminal usability**
+
+**User impact.** Developers repeating the same action in a trusted workspace should be able to skip its confirmation next time. Use one consistent shortcut across eligible prompts, including switching to Check or Audit and starting Watch.
+
+- Keep the footer short. Offer `y Yes once`, `Shift+Y Yes, remember for this workspace` and `Esc Cancel`. Explain the action and its risks on first use.
+- Remember each action separately in user settings outside the checkout. Skip only that prompt when the user explicitly repeats the action in the same workspace. Ask again if the workspace identity or execution scope changes.
+- Let users review and reset individual choices or clear them all from `Ctrl+P` → `Remembered confirmations`.
+- Always confirm test execution, applying or undoing edits, and destructive cleanup. Keep scripted CLI behavior unchanged.
+
+### Acceptance checks
+
+- [ ] Verify the shortcut across multiple prompts and after restart. Remembering Watch leaves Audit and other workspaces unaffected. Choosing `y` or `Esc` saves nothing.
+- [ ] Verify reset and changed scope bring the prompt back, protected actions still require consent, and no preference files appear in the project.
