@@ -419,3 +419,17 @@ In Check and Audit, put pane numbers in brackets and keep counts after the title
 
 - [ ] With US and Spanish layouts, verify split view, change navigation, filtering and help without typing punctuation. Include VS Code on macOS and an AltGr layout on Windows or Linux.
 - [ ] Verify both “side by side” and “split” find the same command. Check that the selected patch stays visible when switching views.
+
+## BM-017 · Audit filter behavior and make selection clear
+
+**Proposed · Medium · Terminal usability**
+
+**User impact.** In `/` → **Filter findings**, a highlighted field looks selected. Pressing Enter with an empty query closes the dialog and leaves every finding visible. Users can reasonably conclude that filters only work when they type.
+
+- Reproduce this in Check and Audit. Compare the query editor (`/`) with the field and value picker (`f`). Trace what the arrows highlight, what Tab inserts, what Enter applies and what Esc restores.
+- Make the no-typing path easy to find. Use short hints to distinguish suggestions from active filters and show how many findings match. Investigate any mismatch between the preview, applied results and selected patch.
+
+### Acceptance checks
+
+- [ ] Start with two findings in different files. Without typing, select a path and narrow the list to one finding. Verify the equivalent typed query and Tab completion produce the same result.
+- [ ] Check Enter on an empty query with a highlighted suggestion, incomplete input, zero matches and combined filters. Verify cancel restores the previous selection and clearing filters brings back all findings.
