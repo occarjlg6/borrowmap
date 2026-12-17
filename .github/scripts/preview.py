@@ -49,17 +49,43 @@ def notices(archive, host):
     archive.writestr("notices/DEPENDENCIES.txt", "\n".join(summary) + "\n")
 
 
-def smoke(archive, expected):
-    """Extract like a user. Only the temporary bin directory receives the executable."""
+def install(archive, tmp, checksum, version, rev):
+    """Run the actual OS script with an isolated home, including its refusal paths."""
+    kit = tmp / "site"
+    run(sys.executable, "-B", REPO / "distribution/prepare.py", "--out", kit,
+        "--artifact", f"{archive}={checksum}", "--commit", rev)
+    home = tmp / "home"
+    home.mkdir()
+    env = dict(os.environ, HOME=str(home), TMPDIR=str(tmp), TEMP=str(tmp), TMP=str(tmp))
+    if os.name == "nt":
+        root = home / "BorrowMap"
+        command = ["pwsh", "-NoProfile", "-File", kit / "install.ps1", "-InstallRoot", root, "-Archive"]
+        env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
+                                      if not (Path(p) / "dlltool.exe").exists())
+    else:
+        root = home / ".local/borrowmap"
+        command = ["sh", kit / "install.sh", "--archive"]
+    invalid = tmp / archive.name
+    invalid.write_bytes(archive.read_bytes() + b"changed")
+    run(*command, invalid, cwd=tmp, env=env, status=1)
+    if root.exists():
+        raise RuntimeError("Installer touched the destination before rejecting changed bytes")
+    run(*command, archive, cwd=tmp, env=env)
+    directory = root / f"{version}-{rev[:12]}" / "bin"
+    sentinel = directory / NAME
+    before = sentinel.stat().st_mtime_ns
+    run(*command, archive, cwd=tmp, env=env, status=1)
+    if sentinel.stat().st_mtime_ns != before:
+        raise RuntimeError("Installer replaced the existing executable")
+    return directory
+
+
+def smoke(archive, expected, checksum, version, rev):
+    """Only the temporary bin directory receives the executable."""
     with tempfile.TemporaryDirectory(prefix="bm native preview ") as name:
         tmp = Path(name)
-        with zipfile.ZipFile(archive) as bundle:
-            bundle.extractall(tmp / "unpacked")
-        directory = tmp / "bin"
-        directory.mkdir()
+        directory = install(archive, tmp, checksum, version, rev)
         installed = directory / NAME
-        shutil.copyfile(tmp / "unpacked" / NAME, installed)
-        installed.chmod(0o755)
         if digest(installed) != expected:
             raise RuntimeError("Extracted binary digest mismatch")
         project = tmp / "hello project"
@@ -100,9 +126,15 @@ def smoke(archive, expected):
             raise RuntimeError("A preview changed the project")
         cargo("borrowmap", "apply", *pinned)
         cargo("check", "--offline")
+        if cargo("run", "--quiet", "--offline").splitlines() != ["Ada", "done: Ada"]:
+            raise RuntimeError("Unexpected repaired program output")
         cargo("borrowmap", "undo", "--report", report["report_id"])
         if source.read_bytes() != original:
             raise RuntimeError("Undo did not recover the original bytes")
+        cargo("borrowmap", "clean", "--all", "--dry-run")
+        cargo("borrowmap", "clean", "--all")
+        if (project / "target/borrowmap").exists() or not (project / "target/debug").is_dir():
+            raise RuntimeError("Workspace cleanup did not preserve the ordinary Cargo build")
 
 
 def main():
@@ -134,7 +166,8 @@ def main():
     sums.write_text(f"{checksum}  {archive.name}\n", encoding="ascii", newline="\n")
     if sums.read_text().split()[0] != digest(archive):
         raise RuntimeError("Archive changed after packaging")
-    smoke(archive, digest(binary))
+    run(sys.executable, "-B", "-m", "unittest", "discover", "-s", "distribution")
+    smoke(archive, digest(binary), checksum, version, rev)
     print(f"Checked {host} · {version} · {rev}\n{checksum}  {archive.name}")
 
 

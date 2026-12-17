@@ -101,6 +101,10 @@ cargo help borrowmap
 
 If a terminal cannot provide interactive control, `cargo borrowmap --plain` still works. Try a Windows Terminal profile for full-screen review.
 
+## Optional scripted installation
+
+The [offline installer kit](../distribution/README.md) generates inspectable shell and PowerShell scripts for a verified native ZIP. It requires a matching revision and the checksum from the trusted build log. A private installer accepts a local archive only. It checks both the archive and executable, verifies the version, installs in a new revision-specific user directory and prints the PATH entry. Keep the ZIP for its guide and notices. No public install endpoint is active.
+
 ## Which version did Cargo run?
 
 The expected output is `cargo-borrowmap 0.5.0`. Check the executable path above before testing. If a different version shadows this one, inspect `type -a cargo-borrowmap` in Bash or Zsh, or `Get-Command cargo-borrowmap -All` in PowerShell. You can run the full executable path directly from a project. The command accepts its flags with or without Cargo's leading `borrowmap` argument.

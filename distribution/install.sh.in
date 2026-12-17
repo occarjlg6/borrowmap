@@ -1,0 +1,75 @@
+#!/bin/sh
+# BorrowMap @VERSION@, revision @COMMIT@. Inspect before running.
+set -eu
+umask 077
+version='@VERSION@'
+revision='@COMMIT@'
+base='@BASE@'
+
+fail() { printf '%s\n' "BorrowMap: $*" >&2; exit 1; }
+case "$#" in
+    0) archive='' ;;
+    2) [ "$1" = --archive ] && [ -n "$2" ] || fail 'Use --archive FILE.'
+       archive=$2 ;;
+    *) fail 'Usage: sh install.sh [--archive FILE]' ;;
+esac
+case "$(uname -s)/$(uname -m)" in
+    Linux/x86_64)
+        case "$(getconf GNU_LIBC_VERSION 2>/dev/null || true)" in
+            glibc*) host=x86_64-unknown-linux-gnu ;;
+            *) fail 'The Linux archive needs glibc. Use the source install.' ;;
+        esac ;;
+    Darwin/arm64) host=aarch64-apple-darwin ;;
+    Darwin/x86_64) host=x86_64-apple-darwin ;;
+    MINGW*|MSYS*|CYGWIN*) fail 'Use install.ps1 from Windows PowerShell.' ;;
+    *) fail 'No verified binary for this host. Use the source install.' ;;
+esac
+case "$host" in
+@HASHES@
+    *) fail "No verified archive for $host in this build." ;;
+esac
+if [ -z "$archive" ] && [ -z "$base" ]; then
+    fail 'Private preview. Pass --archive FILE with your verified native ZIP.'
+fi
+command -v unzip >/dev/null || fail 'Install unzip first.'
+sha() {
+    if command -v sha256sum >/dev/null; then sha256sum < "$1"
+    elif command -v shasum >/dev/null; then shasum -a 256 < "$1"
+    else fail 'Install sha256sum or shasum first.'
+    fi
+}
+verify() {
+    got=$(sha "$1") || fail 'Checksum failed.'
+    [ "${got%% *}" = "$2" ] || fail 'SHA-256 mismatch. No executable installed.'
+}
+case "${HOME:-}" in /*) ;; *) fail 'HOME must be absolute.' ;; esac
+[ -d "$HOME" ] || fail 'Missing user home directory.'
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/borrowmap.XXXXXXXX") || fail 'Cannot reserve temporary directory.'
+trap 'rm -f "$tmp/archive.zip" "$tmp/cargo-borrowmap"; rmdir "$tmp"' 0
+trap 'exit 1' HUP INT TERM
+if [ -n "$archive" ]; then
+    [ -f "$archive" ] && [ ! -L "$archive" ] || fail 'Expected a regular ZIP file.'
+    cat < "$archive" > "$tmp/archive.zip"
+else
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 120 \
+        "$base/cargo-borrowmap-$version-$host.zip" -o "$tmp/archive.zip"
+fi
+verify "$tmp/archive.zip" "$zip_sha"
+# Extract one known file. Never unpack paths from the archive into HOME.
+unzip -p "$tmp/archive.zip" cargo-borrowmap > "$tmp/cargo-borrowmap"
+verify "$tmp/cargo-borrowmap" "$bin_sha"
+chmod 755 "$tmp/cargo-borrowmap"
+[ "$("$tmp/cargo-borrowmap" --version)" = "cargo-borrowmap $version" ] || fail 'Unexpected executable version.'
+root=$HOME/.local/borrowmap
+for dir in "$HOME/.local" "$root"; do
+    [ ! -L "$dir" ] || fail "Refusing linked directory $dir"
+    [ -d "$dir" ] || mkdir "$dir"
+done
+destination="$root/$version-$(printf '%.12s' "$revision")"
+mkdir "$destination" || fail 'Installation directory exists or is inaccessible. Nothing overwritten.'
+# Reserve a fresh directory, so an upgrade cannot replace an unrelated file.
+if ! mkdir "$destination/bin" || ! mv "$tmp/cargo-borrowmap" "$destination/bin/"; then
+    rmdir "$destination/bin" "$destination" 2>/dev/null || true
+    fail 'Installation failed. Inspect the new version directory.'
+fi
+printf 'Installed BorrowMap %s\nAdd this directory to your PATH\n%s\nThen run cargo borrowmap --version\n' "$version" "$destination/bin"

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BorrowMap · Review Rust ownership fixes</title>
+<link rel="stylesheet" href="/style.css">
+<header><strong>BorrowMap</strong><a href="/install">Install</a><a href="@GITHUB@/blob/@COMMIT@/cli/README.md">Guide</a></header>
+<main>
+<p class="stamp">@STATUS@ · @VERSION@</p>
+<h1>See where ownership changed.</h1>
+<p>Trace a Rust error to its cause, compare fixes checked by the compiler and review the exact diff before editing.</p>
+<figure>
+<figcaption>E0382 · borrow of moved value <code>user</code></figcaption>
+<pre><code><del>− log_name(user);</del>
+<ins>+ log_name(&amp;user);</ins>
+  println!("done: {user}");</code></pre>
+</figure>
+<p>If the function only reads the name, BorrowMap can also suggest changing its parameter from <code>String</code> to <code>&amp;str</code>.</p>
+<p><a class="action" href="/install">Install BorrowMap →</a></p>
+</main>
+<footer>Runs locally with Cargo · <a href="@GITHUB@/blob/@COMMIT@/SECURITY.md">Workspace safety</a></footer>
+</html>

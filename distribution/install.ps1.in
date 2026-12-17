@@ -1,0 +1,74 @@
+# BorrowMap @VERSION@, revision @COMMIT@. Inspect before running.
+[CmdletBinding()]
+param([string] $Archive, [string] $InstallRoot)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$Version = '@VERSION@'
+$Revision = '@COMMIT@'
+$Base = '@BASE@'
+$ZipHash = '@ZIP@'
+$ExeHash = '@BIN@'
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
+    [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'X64' -or
+    !$ZipHash) {
+    throw 'No verified Windows x64 archive for this host and build.'
+}
+if (!$Archive -and !$Base) {
+    throw 'Private preview. Use -Archive FILE with your verified native ZIP.'
+}
+function Assert-BorrowMapHash([string] $Path, [string] $Expected) {
+    if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Expected) {
+        throw 'SHA-256 mismatch. No executable installed.'
+    }
+}
+$Temp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
+$null = New-Item -ItemType Directory -Path $Temp
+$Zip = Join-Path $Temp 'archive.zip'
+$Exe = Join-Path $Temp 'cargo-borrowmap.exe'
+try {
+    if ($Archive) {
+        $item = Get-Item -LiteralPath $Archive
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Expected a regular ZIP file.'
+        }
+        [IO.File]::Copy($item.FullName, $Zip)
+    } else {
+        & curl.exe -q -fsSL --proto '=https' --proto-redir '=https' --max-time 120 "$Base/cargo-borrowmap-$Version-x86_64-pc-windows-msvc.zip" -o $Zip
+        if ($LASTEXITCODE -ne 0) { throw 'Download failed.' }
+    }
+    Assert-BorrowMapHash $Zip $ZipHash
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $bundle = [IO.Compression.ZipFile]::OpenRead($Zip)
+    try {
+        $entry = $bundle.GetEntry('cargo-borrowmap.exe')
+        if (!$entry) { throw 'Executable missing.' }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $Exe)
+    } finally { $bundle.Dispose() }
+    Assert-BorrowMapHash $Exe $ExeHash
+    $actual = & $Exe --version
+    if ($LASTEXITCODE -ne 0 -or $actual -ne "cargo-borrowmap $Version") {
+        throw 'Unexpected executable version.'
+    }
+    $Root = if ($InstallRoot) {
+        if (![IO.Path]::IsPathFullyQualified($InstallRoot)) { throw 'Expected an absolute install root.' }
+        $InstallRoot
+    } else { Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'BorrowMap' }
+    if (Test-Path -LiteralPath $Root) {
+        if ((Get-Item -LiteralPath $Root).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Refusing a linked install directory.'
+        }
+    } else { $null = New-Item -ItemType Directory -Path $Root }
+    $Destination = Join-Path $Root "$Version-$($Revision.Substring(0,12))"
+    $null = New-Item -ItemType Directory -Path $Destination
+    $Bin = Join-Path $Destination 'bin'
+    $null = New-Item -ItemType Directory -Path $Bin
+    [IO.File]::Move($Exe, (Join-Path $Bin 'cargo-borrowmap.exe'))
+    Write-Output "Installed BorrowMap $Version. Add this directory to your user PATH"
+    Write-Output $Bin
+    Write-Output 'Then run cargo borrowmap --version'
+} finally {
+    foreach ($File in @($Zip,$Exe)) {
+        if (Test-Path -LiteralPath $File) { [IO.File]::Delete($File) }
+    }
+    [IO.Directory]::Delete($Temp)
+}
