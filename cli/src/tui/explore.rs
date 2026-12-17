@@ -25,7 +25,7 @@ impl List {
         }).collect();
         Self {
             title: format!(
-                "Audit coverage · {} unsuccessful or unconfirmed · type to filter",
+                "Audit coverage · {} unsuccessful or unconfirmed",
                 gaps.len()
             ),
             pages,
@@ -137,7 +137,7 @@ impl List {
             }
         }
         Self {
-            title: format!("Test evidence · {label} · type a name, package or test kind"),
+            title: format!("Test evidence · {label}"),
             pages,
         }
     }
@@ -202,7 +202,7 @@ impl App {
         }
         self.prompt(Prompt::Explore(List {
             title: format!(
-                "Configurations · {}/{} completed · type to filter",
+                "Configurations · {}/{} completed",
                 m["completed"],
                 list(&m["rows"]).len()
             ),

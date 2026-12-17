@@ -158,19 +158,32 @@ impl App {
     pub fn prompt_title(&self, p: &Prompt) -> String {
         match p {
             Prompt::Explore(list) => return list.title.clone(),
-            Prompt::Query => "Filter  ·  Enter keep   Esc restore   Ctrl+U clear   Tab complete",
-            Prompt::Jump => "Jump  ·  #fix, r1, :line, file:line or finding text",
-            Prompt::Commands => "Commands  ·  type to search",
-            Prompt::Fields => "Choose a filter  ·  numbers count findings",
-            Prompt::Values(s) => return format!("{s}  ·  Enter include   Ctrl+E exclude"),
-            Prompt::Views => "Views  ·  Ctrl+R rename   Ctrl+D delete local view",
-            Prompt::Save => "Save filters and sort for this workspace  ·  name",
+            Prompt::Query => "Filter findings",
+            Prompt::Jump => "Jump to a finding or fix",
+            Prompt::Commands => "All actions",
+            Prompt::Fields => "Pick a filter",
+            Prompt::Values(s) => return format!("Filter by {s}"),
+            Prompt::Views => "Views",
+            Prompt::Save => "Save filters and sort for this workspace",
             Prompt::Rename(_) => "Rename local view",
-            Prompt::Copy => "Copy using OSC 52  ·  requires clipboard support",
-            Prompt::Export => "Export the saved report  ·  local files only",
+            Prompt::Copy => "Copy",
+            Prompt::Export => "Export the saved report",
             Prompt::Scope => "Sort findings by",
         }
         .into()
+    }
+    /// Shown in an empty field. It disappears with the first character.
+    pub fn prompt_hint(&self, p: &Prompt) -> &'static str {
+        match p {
+            Prompt::Query => "for example error:E0382 or a file name",
+            Prompt::Jump => "#fix, r1, :line, file:line or finding text",
+            Prompt::Fields => "numbers count findings",
+            Prompt::Save | Prompt::Rename(_) => "name",
+            Prompt::Copy => "uses OSC 52 · requires clipboard support",
+            Prompt::Export => "local files only",
+            Prompt::Explore(_) => "type a name, package or kind to filter",
+            _ => "type to search",
+        }
     }
     pub fn suggest(&self) -> Vec<String> {
         let Some(data) = &self.data else {

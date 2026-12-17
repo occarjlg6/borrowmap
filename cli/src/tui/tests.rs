@@ -177,8 +177,87 @@ fn no_alternatives_clean_runs_and_control_characters_render_safely() {
         app.close();
     }
     app.load(prepared(fixture(0)));
-    assert!(render(&mut app, 80, 24).contains("audit"));
+    let screen = render(&mut app, 80, 24);
+    assert!(screen.contains("Compiler check incomplete"), "{screen}");
+    assert!(!screen.contains("Audit working code"));
     assert!(app.reason().is_some());
+}
+
+#[test]
+fn a_clean_check_says_so_and_offers_the_audit_first() {
+    let mut r = fixture(0);
+    r["ok"] = json!(true);
+    r["selection"]["inactive_features"] = json!(["alloc", "b", "c", "d", "e", "f"]);
+    r["selection"]["hints"] = json!(["cargo borrowmap -F alloc"]);
+    let mut app = make(r);
+    for (w, h) in [(132, 34), (80, 24), (60, 18), (44, 11)] {
+        let screen = render(&mut app, w, h);
+        assert!(screen.contains("No borrow or ownership errors"), "{screen}");
+        assert!(screen.contains("Audit working code"), "{screen}");
+    }
+    let screen = render(&mut app, 100, 30);
+    assert!(screen.contains("● Check  ○ Audit"), "{screen}");
+    assert!(screen.contains("alloc and 5 more"), "{screen}");
+    assert!(screen.contains("cargo borrowmap -F alloc"));
+    // Every action keeps its key, and the list moves with the arrows.
+    let keys: Vec<char> = app.actions().iter().map(|a| a.key).collect();
+    assert_eq!(keys, ['x', 'r', 'W', 'i']);
+    tap(&mut app, Key::Down);
+    tap(&mut app, Key::Down);
+    tap(&mut app, Key::Up);
+    assert_eq!(app.menu, 1);
+    tap(&mut app, Key::Home);
+    tap(&mut app, Key::Enter);
+    let Some(Dialog::Consent(next)) = &app.dialog else {
+        panic!("expected the audit prompt")
+    };
+    assert!(next.audit && !next.tests);
+    assert!(app.worker.is_none());
+    let screen = render(&mut app, 100, 30);
+    assert!(screen.contains("Switch to Audit?"), "{screen}");
+    assert!(screen.contains("y start audit"));
+    tap(&mut app, Key::Esc);
+    tap(&mut app, Key::Char('i'));
+    assert!(matches!(app.dialog, Some(Dialog::Info { .. })));
+    assert!(render(&mut app, 100, 30).contains("alloc, b, c, d, e, f"));
+}
+
+#[test]
+fn a_filter_that_hides_everything_offers_the_way_back() {
+    let mut app = make(fixture(2));
+    app.search("package:missing").unwrap();
+    let screen = render(&mut app, 100, 30);
+    assert!(screen.contains("No matching findings"), "{screen}");
+    assert!(screen.contains("Clear the filter"));
+    tap(&mut app, Key::Enter);
+    assert!(app.query.is_empty());
+    assert_eq!(app.hits.len(), 2);
+}
+
+#[test]
+fn the_test_prompt_states_purpose_risk_and_the_chosen_scope() {
+    let mut app = make(fixture(1));
+    app.shortcut('t');
+    let screen = render(&mut app, 100, 30);
+    for text in [
+        "Run the project's tests?",
+        "Tests can change data and contact services",
+        "● selected   ○ affected   ○ workspace",
+        "y start with tests",
+        "Tab scope",
+        "Esc cancel",
+    ] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+    tap(&mut app, Key::Tab);
+    tap(&mut app, Key::Tab);
+    let screen = render(&mut app, 100, 30);
+    assert!(screen.contains("○ selected   ○ affected   ● workspace"));
+    assert!(screen.contains("! Includes other workspace members"));
+    // The smallest supported terminal still shows how to start and cancel.
+    let screen = render(&mut app, 44, 11);
+    assert!(screen.contains("y start with tests"), "{screen}");
+    assert!(app.worker.is_none());
 }
 
 #[test]

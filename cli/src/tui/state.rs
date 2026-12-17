@@ -128,6 +128,15 @@ pub(super) enum Dialog {
     Confirm(Preview),
     Consent(Box<Options>),
 }
+/// One row of the menu shown when there is nothing to review. `key` is the
+/// shortcut that does the same thing from any other screen.
+pub(super) struct Action {
+    pub key: char,
+    pub name: &'static str,
+    pub about: &'static str,
+}
+pub(super) const ESC: char = '\u{1b}';
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct Cursor {
     pub row: usize,
@@ -172,6 +181,8 @@ pub(super) struct App {
     pub help: bool,
     pub too_small: bool,
     pub watch: Option<watch::Watch>,
+    pub menu: usize,
+    pub undo: bool,
 }
 impl App {
     pub fn new(start: &Path, opt: Options) -> Self {
@@ -222,7 +233,84 @@ impl App {
             help: false,
             too_small: false,
             watch: None,
+            menu: 0,
+            undo: apply::locate(start).is_ok_and(|root| apply::has_recovery(&root)),
         }
+    }
+    /// What a person can do when no finding is on screen. Empty while work is
+    /// running or while there are findings to review.
+    pub fn actions(&self) -> Vec<Action> {
+        let mut out = vec![];
+        let mut add = |key, name, about| out.push(Action { key, name, about });
+        if self.worker.is_some() || !self.hits.is_empty() {
+            return out;
+        }
+        let undo = "Preview the reverse edit first";
+        let Some(data) = &self.data else {
+            add('r', "Try again", "Run the check from the start");
+            if self.undo {
+                add('u', "Undo the last fix", undo);
+            }
+            add('q', "Quit", "");
+            return out;
+        };
+        let report = &data.view.report;
+        if !self.query.is_empty() && data.index.len() > 0 {
+            add(ESC, "Clear the filter", "Show every finding again");
+            add('/', "Edit the filter", "");
+            add(
+                'f',
+                "Pick a filter",
+                "Choose from the values in this report",
+            );
+            return out;
+        }
+        let matrix = report["matrix"].is_object();
+        if self.opt.audit {
+            if matrix {
+                add(
+                    'M',
+                    "Inspect the builds",
+                    "Each feature combination that was compiled",
+                );
+            }
+            if !list(&report["audit_gaps"]).is_empty() {
+                add(
+                    'G',
+                    "Unconfirmed places",
+                    "Where the audit could not verify a change",
+                );
+            }
+            add(
+                'x',
+                "Switch to Check",
+                "Explain and fix borrow and ownership errors",
+            );
+            add('r', "Audit again", "After you edit and save");
+        } else {
+            if report["ok"] == true {
+                add(
+                    'x',
+                    "Audit working code",
+                    "Find copies to drop and signatures to loosen",
+                );
+            }
+            add('r', "Check again", "After you edit and save");
+        }
+        if self.watch.is_some() {
+            add('W', "Stop watching", "");
+        } else if !matrix && !self.opt.matrix && !self.saved {
+            add(
+                'W',
+                "Watch for changes",
+                "Check again on every save. No tests run",
+            );
+        }
+        if self.undo {
+            add('u', "Undo the last fix", undo);
+        }
+        add('i', "Details", "Packages, features, command and report ID");
+        out
     }
     pub fn report(&self) -> &Value {
         self.data.as_ref().map_or(&Value::Null, |d| &d.view.report)
@@ -425,6 +513,7 @@ impl App {
             Ok(Outcome::Changed(what)) => {
                 self.marks.clear();
                 self.consumed = Some(what);
+                self.undo = what == job::Change::Applied;
                 self.note = if what == job::Change::Applied {
                     "Applied · r check again   u undo last apply".into()
                 } else {
@@ -488,6 +577,8 @@ impl App {
         self.close();
         self.marks.clear();
         self.consumed = None;
+        self.menu = 0;
+        self.undo = apply::has_recovery(&p.view.root);
         self.project = display_name(&p.view.root);
         self.scope = scope_line(&p.view.report["selection"]);
         self.note = p.view.warning.clone().unwrap_or_default();
@@ -526,7 +617,8 @@ impl App {
                 {
                     self.cursor.fix = idx;
                 }
-            } else {
+            } else if !self.hits.is_empty() {
+                // With nothing left to list, the result screen says so itself.
                 self.note = "The previous finding is resolved or outside this view.".into();
             }
         }
@@ -573,7 +665,7 @@ impl App {
                 self.choose_fix(self.matches()[0]);
             }
         } else {
-            if had_hits && old.is_some() {
+            if had_hits && old.is_some() && !self.hits.is_empty() {
                 self.note = "The previous finding is hidden by the filter.".into();
             }
             self.choose_row(0);

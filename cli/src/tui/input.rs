@@ -54,6 +54,24 @@ impl App {
             return;
         }
         self.note.clear();
+        // With nothing to review, the arrows walk the menu of next steps.
+        let actions = self.actions();
+        if let Some(last) = actions.len().checked_sub(1) {
+            self.menu = self.menu.min(last);
+            match k.code {
+                Key::Up | Key::Char('k') => self.menu = self.menu.saturating_sub(1),
+                Key::Down | Key::Char('j') => self.menu = (self.menu + 1).min(last),
+                Key::Home | Key::PageUp => self.menu = 0,
+                Key::End | Key::PageDown => self.menu = last,
+                Key::Enter => match actions[self.menu].key {
+                    state::ESC => self.escape(),
+                    key => self.shortcut(key),
+                },
+                Key::Char(c) => self.shortcut(c),
+                _ => {}
+            }
+            return;
+        }
         match k.code {
             Key::Tab | Key::BackTab => {
                 let back = k.code == Key::BackTab || k.modifiers.contains(Mods::SHIFT);
@@ -89,7 +107,6 @@ impl App {
 
     fn move_by(&mut self, by: isize) {
         if self.hits.is_empty() {
-            self.cursor.scroll[0] = self.cursor.scroll[0].saturating_add_signed(by);
             return;
         }
         match self.cursor.pane {

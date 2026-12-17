@@ -136,6 +136,14 @@ pub fn recovery_id(root: &Path) -> Result<String> {
     }
 }
 
+/// Whether one undo step is recorded. Looks at the file's presence only, so
+/// the terminal can offer undo without reading or trusting its content.
+pub fn has_recovery(root: &Path) -> bool {
+    root.join("target/borrowmap/last-apply.json")
+        .symlink_metadata()
+        .is_ok()
+}
+
 /// Filter preferences have their own bounded, per-workspace file.
 /// They are never used as an action, a path or a Cargo argument.
 pub fn read_views(root: &Path) -> Result<Value> {
