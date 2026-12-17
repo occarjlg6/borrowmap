@@ -125,6 +125,16 @@ The harness samples unique logical file bytes roughly every 50 ms and checks the
 
 The third command compares two separate verified audits against one two-build matrix on the generated workspace. It records cold and warm timings, compiler invocations, test commands and disk usage. It checks the active features, patches, compiler and test results against the separate audits. The combined report keeps all changes review-only.
 
+### Interrupt output without filling a disk
+
+On Linux, run this check separately. It creates a temporary copy of the tutorial projects and changes the file-size limit only in each child under test.
+
+```sh
+python3 -B bench/production/short_writes.py cli/target/release/cargo-borrowmap
+```
+
+The child must report the kernel's `EFBIG` error and exit with status 2. The test compares every file in the disposable tree after a failed HTML export, two failed applies and a failed undo. It then verifies recovery with the normal limit and runs full cleanup. Actual volume exhaustion (`ENOSPC`) still needs a separate disposable volume.
+
 ## Navigate while Watch checks large files
 
 Run these separately with a release binary. The first requires a POSIX terminal driver and Python 3.10+. It generates 500 borrow conflicts offline, narrows candidate search to family zero, and confirms that this fixture produces no fixes.

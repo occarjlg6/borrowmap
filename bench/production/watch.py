@@ -11,9 +11,6 @@ import sys
 import tempfile
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "cli/tests"))
-from tui import Session
-
 COUNT = 500
 
 
@@ -70,6 +67,10 @@ def compare(base, prior, current):
 
 
 def exercise(base, binary):
+    # Load the command-line PTY harness only after validating our own CLI.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "cli/tests"))
+    from tui import Session
+
     root, main, env = project(base)
     report = root / "target/borrowmap/latest.json"
     # Only diagnostics. Keep optional candidate generation out of this timing.
