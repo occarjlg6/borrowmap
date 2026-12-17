@@ -426,6 +426,41 @@ fn main() {
     assert not marker.exists() and main.read_bytes() == body
     print("PASS configuration explorer, gaps, per-build tests and read-only navigation without Cargo")
 
+    # Pause in the second configuration, after the first one has finished.
+    # An editor save must survive cancellation and stale-report navigation.
+    previous = report.read_bytes()
+    (root / "build.rs").write_text("""
+fn main() {
+    if std::env::var_os("CARGO_FEATURE_REMOTE").is_some() {
+        std::fs::write(std::env::var_os("READY").unwrap(), b"started").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(40));
+    }
+}
+""")
+    edited = body + b"// unsaved in the previous report\n"
+    with Session(root, "audit", "--matrix", "--offline", READY=str(marker)) as ui:
+        ui.wait(ALT)
+        deadline = time.monotonic() + 40
+        while not marker.exists():
+            assert time.monotonic() < deadline, ui.data[-500:]
+            ui.drain(.05)
+        main.write_bytes(edited)
+        ui.send("\x03")
+        ui.wait("Cancelled", 10)
+        ui.send("q")
+        ui.done(130)
+    assert main.read_bytes() == edited and report.read_bytes() == previous
+    with Session(root, "show", size=(115, 34)) as ui:
+        ui.wait("Stale analysis", 10)
+        ui.send("a")
+        # Ratatui sends only changed cells. It can skip the shared 'a'
+        # in the previous and replacement messages.
+        ui.wait("only snapshot", 5)
+        ui.send("q")
+        ui.done(0)
+    assert main.read_bytes() == edited and report.read_bytes() == previous
+    print("PASS cancelling a second build preserves the previous matrix and an editor save")
+
 
 def marked_edits(base):
     root = base / "two modules"
