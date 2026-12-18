@@ -7,6 +7,8 @@ pub struct Snapshot {
     pub root: PathBuf,
     pub report: Value,
     pub warning: Option<String>,
+    /// Resolved selectors from this process only. Saved reports are display data.
+    pub live_flags: Option<Vec<String>>,
 }
 impl Snapshot {
     pub fn status(&self) -> i32 {
@@ -50,6 +52,7 @@ fn read(root: &Path, id: Option<&str>) -> Result<Snapshot> {
         root: root.to_owned(),
         report,
         warning,
+        live_flags: None,
     })
 }
 
@@ -144,6 +147,7 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
         root: root.to_owned(),
         report,
         warning,
+        live_flags: Some(opt.flags),
     })
 }
 

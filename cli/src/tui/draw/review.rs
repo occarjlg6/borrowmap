@@ -122,6 +122,11 @@ fn findings(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
             line(f, b, y, &format!("  {function}"), second);
         }
         line(f, b, y + 1, &format!("  {path}"), second);
+        let top = (i * stride) as u16;
+        app.pointer.add(
+            Rect::new(b.x, b.y + top, b.width, y + 2 - top),
+            Click::Finding(index),
+        );
     }
 }
 

@@ -21,6 +21,7 @@ pub(super) fn draw(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
         finished(f, body, change, t);
     } else if app.clean_build() {
         clean_result(f, body, app, t);
+        count = app.actions().len();
     } else if app.showing_change() {
         patch(f, body, app, t);
     } else {
@@ -39,14 +40,7 @@ pub(super) fn draw(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                 nav.push(("↑↓", "Pick"));
             }
             nav.extend([("Tab", "Details"), ("L", "Keys"), ("q", "Quit")]);
-            paint(
-                f,
-                bottom,
-                0,
-                &keys(fit(&nav, width as usize, t), t, true),
-                0,
-                None,
-            );
+            buttons(f, bottom, app, t, &nav, true);
         }
         actions_row(f, footer, app, t, count);
     }
@@ -116,43 +110,144 @@ fn header(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     line(f, rhs, 0, &right, style);
 }
 
-fn clean_result(f: &mut Frame, r: Rect, app: &App, t: Theme) {
-    let mut y = r.height.saturating_sub(9) / 3;
-    line(f, r, y, "✓  Build passed", t.ok);
-    line(f, r, y + 1, "No borrow errors in this build", t.title);
-    y += if r.height >= 10 { 3 } else { 2 };
+fn clean_result(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     let report = app.report();
-    let mut lines = detail::gaps(report, true);
-    if let Some(hint) = list(&report["selection"]["hints"]).first() {
-        lines.push(detail::kv("Try", string(hint)));
-    }
-    if let Some(summary) = report["tests"]["summary"].as_str() {
-        lines.push(detail::kv("Tests", summary));
-    }
-    if !lines.is_empty() {
-        let display = layout(&lines, r.width as usize, PROSE, t).0;
-        for row in display.iter().take(r.height.saturating_sub(y + 2) as usize) {
-            paint(f, r, y, row, 0, None);
-            y += 1;
-        }
-        y += u16::from(y + 3 < r.height);
-    }
-    for row in wrap_row(
-        "Review working code for unnecessary copies and overly strict signatures.",
-        r.width as usize,
-    ) {
-        line(f, r, y, &row, t.base);
-        y += 1;
-    }
-    if y + 1 < r.height {
+    let mut y = r.height.saturating_sub(10) / 3;
+    if let Some(worker) = &app.worker {
         line(
             f,
             r,
-            y + 1,
-            "Trials use a private copy. Cargo can run build scripts.",
-            t.muted,
+            y,
+            if worker.name == "Audit" {
+                "Reviewing working code…"
+            } else {
+                "Working…"
+            },
+            t.accent,
         );
+        line(f, r, y + 1, &app.scope, t.muted);
+        return;
     }
+    let actions = app.actions();
+    let len = actions.len();
+    let selection = &report["selection"];
+    line(f, r, y, "✓  Build passed", t.ok);
+    line(f, r, y + 1, "No borrow errors in this build", t.title);
+    y += 2;
+    let mut gaps = vec![];
+    for (field, label) in [
+        ("inactive_features", "optional feature"),
+        ("omitted", "package"),
+    ] {
+        let n = list(&selection[field]).len();
+        if n != 0 {
+            gaps.push(format!("{n} {label}{}", if n == 1 { "" } else { "s" }));
+        }
+    }
+    if !gaps.is_empty() {
+        line(f, r, y, &format!("{} unchecked", gaps.join(" · ")), t.warn);
+        y += 1;
+    }
+    if report["git"]["dirty"] == true {
+        line(f, r, y, "Includes uncommitted changes", t.muted);
+        y += 1;
+    }
+    if let Some(summary) = report["tests"]["summary"].as_str() {
+        line(f, r, y, summary, t.base);
+        y += 1;
+    }
+    y += u16::from(r.height.saturating_sub(y) as usize > len);
+    let at = app.menu.min(len.saturating_sub(1));
+    let visible = r.height.saturating_sub(y) as usize;
+    let longest = actions.iter().map(|a| a.name.width()).max().unwrap_or(0);
+    let width = (longest + 6).max(28).min(r.width as usize) as u16;
+    for i in window(len, at, visible) {
+        let row = Rect::new(r.x, r.y + y, width, 1);
+        let style = if at == i { t.active } else { t.title };
+        let prefix = if at == i { " › " } else { "   " };
+        paint(
+            f,
+            row,
+            0,
+            &[(style, format!("{prefix}{}", actions[i].name))],
+            0,
+            Some(style),
+        );
+        app.pointer.add(row, Click::Menu(i));
+        y += 1;
+    }
+    if y + 1 < r.height {
+        if let Some(action) = actions.get(at) {
+            line(f, r, y + 1, action.about, t.muted);
+        }
+    }
+    app.page = visible.saturating_sub(1).max(1);
+}
+
+pub(super) fn picker(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
+    let Some(Dialog::Features(picker)) = &app.dialog else {
+        return;
+    };
+    let n = picker.features.len() + 1;
+    let width = area.width.min(78);
+    let height = (n + 7).clamp(10, area.height as usize) as u16;
+    let frame = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, frame);
+    let title = format!("Choose features · {} of {n}", app.offset + 1);
+    let inner = inside(f, frame, &title, true, t);
+    let compact = inner.width < 62;
+    let (main, foot) = split_y(inner, inner.height - if compact { 3 } else { 2 });
+    let size = main.height.saturating_sub(1) as usize;
+    app.page = size.saturating_sub(1).max(1);
+    line(f, main, 0, "Requests · Cargo can enable more", t.muted);
+    for (row, i) in window(n, app.offset, size).enumerate() {
+        let checked = if picker.checked(i) { "[x]" } else { "[ ]" };
+        let name = if i == 0 {
+            "Default features"
+        } else {
+            &picker.features[i - 1]
+        };
+        let selected = app.offset == i;
+        let style = if selected { t.active } else { t.base };
+        let prefix = if selected { "›" } else { " " };
+        let r = Rect::new(main.x, main.y + row as u16 + 1, main.width, 1);
+        paint(
+            f,
+            r,
+            0,
+            &[(style, format!("{prefix} {checked} {name}"))],
+            0,
+            Some(style),
+        );
+        app.pointer.add(r, Click::Feature(i));
+    }
+    if app.invalid.is_empty() {
+        line(f, foot, 0, &picker.options(app).plain_command(), t.muted);
+    } else {
+        line(f, foot, 0, &app.invalid, t.warn);
+    }
+    let controls = [
+        ("Space", "Toggle"),
+        ("A", if picker.all { "Restore" } else { "All" }),
+        ("y", "Copy"),
+        ("Enter", if app.opt.audit { "Audit" } else { "Check" }),
+        ("Esc", "Back"),
+    ];
+    let (top, bottom) = split_y(split_y(foot, 1).1, 1);
+    let (first, last) = controls.split_at(if compact { 3 } else { 5 });
+    buttons(f, top, app, t, first, false);
+    buttons(f, bottom, app, t, last, false);
+}
+
+fn buttons(f: &mut Frame, r: Rect, app: &mut App, t: Theme, pairs: &[(&str, &str)], quiet: bool) {
+    let visible = fit(pairs, r.width as usize, t);
+    paint(f, r, 0, &keys(visible, t, quiet), 0, None);
+    app.pointer.keys(r, visible);
 }
 
 fn finished(f: &mut Frame, r: Rect, change: job::Change, t: Theme) {
@@ -191,7 +286,8 @@ fn choices(f: &mut Frame, r: Rect, app: &mut App, t: Theme, rows: &[(usize, usiz
     }
     caption.push((t.muted, location(primary(c))));
     paint(f, r, y, &caption, 0, None);
-    if audit && span_width(&caption) + 12 <= r.width as usize && app.worker.is_none() {
+    let switch = audit && span_width(&caption) + 12 <= r.width as usize && app.worker.is_none();
+    if switch {
         paint(
             f,
             split_x(r, r.width - 8).1,
@@ -201,6 +297,7 @@ fn choices(f: &mut Frame, r: Rect, app: &mut App, t: Theme, rows: &[(usize, usiz
             None,
         );
     }
+    let title_y = y;
     y += 1;
     let heading = summary::headline(c);
     for row in wrap_row(&heading, r.width as usize)
@@ -231,9 +328,15 @@ fn choices(f: &mut Frame, r: Rect, app: &mut App, t: Theme, rows: &[(usize, usiz
     let pins = space.height.saturating_sub(keep);
     y += snippet::draw(f, split_y(space, pins).0, c, t);
     y += u16::from(roomy);
+    if switch {
+        app.pointer.keys(
+            Rect::new(r.right() - 8, r.y + title_y, 8, 1),
+            &[("x", "Check…")],
+        );
+    }
     if rows.is_empty() {
         line(f, r, y, "No verified change", t.warn);
-        let hint = c["guidance"]
+        let hint = app.current()["guidance"]
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or("Read the compiler diagnostic for details.");
@@ -289,6 +392,8 @@ fn choices(f: &mut Frame, r: Rect, app: &mut App, t: Theme, rows: &[(usize, usiz
         let case = item(app.report(), app.hits[row].index);
         let v = &case["fixes"][fix];
         choice(f, split_y(r, y).1, t, case, v, pos == at);
+        let visible = split_y(split_y(r, y).1, 2).0;
+        app.pointer.add(visible, Click::Change(row, fix));
         y += stride as u16;
     }
     app.page = visible.saturating_sub(1).max(1);
@@ -470,7 +575,7 @@ fn patch(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     app.inspector_width = area.width;
 }
 
-fn actions_row(f: &mut Frame, r: Rect, app: &App, t: Theme, count: usize) {
+fn actions_row(f: &mut Frame, r: Rect, app: &mut App, t: Theme, count: usize) {
     let small = r.width < 72;
     let mut rest = vec![];
     let main = if let Some(change) = app.consumed {
@@ -479,7 +584,28 @@ fn actions_row(f: &mut Frame, r: Rect, app: &App, t: Theme, count: usize) {
         }
         ("Enter", "Check again")
     } else if app.clean_build() {
-        ("Enter", "Review working code")
+        if count > 1 && !small {
+            rest.push((
+                "↑↓",
+                if Guard::mouse_enabled() {
+                    "or click"
+                } else {
+                    "Choose"
+                },
+            ));
+        }
+        rest.push(("t", "Tests…"));
+        if (small || r.width >= 76) && app.next_command().is_some() {
+            rest.push((
+                "i",
+                if !small && r.width < 80 {
+                    "CLI"
+                } else {
+                    "Command"
+                },
+            ));
+        }
+        ("Enter", "Run")
     } else if app.showing_change() {
         rest.push(("Esc", "Back"));
         if app.apply_reason().is_none() {
@@ -514,13 +640,12 @@ fn actions_row(f: &mut Frame, r: Rect, app: &App, t: Theme, count: usize) {
     let caption = format!(" {}  {} ", main.0, main.1);
     let (button, more) = split_x(r, caption.width() as u16);
     line(f, button, 0, &caption, t.active);
+    let code = if main.0 == "Enter" {
+        Key::Enter
+    } else {
+        Key::Char(main.0.chars().next().unwrap())
+    };
+    app.pointer.key(button, code);
     let more = split_x(more, 2).1;
-    paint(
-        f,
-        more,
-        0,
-        &keys(fit(&rest, more.width as usize, t), t, false),
-        0,
-        None,
-    );
+    buttons(f, more, app, t, &rest, false);
 }

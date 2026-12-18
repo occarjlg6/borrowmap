@@ -251,7 +251,16 @@ impl App {
 
     fn modal(&mut self, k: KeyEvent) {
         match self.dialog.as_mut().unwrap() {
+            Dialog::Features(_) => self.feature_key(k),
             Dialog::Input(_) => self.text_key(k),
+            Dialog::Info {
+                command: Some(command),
+                ..
+            } if k.code == Key::Char('y') && k.modifiers.is_empty() => {
+                let command = command.clone();
+                self.close();
+                self.copy_text("command", command);
+            }
             Dialog::Info { .. } => {
                 if matches!(k.code, Key::Enter | Key::Char('q')) {
                     self.escape();
@@ -595,13 +604,8 @@ impl App {
             confirm: None,
         });
     }
-    fn verify(&mut self, key: char) {
-        if self.worker.is_some() {
-            self.note = "Wait for this run or cancel with Ctrl+C.".into();
-            return;
-        }
+    pub fn run_options(&self, key: char) -> Options {
         let mut o = self.opt.clone();
-        let previous_tests = o.tests;
         o.request = None;
         o.filter = None;
         o.gaps = false;
@@ -627,7 +631,17 @@ impl App {
             o.profile = None;
             o.test_scope = args::TestScope::Selected;
         }
-        if key == 'r' && !previous_tests && !self.saved && self.marks.is_empty() {
+        o
+    }
+    fn verify(&mut self, key: char) {
+        self.run_analysis(self.run_options(key), key != 'r');
+    }
+    pub fn run_analysis(&mut self, o: Options, confirm: bool) {
+        if self.worker.is_some() {
+            self.note = "Wait for this run or cancel with Ctrl+C.".into();
+            return;
+        }
+        if !confirm && !o.tests && !self.opt.tests && !self.saved && self.marks.is_empty() {
             self.start_job(Task::Analyze(Box::new(o)));
         } else {
             self.ask(Dialog::Consent(Box::new(o)));
@@ -720,6 +734,7 @@ impl App {
             self.open_inspector();
         }
         match c {
+            'A' | 'J' | 'P' => self.change_build(c),
             '1'..='4' => self.focus(Pane::ALL[c as usize - '1' as usize]),
             's' => self.focus(Pane::Source),
             'p' => self.focus(Pane::Patch),
@@ -768,7 +783,19 @@ impl App {
             'G' => self.gaps(),
             'M' => self.configurations(),
             'T' => self.test_browser(),
-            'i' => self.info("Workspace and run", detail::scope(self.report())),
+            'i' => {
+                let command = self.next_command();
+                let mut lines = vec![];
+                if let Some(cmd) = &command {
+                    lines.extend(["› Selected action".into(), cmd.clone(), String::new()]);
+                }
+                lines.extend(detail::scope(self.report()));
+                self.open(Dialog::Info {
+                    title: "Workspace and run".into(),
+                    lines,
+                    command,
+                });
+            }
             'o' => {
                 let mut lines = string(&self.current()["rendered"])
                     .lines()

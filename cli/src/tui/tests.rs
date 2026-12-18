@@ -1,6 +1,7 @@
 use super::*;
 use ratatui::backend::TestBackend;
 use serde_json::json;
+mod clicks;
 
 fn fixture(count: usize) -> Value {
     let mut cases = Vec::with_capacity(count);
@@ -40,6 +41,7 @@ fn prepared(report: Value) -> Prepared {
             report,
             root: "demo".into(),
             warning: None,
+            live_flags: Some(vec![]),
         },
         views: views::Views::default(),
     }
@@ -195,6 +197,9 @@ fn a_clean_check_says_so_and_offers_the_audit_first() {
     let mut r = fixture(0);
     r["ok"] = json!(true);
     r["selection"]["inactive_features"] = json!(["alloc", "b", "c", "d", "e", "f"]);
+    r["selection"]["selected"] = json!(["storage"]);
+    r["selection"]["available_features"] = r["selection"]["inactive_features"].clone();
+    r["selection"]["exact"] = json!(true);
     r["selection"]["hints"] = json!(["cargo borrowmap -F alloc"]);
     let mut app = inspect(r);
     for (w, h) in [(132, 34), (80, 24), (60, 18), (44, 11)] {
@@ -205,10 +210,11 @@ fn a_clean_check_says_so_and_offers_the_audit_first() {
     let screen = render(&mut app, 100, 30);
     assert!(screen.contains("● Check  ○ Audit"), "{screen}");
     assert!(screen.contains("alloc and 5 more"), "{screen}");
-    assert!(screen.contains("cargo borrowmap -F alloc"));
+    assert!(screen.contains("Check with alloc"));
+    assert!(!screen.contains("cargo borrowmap -F alloc"));
     // Every action keeps its key, and the list moves with the arrows.
     let keys: Vec<char> = app.actions().iter().map(|a| a.key).collect();
-    assert_eq!(keys, ['x', 'r', 'W', 'i']);
+    assert_eq!(keys, ['x', 'r', 'J', 'A', 'W', 'i']);
     tap(&mut app, Key::Down);
     tap(&mut app, Key::Down);
     tap(&mut app, Key::Up);

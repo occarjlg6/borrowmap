@@ -108,6 +108,7 @@ pub(super) enum Prompt {
     Scope,
 }
 pub(super) enum Dialog {
+    Features(features::Picker),
     Watch,
     Storage {
         usage: storage::Usage,
@@ -117,6 +118,7 @@ pub(super) enum Dialog {
     Info {
         title: String,
         lines: Vec<String>,
+        command: Option<String>,
     },
     Compare {
         left: usize,
@@ -131,7 +133,7 @@ pub(super) enum Dialog {
 /// shortcut that does the same thing from any other screen.
 pub(super) struct Action {
     pub key: char,
-    pub name: &'static str,
+    pub name: String,
     pub about: &'static str,
 }
 pub(super) const ESC: char = '\u{1b}';
@@ -148,6 +150,7 @@ pub(super) struct Cursor {
     pub x: [usize; 4],
 }
 pub(super) struct App {
+    pub pointer: pointer::Pointer,
     pub opt: Options,
     pub start: PathBuf,
     pub data: Option<Prepared>,
@@ -208,6 +211,7 @@ impl App {
     pub(super) fn idle(start: &Path, opt: Options) -> Self {
         let saved = opt.saved();
         Self {
+            pointer: pointer::Pointer::default(),
             start: start.to_owned(),
             project: display_name(start),
             scope: args::command("cargo check", &opt.flags),
@@ -258,7 +262,13 @@ impl App {
     /// running or while there are findings to review.
     pub fn actions(&self) -> Vec<Action> {
         let mut out = vec![];
-        let mut add = |key, name, about| out.push(Action { key, name, about });
+        let mut add = |key, name: &str, about| {
+            out.push(Action {
+                key,
+                name: name.into(),
+                about,
+            })
+        };
         if self.worker.is_some() || !self.hits.is_empty() {
             return out;
         }
@@ -286,6 +296,7 @@ impl App {
         if !matrix && detail::test_warning(report).is_some() {
             add('T', "Inspect tests", "See test targets and failures");
         }
+        let guided = self.guided() && self.clean_build() && self.consumed.is_none();
         if self.opt.audit {
             if matrix {
                 add(
@@ -311,11 +322,43 @@ impl App {
             if report["ok"] == true {
                 add(
                     'x',
-                    "Audit working code",
+                    if guided {
+                        "Review working code"
+                    } else {
+                        "Audit working code"
+                    },
                     "Find redundant copies and strict signatures",
                 );
             }
-            add('r', "Check again", "After you edit and save");
+            if !guided || self.saved {
+                add('r', "Check again", "After you edit and save");
+            }
+        }
+        if let Some(scope) = self.build_scope() {
+            let verb = if self.opt.audit { "Audit" } else { "Check" };
+            if let Some(feature) = scope.quick() {
+                add(
+                    'J',
+                    &format!("{verb} with {feature}"),
+                    "Add this feature to the current build",
+                );
+            }
+            if !scope.features.is_empty() {
+                add('A', "Choose features…", "Select one, several or all");
+            }
+            if scope.workspace {
+                add(
+                    'P',
+                    &format!("{verb} workspace…"),
+                    "Include the other packages",
+                );
+            }
+        }
+        if guided {
+            if self.undo {
+                add('u', "Preview undo", undo);
+            }
+            return out;
         }
         if self.watch.is_some() {
             add('W', "Stop watching", "");
@@ -465,8 +508,9 @@ impl App {
             self.note = "Another operation is running. Ctrl+C cancels it.".into();
             return;
         }
+        self.pointer.clear();
         if matches!(task, Task::Undo { .. } | Task::Apply { .. })
-            || matches!(&task,Task::Analyze(o) if o.audit != self.opt.audit)
+            || matches!(&task,Task::Analyze(o) if o.audit != self.opt.audit || o.flags != self.opt.flags || o.profile != self.opt.profile)
         {
             self.watch = None;
         }
@@ -516,6 +560,9 @@ impl App {
         };
         let worker = self.worker.take().unwrap();
         self.first = None;
+        if worker.checking && self.data.is_some() {
+            self.scope = scope_line(&self.report()["selection"]);
+        }
         match out {
             Ok(Outcome::Loaded(p)) => {
                 self.status = if worker.analysis.is_none() {
@@ -828,6 +875,7 @@ impl App {
         self.open(Dialog::Info {
             title: title.to_owned(),
             lines,
+            command: None,
         });
     }
 }

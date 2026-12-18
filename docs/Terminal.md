@@ -3,7 +3,7 @@
 Run `cargo borrowmap` where you normally run `cargo check`. Use a project you trust. Cargo can run build scripts and procedural macros. To read a saved result without invoking a build, use `cargo borrowmap show`.
 
 - **A borrow failed.** Follow the highlighted lines. Use `←` and `→` to switch between findings.
-- **The build passed.** Check which features were enabled. Press `Enter` on **Review working code** to look for unnecessary copies and signatures that could accept a shared reference.
+- **The build passed.** Click **Review working code** or press `Enter` to look for unnecessary copies and signatures that could accept a shared reference. To check a different build first, click **Check with …** or **Choose features…**.
 
 In either case, use `↑` and `↓` to choose a change, `Enter` to read its diff and `Esc` to go back. Browsing leaves your source alone. Press `q` on the main screen to quit.
 
@@ -78,9 +78,21 @@ Press `d`. Use Tab to change sides, the arrows to change alternatives and `v` to
 
 In this workspace the public edit shows **Review risk** in the diff and **Read first** in the Inspector. The terminal requires the displayed choice number to confirm it. A review ID such as `r1` has no apply operation.
 
+## Check another feature
+
+Quit the previous session. From `stockroom`, run `cd ../backends` and then `cargo borrowmap --offline`. The library implements `route` differently when the `remote` feature is on.
+
+1. Highlight **Check with remote** using `↓`. Press `i` to inspect the command and `Esc` to return.
+2. Click **Check with remote** or press `Enter`. The next check runs in the same terminal with `--offline` still in effect. Watch the footer for progress and use `Ctrl+C` to cancel.
+3. Click **Choose features…** or press `A`. Toggle `remote` off and press `Enter` to check the original selection. Press `q` to quit and run `cd ../stockroom` to resume the walkthrough.
+
+![A clean build with Check with remote highlighted between Review working code and Choose features.](choose-build.png)
+
+To keep native terminal text selection, set [`BORROWMAP_MOUSE=0`](../cli/README.md#terminal-and-help) before starting.
+
 ## Review working code
 
-Quit the previous session. From the practice workspace `stockroom`, try a library that already compiles.
+From the practice workspace `stockroom`, try a library that already compiles.
 
 ```sh
 cd ../audit

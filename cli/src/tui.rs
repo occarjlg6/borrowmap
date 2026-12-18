@@ -4,11 +4,13 @@ mod consent;
 mod detail;
 mod draw;
 mod explore;
+mod features;
 mod flow;
 mod guide;
 mod input;
 mod job;
 mod menu;
+mod pointer;
 mod state;
 mod summary;
 mod views;
@@ -37,22 +39,36 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-struct Guard;
+struct Guard {
+    mouse: bool,
+}
 impl Guard {
+    fn mouse_enabled() -> bool {
+        std::env::var("BORROWMAP_MOUSE").as_deref() != Ok("0")
+    }
+
     fn enter() -> io::Result<Self> {
         tty::enable_raw_mode()?;
-        let guard = Self;
+        let guard = Self {
+            mouse: Self::mouse_enabled(),
+        };
         execute!(
             io::stdout(),
             tty::EnterAlternateScreen,
             event::EnableBracketedPaste,
             crossterm::cursor::Hide
         )?;
+        if guard.mouse {
+            execute!(io::stdout(), event::EnableMouseCapture)?;
+        }
         Ok(guard)
     }
 }
 impl Drop for Guard {
     fn drop(&mut self) {
+        if self.mouse {
+            let _ = execute!(io::stdout(), event::DisableMouseCapture);
+        }
         let _ = execute!(
             io::stdout(),
             crossterm::style::ResetColor,
@@ -193,6 +209,7 @@ fn interactive(
     let signal = runner::signal();
     let input = Input::open()?;
     let mut app = App::new(start, opt);
+    let mouse = Guard::mouse_enabled();
     let mut dirty = true;
     let mut drawn = Instant::now();
     loop {
@@ -234,8 +251,13 @@ fn interactive(
                 }
                 Event::Paste(text) => app.paste(&text),
                 Event::Resize(_, _) => {}
+                Event::Mouse(event) => {
+                    dirty |= mouse && app.mouse(event);
+                    continue;
+                }
                 _ => continue,
             }
+            app.pointer.clear();
             dirty = true;
         }
     }

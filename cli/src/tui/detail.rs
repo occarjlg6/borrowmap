@@ -565,10 +565,7 @@ pub(super) fn scope(r: &Value) -> Vec<String> {
             ),
         ));
     }
-    let mut limits = gaps(r, false);
-    for hint in list(&s["hints"]) {
-        limits.push(kv("Try", string(hint)));
-    }
+    let limits = gaps(r, false);
     if !limits.is_empty() {
         section(&mut out, "Not covered");
         out.extend(limits);
@@ -616,6 +613,10 @@ pub(super) fn consent(o: &Options, app: &App) -> Vec<String> {
     if !app.marks.is_empty() {
         rows.push("! A successful run clears all marks and replaces the current report.".into());
     }
+    let rescope = o.flags != app.opt.flags || o.profile != app.opt.profile;
+    if rescope && app.watch.is_some() {
+        rows.push("! Changing the build stops Watch.".into());
+    }
     rows.push(String::new());
     if o.tests {
         let pick = |scope: args::TestScope| {
@@ -662,14 +663,21 @@ pub(super) fn consent(o: &Options, app: &App) -> Vec<String> {
     }
     field(
         &mut rows,
-        if app.saved {
+        if app.saved || rescope {
             "Last selection"
         } else {
             "Packages"
         },
         &s["selected"],
     );
-    field(&mut rows, "Outside selection", &s["omitted"]);
+    if rescope
+        && o.flags.iter().any(|f| f == "--workspace")
+        && !app.opt.flags.iter().any(|f| f == "--workspace")
+    {
+        field(&mut rows, "Also checking", &s["omitted"]);
+    } else {
+        field(&mut rows, "Outside selection", &s["omitted"]);
+    }
     field(&mut rows, "Targets", &s["targets"]);
     if o.matrix {
         rows.push(kv(

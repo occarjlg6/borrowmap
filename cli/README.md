@@ -220,7 +220,9 @@ Undo can preserve an unrelated edit, such as a comment appended to the file. It 
 
 **Guided review.** In Check, use `←` and `→` to switch findings. In Audit, browse suggested improvements across the project. Use `↑` and `↓` to select a change, `Enter` to read its diff and `Esc` to go back. Press `e` for evidence. If there is no verified change, read the guidance and use `o` for the compiler diagnostic.
 
-**After a clean check**, verify which packages and features ran. If the build you meant to check differs, [match its Cargo options](#match-your-cargo-check) first. Otherwise, press `Enter` on **Review working code** to start an [audit](#audit-a-clean-build). You can also switch between Check and Audit with `x`.
+**After a clean check**, click an action or choose it with `↑` and `↓` and press `Enter`. **Review working code** starts an [audit](#audit-a-clean-build). **Check with …** adds one unchecked feature. **Choose features…** lets you [pick a different build](#match-your-cargo-check). The result replaces the current report in the same terminal. Use `x` to switch between Check and Audit.
+
+**Mouse controls.** Click a suggested change to read its diff, or click a footer action. The wheel moves the selection or scrolls the focused view. Applying and undoing edits still require keyboard confirmation. Some terminals let you hold Shift while selecting text. To keep native text selection, launch with `BORROWMAP_MOUSE=0 cargo borrowmap` in Bash or Zsh. In PowerShell, set `$env:BORROWMAP_MOUSE = '0'` before launching.
 
 **More detail.** Press `Tab` to open the advanced review or `I` (Shift+I) to switch between views. Feature comparisons start in the advanced view. While edits are marked, apply them or clear the marks with `C` before returning to guided review. **Findings** groups the alternatives by issue. The **Inspector** includes rejected attempts. Use `Tab` to switch panes, `s` for source, `p` for patch and `c` for context. Below 78 columns one pane is visible at a time. The minimum size is 44 × 11.
 
@@ -250,6 +252,8 @@ Start with `L` for keys or `Ctrl+P` and type part of an action, such as `compare
 | --- | --- |
 | Look up a key, command or label | `L` or `?` for keys, `H` for the offline guide. Inside the guide press `F` to search or `b` for the browser. |
 | Review storage | `K` shows the trial cache. Press `c` to preview cleanup or `Esc` to leave it alone. |
+| Try a different build | `A` opens the feature picker. `J` adds the suggested feature. `P` previews checking the rest of the workspace when offered. |
+| Copy a suggested command | Highlight an action, press `i` to see its plain CLI equivalent and `y` to copy. Clipboard support depends on the terminal. |
 | Move through a list or scroll | `↑` and `↓`, or `k` and `j`. Use Page Up, Page Down, Home and End for distance. |
 | Switch views | `I` toggles guided and advanced review. `Tab` opens advanced review, then switches between Findings (`1`) and Inspector (`2`). `3` and `4` open source and patch. |
 | Follow the selection | Enter opens the next detail. `Esc` closes one level, restores a maximized pane, clears an active query or goes back. |
@@ -1811,6 +1815,12 @@ cargo borrowmap audit -F remote --verify-tests --offline
 ## Match your Cargo check
 
 Run from the same directory with the toolchain, package selection, features and targets of the failing build. Read the scope line before interpreting a clean check. A feature shown as available can still be inactive. Cargo does not enable every feature by default.
+
+In a live session, **Check with alloc** adds `alloc` to your existing selection, including any features already requested. The name depends on your project. BorrowMap keeps the resolved profile options, package and target selectors, manifest and flags such as `--offline`. The next run stays in the same mode and leaves tests off. Use `t` to request tests separately. Changing the build stops Watch.
+
+Press `A` to choose a combination. Click a row or press `Space` to toggle it. **Default features** controls Cargo’s defaults. Checkboxes show explicit requests. Cargo can also enable features indirectly. Press `A` inside the picker to request `--all-features` in one build, or press it again to return to individual choices. Some features conflict. Press `y` to copy the command, `Enter` to run, or `Esc` to discard the selection.
+
+Feature actions require a live, single build with an identified package selection. When viewing a saved report, press `r` and review the fresh check first. Saved command text never supplies arguments for execution.
 
 Use `-p` or `--package`, `--workspace`, `--exclude`, `-F` or `--features`, `--all-features`, `--no-default-features`, `--all-targets`, `--lib`, `--bin`, `--bins`, `--example`, `--examples`, `--test`, `--bench`, `--benches`, `--target`, `--offline`, `--locked` and `--frozen` directly. Pass additional `cargo check` arguments after `--`. BorrowMap handles the manifest, adds `--keep-going` and reserves the build directory and JSON message stream. Do not pass `--target-dir` or `--message-format`.
 

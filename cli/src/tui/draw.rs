@@ -8,6 +8,7 @@ mod review;
 mod snippet;
 use super::*;
 use detail::{COLUMN, DIM, SEP};
+use pointer::Click;
 use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
@@ -594,6 +595,7 @@ fn fit<'a>(pairs: &'a [(&'a str, &'a str)], room: usize, t: Theme) -> &'a [(&'a 
 }
 
 pub(super) fn draw(f: &mut Frame, app: &mut App) {
+    app.pointer.redraw(app.worker.is_some());
     let t = Theme::new();
     let area = f.area();
     app.screen_width = area.width;
@@ -627,6 +629,7 @@ pub(super) fn draw(f: &mut Frame, app: &mut App) {
         footer_rows(f, footer, app, t);
     }
     if app.dialog.is_some() || app.help {
+        app.pointer.clear();
         recede(f, area);
         sheet(f, area, app, t);
     }
@@ -700,7 +703,7 @@ fn status_style(app: &App, t: Theme) -> Style {
     }
 }
 
-fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
+fn header_rows(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     let row = Rect::new(r.x + 1, r.y, r.width.saturating_sub(2), r.height);
     let width = row.width as usize;
     let audit = app.opt.audit;
@@ -745,6 +748,18 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         .iter()
         .find(|m| lead + span_width(m) + state.width() + 2 <= width)
         .unwrap_or(&choices[2]);
+    if modes.len() >= 4 {
+        let start = span_width(&left) + span_width(&modes[..if audit { 1 } else { 3 }]);
+        app.pointer
+            .key(Rect::new(row.x + start as u16, row.y, 7, 1), Key::Char('x'));
+        if modes.len() == 5 {
+            let switch = span_width(&left) + span_width(modes) - 8;
+            app.pointer.key(
+                Rect::new(row.x + switch as u16, row.y, 8, 1),
+                Key::Char('x'),
+            );
+        }
+    }
     left.extend(modes.iter().cloned());
     left.extend(marks);
     let room = width.saturating_sub(span_width(&left) + 2);
@@ -818,10 +833,11 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
 }
 
 /// One persistent action row. Keep back/help on the right, even on a laptop.
-fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
+fn footer_rows(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     let r = Rect::new(r.x + 1, r.y, r.width.saturating_sub(2), r.height);
     let width = r.width as usize;
     if let Some(w) = &app.worker {
+        app.pointer.redraw(true);
         let stop = keys(&[("Ctrl+C", "cancel")], t, false);
         let (mut left, right) = split_x(r, width.saturating_sub(span_width(&stop)) as u16);
         left.width = left.width.saturating_sub(2);
@@ -835,6 +851,7 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         );
         paint(f, left, 0, &now, 0, None);
         paint(f, right, 0, &stop, 0, None);
+        app.pointer.keys(right, &[("Ctrl+C", "cancel")]);
         return;
     }
     let back = app.cursor.zoom
@@ -856,7 +873,8 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     if width >= 60 || !back {
         end.push(("q", "quit"));
     }
-    let end = keys(&end, t, true);
+    let end_pairs = end;
+    let end = keys(&end_pairs, t, true);
     let room = width.saturating_sub(span_width(&end) + 2);
     let (mut left, right) = split_x(r, width.saturating_sub(span_width(&end)) as u16);
     left.width = room as u16;
@@ -873,8 +891,10 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
             vec![]
         };
         paint(f, left, 0, &keys(fit(&pairs, room, t), t, false), 0, None);
+        app.pointer.keys(left, fit(&pairs, room, t));
     }
     paint(f, right, 0, &end, 0, None);
+    app.pointer.keys(right, &end_pairs);
 }
 
 /// A headline, a few sentences and, when there is a choice to make, a menu.
@@ -885,7 +905,7 @@ struct Card {
     blocks: Vec<(Vec<String>, Mode)>,
 }
 
-fn card(f: &mut Frame, r: Rect, app: &App, t: Theme, c: Card) {
+fn card(f: &mut Frame, r: Rect, app: &mut App, t: Theme, c: Card) {
     if r.width < 8 || r.height < 3 {
         return;
     }
@@ -929,7 +949,7 @@ fn card(f: &mut Frame, r: Rect, app: &App, t: Theme, c: Card) {
             let mut segs = vec![
                 (style(t.base), if on { " › " } else { "   " }.to_owned()),
                 (style(t.accent), format!("{key:<5}")),
-                (style(t.title), detail::pad(a.name, names)),
+                (style(t.title), detail::pad(&a.name, names)),
             ];
             if about {
                 segs.push((style(t.muted), a.about.to_owned()));
@@ -962,12 +982,16 @@ fn card(f: &mut Frame, r: Rect, app: &App, t: Theme, c: Card) {
         .unwrap_or(0);
     for (y, i) in window(content.len(), at, area.height as usize).enumerate() {
         let (_, segs, item) = &content[i];
-        if item.is_some() {
+        if let Some(index) = item {
             // The highlight starts under the headline text, not at the border.
             let shift = (indent as u16).saturating_sub(1).min(area.width);
             let bar = Rect::new(area.x + shift, area.y, area.width - shift, area.height);
             let fill = (*item == Some(chosen)).then_some(t.active);
             paint(f, bar, y as u16, segs, 0, fill);
+            app.pointer.add(
+                Rect::new(bar.x, bar.y + y as u16, bar.width, 1),
+                Click::Menu(*index),
+            );
         } else {
             paint(f, area, y as u16, segs, 0, None);
         }
@@ -975,7 +999,7 @@ fn card(f: &mut Frame, r: Rect, app: &App, t: Theme, c: Card) {
 }
 
 /// Shown while the first result is on its way, and when no run finished.
-fn progress(f: &mut Frame, r: Rect, app: &App, t: Theme) {
+fn progress(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     let Some(worker) = &app.worker else {
         let c = Card {
             mark: "!".into(),
@@ -1052,7 +1076,7 @@ fn progress(f: &mut Frame, r: Rect, app: &App, t: Theme) {
 
 /// A finished run with nothing to list. Say what that means, then offer the
 /// next step. A clean check leads with the audit.
-fn outcome(f: &mut Frame, r: Rect, app: &App, t: Theme) {
+fn outcome(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     let report = app.report();
     let total = app.data.as_ref().map_or(0, |p| p.index.len());
     let mut lines = vec![];
@@ -1114,9 +1138,6 @@ fn outcome(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         }
         lines.push(detail::kv("Checked", &app.scope));
         lines.extend(detail::gaps(report, true));
-        if let Some(hint) = list(&report["selection"]["hints"]).first() {
-            lines.push(detail::kv("Try", string(hint)));
-        }
         ("✓", t.ok, "No borrow or ownership errors")
     } else {
         lines.push(
@@ -1146,6 +1167,7 @@ const HELP: &str = "› Start here
   Esc      Go back one step
   Ctrl+P   Find an action
   x        Switch Check / Audit
+  A        Choose Cargo features
   q        Quit
   Ctrl+C   Cancel running work
 
@@ -1201,7 +1223,7 @@ fn text_sheet(
     sheet: Sheet,
     lines: &[String],
     scroll: (&mut usize, &mut usize),
-) -> usize {
+) -> (usize, Rect) {
     let roomy = area.width >= 64 && area.height >= 16;
     let limit = if roomy {
         area.width.saturating_sub(4).min(sheet.max)
@@ -1242,39 +1264,52 @@ fn text_sheet(
         line(f, base, gap, text, *style);
     }
     paint(f, base, base.height.saturating_sub(1), &sheet.foot, 0, None);
-    main.height.saturating_sub(1) as usize
+    (
+        main.height.saturating_sub(1) as usize,
+        split_y(base, base.height.saturating_sub(1)).1,
+    )
 }
 
 fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
     let scroll = [("↑↓", "scroll"), ("Esc", "back")];
     if app.help {
         let lines = HELP.lines().map(str::to_owned).collect::<Vec<_>>();
+        let controls = [("H", "guide"), ("Esc", "back"), ("↑↓", "scroll")];
         let sheet = Sheet {
             title: "Keys · BorrowMap".into(),
             mode: PROSE,
             notice: None,
-            foot: keys(
-                &[("H", "guide"), ("Esc", "back"), ("↑↓", "scroll")],
-                t,
-                false,
-            ),
+            foot: keys(&controls, t, false),
             max: 84,
         };
-        app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
+        let (page, foot) = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
+        app.page = page;
+        app.pointer.keys(foot, &controls);
         return;
     }
     match app.dialog.as_ref().unwrap() {
+        Dialog::Features(_) => guided::picker(f, area, app, t),
         Dialog::Input(_) => picker(f, area, app, t),
         Dialog::Compare { .. } => comparison(f, area, app, t),
-        Dialog::Info { title, lines } => {
+        Dialog::Info {
+            title,
+            lines,
+            command,
+        } => {
+            let mut controls = scroll.to_vec();
+            if command.is_some() {
+                controls.insert(0, ("y", "copy action"));
+            }
             let sheet = Sheet {
                 title: title.clone(),
                 mode: PROSE,
                 notice: None,
-                foot: keys(&scroll, t, false),
+                foot: keys(&controls, t, false),
                 max: 100,
             };
-            app.page = text_sheet(f, area, t, sheet, lines, (&mut app.offset, &mut app.dx));
+            let (page, foot) = text_sheet(f, area, t, sheet, lines, (&mut app.offset, &mut app.dx));
+            app.page = page;
+            app.pointer.keys(foot, &controls);
         }
         Dialog::Confirm(p) => {
             let undo = matches!(p.commit, Task::Undo { .. });
@@ -1313,7 +1348,7 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                 foot,
                 max: 110,
             };
-            app.page = text_sheet(f, area, t, sheet, &p.lines, (&mut app.offset, &mut app.dx));
+            app.page = text_sheet(f, area, t, sheet, &p.lines, (&mut app.offset, &mut app.dx)).0;
         }
         Dialog::Storage { usage, confirm } => {
             let mut lines = vec![];
@@ -1358,7 +1393,7 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                 foot: keys(&controls, t, false),
                 max: 76,
             };
-            app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
+            app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx)).0;
         }
         Dialog::Watch => {
             let lines = vec![
@@ -1397,7 +1432,7 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                 },
                 max: 84,
             };
-            app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
+            app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx)).0;
         }
         Dialog::Consent(o) => {
             let lines = detail::consent(o, app);
@@ -1443,7 +1478,10 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                 foot: keys(&pairs, t, false),
                 max: 84,
             };
-            app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
+            let (page, foot) =
+                text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
+            app.page = page;
+            app.pointer.keys(foot, &pairs);
         }
     }
 }
@@ -1507,6 +1545,22 @@ fn picker(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
             t.base
         };
         line(f, main, 2 + row as u16, &choices[i].1, style);
+        if matches!(
+            p,
+            Prompt::Commands
+                | Prompt::Copy
+                | Prompt::Explore(_)
+                | Prompt::Fields
+                | Prompt::Values(_)
+                | Prompt::Scope
+                | Prompt::Views
+                | Prompt::Query
+        ) {
+            app.pointer.add(
+                Rect::new(main.x, main.y + 2 + row as u16, main.width, 1),
+                Click::Choice(i),
+            );
+        }
     }
     let total = app.data.as_ref().map_or(0, |p| p.index.len());
     if !app.invalid.is_empty() && !(choosing && app.field.ends_with(':')) {
@@ -1599,6 +1653,8 @@ fn picker(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
         0,
         None,
     );
+    app.pointer
+        .keys(split_y(foot, 1).1, fit(&pairs, foot.width as usize, t));
 }
 
 /// Two choices side by side. It needs the width, so it takes the screen.

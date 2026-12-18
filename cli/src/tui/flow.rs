@@ -54,6 +54,7 @@ impl App {
     }
 
     pub fn show_choices(&mut self) {
+        self.menu = 0;
         self.review = Review::Choices;
         self.cursor.zoom = false;
         self.cursor.pane = Pane::Findings;
@@ -125,7 +126,8 @@ impl App {
             Key::Tab | Key::BackTab => self.open_inspector(),
             Key::Char('T') if !self.report()["tests"].is_object() => self.shortcut('t'),
             Key::Enter if self.consumed.is_some() => self.shortcut('r'),
-            Key::Enter if self.clean_build() => self.shortcut('x'),
+            // Share the result menu's arrow and Enter handling with the inspector.
+            _ if self.clean_build() && self.consumed.is_none() => return false,
             // Never move a hidden selection behind a result or receipt.
             _ if self.hits.is_empty() || self.consumed.is_some() => {
                 return match key {

@@ -38,6 +38,7 @@ pub(super) struct Reader {
 
 fn context(app: &App) -> &'static str {
     match &app.dialog {
+        Some(Dialog::Features(_)) => return "Match your Cargo check",
         Some(Dialog::Consent(o)) if o.tests => return "Decide which tests can run",
         Some(Dialog::Consent(o)) if o.audit => return "Audit a clean build",
         Some(Dialog::Consent(_)) => return "Match your Cargo check",

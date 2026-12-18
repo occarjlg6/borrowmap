@@ -45,6 +45,7 @@ const COMMANDS: &[(char, &str)] = &[
     ('a', "Preview apply"),
     ('u', "Preview undo"),
     ('r', "Run compiler again"),
+    ('A', "Choose Cargo features"),
     ('R', "Remembered confirmations"),
     ('W', "Toggle watch for saved changes (no tests)"),
     ('t', "Verify with tests"),
@@ -85,6 +86,7 @@ impl App {
             Prompt::Commands => {
                 for &(key, title) in COMMANDS {
                     let title = match key {
+                        'A' if self.build_scope().is_none_or(|s| s.features.is_empty()) => continue,
                         'I' if !self.can_guide() => continue,
                         'a' if self.apply_reason().is_some() => continue,
                         'a' if !self.marks.is_empty() => "Preview apply marked edits",
@@ -93,7 +95,7 @@ impl App {
                     let reason = match key {
                         'd' if self.matches().len() < 2 => Some("Needs two alternatives"),
                         'G' if self.report()["audit"] != true => Some("Audit only"),
-                        'u' | 'a' | 't' | 'r' | 'h' | 'x' | 'K' if self.worker.is_some() => {
+                        'u' | 'a' | 't' | 'r' | 'h' | 'x' | 'K' | 'A' if self.worker.is_some() => {
                             Some("Work in progress")
                         }
                         _ => None,
@@ -146,6 +148,9 @@ impl App {
                 }
             }
             Prompt::Copy => {
+                if let Some(command) = self.next_command() {
+                    add("next", &format!("Selected action · {command}"));
+                }
                 for (key, label) in [
                     ("location", "Source location"),
                     ("patch", "Selected patch"),
@@ -260,6 +265,7 @@ impl App {
     }
     fn copy(&mut self, what: &str) {
         let s = match what {
+            "next" => self.next_command().unwrap_or_default(),
             "patch" => string(&self.selected()["patch"]).to_owned(),
             "location" if !self.current().is_null() => location(primary(self.current())),
             "command" => string(&self.report()["invocation"]["plain"]).to_owned(),
@@ -271,6 +277,9 @@ impl App {
             ),
             _ => String::new(),
         };
+        self.copy_text(what, s);
+    }
+    pub fn copy_text(&mut self, what: &str, s: String) {
         self.note = if s.is_empty() {
             "Nothing to copy here.".into()
         } else if s.len() > 96 * 1024 {

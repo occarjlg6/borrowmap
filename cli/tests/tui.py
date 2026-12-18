@@ -25,7 +25,7 @@ ALT = b"\033[?1049h"
 LEAVE = b"\033[?1049l"
 ANSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 ENV = dict(os.environ, TERM="xterm-256color", CARGO_TERM_COLOR="never")
-for key in ("CI", "BORROWMAP_UI", "NO_COLOR"):
+for key in ("CI", "BORROWMAP_UI", "BORROWMAP_MOUSE", "NO_COLOR"):
     ENV.pop(key, None)
 
 
@@ -133,6 +133,8 @@ class Session:
         if screen:
             assert self.data.index(ALT) < self.data.index(LEAVE)
             assert b"\033[?25h" in self.data, "cursor was left hidden"
+            if b"\033[?1006h" in self.data:
+                assert self.data.index(b"\033[?1006l") < self.data.index(LEAVE)
 
 
 def main(base):
@@ -372,6 +374,19 @@ fn main() {
     assert json.loads(report.read_text())["report_id"] == token
     assert main.read_bytes() == new
     print("PASS Ctrl+C stops a live child, preserves previous report and restores terminal")
+
+    with Session(root, "--offline", **env) as ui:
+        ui.wait("cancel")
+        ui.send("\033[<0;80;26M")
+        # A normal click can span more than one progress frame.
+        time.sleep(.28)
+        ui.send("\033[<0;80;26m")
+        ui.wait("Cancelled", 10)
+        ui.send("q")
+        ui.done(130)
+    assert json.loads(report.read_text())["report_id"] == token
+    assert main.read_bytes() == new
+    print("PASS clicking Cancel across progress redraws preserves the prior report")
 
     with Session(root, "show", **env) as ui:
         ui.wait("View change")
@@ -682,6 +697,50 @@ def confirmations(base):
     print("PASS per-action consent, restart, scope drift, protected tests and preference reset")
 
 
+def click_actions(base):
+    root = base / "feature clicks"
+    (root / "src").mkdir(parents=True)
+    (root / "Cargo.toml").write_text(
+        '[workspace]\n[package]\nname="sample"\nversion="0.1.0"\nedition="2021"\n'
+        '[features]\nalloc=[]\njson=[]\n'
+    )
+    lib = root / "src/lib.rs"
+    original = "pub fn value() -> u8 { 1 }\n"
+    lib.write_text(original)
+    path = root / "target/borrowmap/latest.json"
+    # SGR left press/release on the second action, one-based coordinates.
+    click = "\033[<0;13;11M\033[<0;13;11m"
+    with Session(root, "--offline", size=(80, 22)) as ui:
+        ui.wait("Check with alloc")
+        assert b"\033[?1006h" in ui.data
+        ui.send(click)
+        ui.wait("Check with json", 20)
+        current = json.loads(path.read_text())
+        assert current["invocation"]["flags"] == ["--offline", "--features=alloc"]
+        assert current["active_features"]["sample"] == ["alloc"]
+        assert not current["invocation"]["tests"]
+        ui.send("A")
+        ui.wait("Default features")
+        ui.send("A\r")
+        ui.wait("all features", 20)
+        ui.wait("Review working code", 20)
+        current = json.loads(path.read_text())
+        assert "--all-features" in current["invocation"]["flags"]
+        assert set(current["active_features"]["sample"]) == {"alloc", "json"}
+        ui.send("q")
+        ui.done(0)
+        assert ui.data.count(ALT) == ui.data.count(LEAVE) == 1
+    with Session(root, "--offline", size=(80, 22), BORROWMAP_MOUSE="0") as ui:
+        ui.wait("Check with alloc")
+        assert b"\033[?1006h" not in ui.data
+        ui.send(click)
+        ui.send("q")
+        ui.done(0)
+        assert json.loads(path.read_text())["invocation"]["flags"] == ["--offline"]
+    assert lib.read_text() == original
+    print("PASS one terminal, feature click, picker, mouse opt-out and restoration")
+
+
 def check_panic():
     # Test-only injection via the unit test harness. No hidden panic path
     # is compiled into the executable users install.
@@ -704,5 +763,6 @@ if __name__ == "__main__":
         base = Path(temp).resolve()
         main(base)
         guided_examples(base)
+        click_actions(base)
         marked_edits(base)
         confirmations(base)

@@ -41,6 +41,11 @@ with Enter to look for unnecessary copies and strict signatures. Use ↑↓ to
 choose a change, Enter to read the diff and Esc to return. Press t to test
 eligible changes across the Cargo selection. Filters only change the view.
 
+Click a suggested action or use ↑↓ and Enter. A feature check runs here,
+keeps your Cargo selection and leaves tests off. Press i to inspect the
+selected command and y there to copy it. Ctrl+C cancels work. To keep
+native terminal selection, set BORROWMAP_MOUSE=0 before launching.
+
 Tab opens advanced review, including rejected attempts. Feature comparisons
 start there. Uppercase shortcuts use Shift plus the letter.
 
@@ -63,6 +68,9 @@ start there. Uppercase shortcuts use Shift plus the letter.
                          review without results, open the test prompt.
   W                      Watch saved Rust inputs. Never run tests on save.
   r / t / x              Refresh without tests, choose tests or switch modes.
+  A                      Choose features for a live check or audit. Space
+                         toggles a row, A selects all, Enter runs, Esc cancels.
+  J / P                  Add the suggested feature or review a workspace run.
   h / y / G              Export HTML, copy, inspect audit coverage gaps.
   M                      Review configuration builds. See help matrix.
   K                      Inspect cache size and preview cleanup.
