@@ -4,7 +4,7 @@
 
 [Current implementation and verification](docs/Production-Readiness-Review.md) · [Earlier 0.5 review](docs/Review-0.5.md) · [Try the terminal](docs/Terminal.md)
 
-Ratatui is the default on supported interactive terminals for private testing. Keep the public rollout gated on real use, native terminal testing and the safety checks below. The [CLI guide](cli/README.md) documents actual behavior. BM-020 supersedes earlier layout sketches. A checked box records a verified outcome in the private build. Remaining proposals and unchecked acceptance criteria here are work to evaluate before release.
+Ratatui is the default on supported interactive terminals for private testing. Keep the public rollout gated on real use, native terminal testing and the safety checks below. The [CLI guide](cli/README.md) documents actual behavior. BM-020 supersedes earlier layout sketches. BM-021 supersedes the explicit test request and the test confirmation for the full-screen review. A checked box records a verified outcome in the private build. Remaining proposals and unchecked acceptance criteria here are work to evaluate before release.
 
 Use this file to track proposed improvements before a public release. Keep each item's ID stable as the idea evolves. Record the user impact, evidence, recommended severity, proposed change and how to verify it.
 
@@ -158,7 +158,7 @@ path:"crates/shared types/**" eligibility:review-only
 
 1. **Orient.** Show the project, effective Cargo scope, excluded packages and whether tests were requested. Explain that checking trusted projects can run build scripts and procedural macros. Show which stage is running, elapsed time, progress when measurable and a cancel action. Keep browsing and scrolling responsive.
 2. **Inspect.** Put a short explanation beside each outcome, following BM-003. Show why a change might affect behavior or callers. Separate compiler success, coverage of dependent crates, test results and eligibility. Review-only IDs may be inspected or copied as previews. Explain the blocker and what additional evidence could resolve it.
-3. **Verify.** Let the user choose scope and request test verification explicitly. Show the planned packages and targets, estimated passes when available, exclusions, timeouts and possible interaction with data or services. Respect existing test policies. Compare the baseline and candidate by test identity and kind. Preserve existing failures and call out missing tests, newly failing tests, skipped crates and feature mismatches. Passing tests do not establish that the edited line ran.
+3. **Verify.** Let the user choose scope and request test verification explicitly. (BM-021 turns tests on by default in the full-screen review, with an opt-out.) Show the planned packages and targets, estimated passes when available, exclusions, timeouts and possible interaction with data or services. Respect existing test policies. Compare the baseline and candidate by test identity and kind. Preserve existing failures and call out missing tests, newly failing tests, skipped crates and feature mismatches. Passing tests do not establish that the edited line ran.
 4. **Preview.** Before a write, show the exact patch, every affected file, selected report ID, remaining errors, warnings and any checks or tests the operation will run. Selecting multiple fixes must detect duplicate patches, overlapping edits and competing alternatives. A batch or combined selection must pass the same joint verification required by the CLI. Keep review-only signature findings subject to BM-008.
 5. **Apply.** Require deliberate confirmation and allow cancellation. Delegate to the existing apply path, including report authentication, input freshness, permission checks, staging and recovery. Never authorize a write from a row number, an exported snapshot or cached UI state. A stale report, edited file or workspace change must block the write and offer refresh. Show what changed and make consumed reports read-only.
 6. **Undo.** Preview the reverse diff and explain the one-step recovery limit before replacing a previous undo record. Preserve unrelated edits when the existing recovery checks allow it. On conflicts, leave all files untouched and show the recovery location and next step. Keep discarding an undo record separate from reversing a patch.
@@ -373,7 +373,7 @@ Use small, dependency-light fixtures with known expected outcomes. Compare the m
 - Keep the footer short. Offer `y Yes once`, `Shift+Y Yes, remember for this workspace` and `Esc Cancel`. Explain the action and its risks on first use.
 - Remember each action separately in user settings outside the checkout. Skip only that prompt when the user explicitly repeats the action in the same workspace. Ask again if the workspace identity or execution scope changes.
 - Let users review and reset individual choices or clear them all from `Ctrl+P` → `Remembered confirmations`.
-- Always confirm test execution, applying or undoing edits, and destructive cleanup. Keep scripted CLI behavior unchanged.
+- Always confirm test execution, applying or undoing edits, and destructive cleanup. Keep scripted CLI behavior unchanged. (Since BM-021 the full-screen review runs tests by default, so a remembered switch runs with the current tests setting.)
 
 ### Acceptance checks
 
@@ -481,3 +481,26 @@ In Check and Audit, keep counts after the title, as in `Findings · 1 of 2`. If 
 
 - [x] Capture the same Audit finding with a single review-only change and the same Check diagnostic with multiple alternatives before and after. Verify reduced repetition, more visible code and no unavailable Apply hint.
 - [x] Exercise no fix, a multi-file patch, filtered results, marked edits and narrow terminals using only the keyboard. Verify evidence, comparison, preview, undo and navigation back remain reachable. Test that changing alternatives or filtering cannot apply the wrong patch.
+
+## BM-021 · Make the default review as easy as 1 2 3
+
+**Implemented for private testing · High** · [Three steps](cli/README.md#review-in-the-terminal) · [Which tests can run](cli/README.md#decide-which-tests-can-run) · [What runs](SECURITY.md#what-runs). Enter is the one way forward, tests run on each fix by default and each fix has one plain explanation.
+
+**Original issue.** The owner and a beta tester could not follow the review. The Evidence window on `e` listed fields without saying what to do next. With the unit-only switch left on, the header read `No tests ran` right after a test run and `T` listed `0 passed · 0 failed · 0 ignored`. Tests were a separate step behind a dense prompt, and each new run asked a question first.
+
+**Before and after.** [The explanation on `e`](docs/review/easy-explain.png) · [`No tests ran`](docs/review/easy-no-tests-ran.png) · [the test list](docs/review/easy-test-list.png). Captured on `serde_json`.
+
+- **One way forward.** Enter walks from a finding to its cause, to the fix, to the apply preview. Esc goes back one step. After an apply or undo the review checks again by itself.
+- **Tests by default in the full-screen review.** A fix is tested once the project builds with it. `--no-tests` and `t` opt out. Text, JSON and HTML keep the explicit `--verify-tests`, and a feature matrix stays explicit everywhere. For the review only, this replaces the explicit request in BM-004 and the test confirmation in BM-013.
+- **No test run that cannot say anything.** A clean check runs no baseline. A fix that leaves other errors reads `not tested yet` and stays as applicable as it is without tests. No joint patch is formed only because tests are on.
+- **One explanation, one place for tests.** `e` answers what the fix is, whether it is safe and what to do. `m` adds the recorded detail. `t` says what ran, lists every test, holds the switch and keeps scope and unit-only behind `o`.
+- **Fewer questions.** `r` and `x` start at once unless findings, marks or a saved report would be dropped. Typing a number remains for Read first, several fixes at once and marks hidden by a filter. Replacing an earlier undo record needs `y` under a visible note.
+
+**Trade-off to review before release.** The review now executes project tests without a separate question. [Local data and trust](SECURITY.md) and the guide say so, and workspace policy can exclude packages and targets. Decide before a public release whether the first run in a workspace should ask once.
+
+### Acceptance checks
+
+- [x] From a failing project, reach an applied fix and a clean result with Enter, Enter and `y`. Take it back with `u` and `y`.
+- [x] With two errors and one test, each first fix stays applicable and reads `not tested yet`. After the first apply, the fix for the last error shows the passing test.
+- [x] `--no-tests` and `t` keep tests off. Plain text and JSON run no tests without `--verify-tests`. A check started by Watch never runs tests.
+- [ ] Watch three developers who have not seen BorrowMap finish the first exercise without opening the guide.

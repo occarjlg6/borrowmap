@@ -1,8 +1,8 @@
 # BorrowMap
 
-**Find out why a Rust borrow lasts and compare fixes before you edit.** Run `cargo borrowmap` where you run `cargo check`. Choose a finding and use the Inspector to switch between its source and proposed change. Run your tests against the choices you care about, then preview, apply and undo from the terminal.
+**Find out why a Rust borrow lasts and compare fixes before you edit.** Run `cargo borrowmap` where you run `cargo check`. Choose a finding and keep pressing `Enter`. BorrowMap shows the cause, a fix it already checked and a preview of the edit. Your tests run on each fix that builds. Apply with `y`, and undo with `u`, from the terminal.
 
-**0.5.0 private preview** · Rust 1.89+ to build · no account or telemetry. Work only in a trusted checkout. Cargo can run build scripts and procedural macros. Tests can change data and contact services.
+**0.5.0 private preview** · Rust 1.89+ to build · no account or telemetry. Work only in a trusted checkout. Cargo can run build scripts and procedural macros. The full-screen review runs your tests by default, and tests can change data and contact services. Add `--no-tests` to leave them out.
 
 [Five-minute exercise](cli/README.md#repair-a-moved-string) · [Terminal controls](cli/README.md#review-in-the-terminal) · [Filters and views](cli/README.md#search-filters-and-saved-views) · [All 44 projects](cli/README.md) · [Limitations](cli/README.md#limits-and-local-data)
 
@@ -33,7 +33,7 @@ cd ../borrowmap-practice/greeting
 cargo borrowmap --offline
 ```
 
-The first error is deliberate. The Inspector starts at the cause. Use the arrows in its choice selector to reach the third proposal. It changes the order of two messages. Use `e` to read the evidence, `Esc` to go back, `a` to preview an edit and `q` to quit. A preview never writes your source. See the [illustrated walkthrough](docs/Terminal.md). For an example without Python, run `cargo borrowmap --offline` in `cli/fixtures/store-workspace`.
+The first error is deliberate. The Inspector starts at the cause. Press `Enter` to read the first fix and `Enter` again to preview the edit. `y` would write it and `Esc` goes back a step. Use the arrows in the choice selector to reach the third proposal. It changes the order of two messages. Press `e` and BorrowMap says what the fix does, whether it is safe and what to do. `q` quits. A preview never writes your source. See the [illustrated walkthrough](docs/Terminal.md). For an example without Python, run `cargo borrowmap --offline` in `cli/fixtures/store-workspace`.
 
 | Goal | Command |
 | --- | --- |
@@ -78,7 +78,7 @@ cargo borrowmap --profile ci
 cargo borrowmap --profile ci --verify-tests --open
 ```
 
-The first command checks the whole build. The second runs tests before and after candidate edits and opens an offline comparison. Only run it when you trust the workspace and the services its tests can reach. [Exclude live targets](cli/README.md#decide-which-tests-can-run) or select a smaller set deliberately. `--test-scope affected` can reduce work on large projects. Look for skipped packages and omitted features before acting.
+The first command checks the whole build and, in the full-screen review, runs your tests on the fixes. The second runs tests before and after candidate edits in any output and opens an offline comparison. Only run it when you trust the workspace and the services its tests can reach. [Exclude live targets](cli/README.md#decide-which-tests-can-run) or select a smaller set deliberately. `--test-scope affected` can reduce work on large projects. Look for skipped packages and omitted features before acting.
 
 To shorten the second command to `cargo bm-check`, use a [Cargo alias](cli/README.md#save-a-workspace-selection) in a trusted workspace. The profile selects the build. The alias explicitly requests tests and the viewer.
 
