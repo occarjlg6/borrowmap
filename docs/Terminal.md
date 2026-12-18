@@ -1,14 +1,13 @@
 # A first session in BorrowMap 0.5
 
-Run `cargo borrowmap` in the same directory where you would run `cargo check`. Use a project you trust to build. The interactive terminal starts with a check. To read an existing result, use `cargo borrowmap show`. For a project that already compiles, use `cargo borrowmap audit`.
+Run `cargo borrowmap` where you normally run `cargo check`. Use a project you trust. Cargo can run build scripts and procedural macros. To read a saved result without invoking a build, use `cargo borrowmap show`.
 
-**Start with the highlighted pane.** In **Findings**, the change, name and location move together. Use the arrows to choose an issue and `Enter` to inspect it. The **Inspector** opens on annotated source in Check and on a proposed change in Audit. Use `s` for source, `p` for the patch and `c` for context. With several choices, `B` and `D` select the previous and next one.
+- **A borrow failed.** Follow the highlighted lines. Use `←` and `→` to switch between findings.
+- **The build passed.** Check which features were enabled. Press `Enter` on **Review working code** to look for unnecessary copies and signatures that could accept a shared reference.
 
-**Get back to where you were.** `Esc` goes back one step. Tab switches panes. A narrow terminal shows one pane at a time. `q` leaves the main screen. Browsing changes nothing in your source.
+In either case, use `↑` and `↓` to choose a change, `Enter` to read its diff and `Esc` to go back. Browsing leaves your source alone. Press `q` on the main screen to quit.
 
-**Find a command.** Press `L` for keys or `Ctrl+P` to search for an action. `H` opens the offline manual at the topic for your selection. Use Tab for contents, `F` to search the guide and Cargo help, `Enter` to open a match, and `n` or `N` for the next or previous match. Press `b` inside the guide for a browser copy. Uppercase keys mean Shift plus the letter.
-
-**Check or Audit.** Press `x` to switch. After a clean check, **Audit working code** looks for changes worth considering. Press `T` to see test results, including tests that failed or a run that executed zero cases.
+For more detail, press `Tab` to open the Inspector. Use `I` (Shift+I) to return to guided review. Press `Ctrl+P` to find an action, `L` for keys or `H` for the offline guide.
 
 [Install or upgrade](../cli/README.md#install) · [All keys](../cli/README.md#find-the-next-action) · [Use plain output](../cli/README.md#terminal-and-help) · [Read the limitations](../cli/README.md#limits-and-local-data)
 
@@ -26,21 +25,15 @@ The exercise deliberately fails to compile. The program must print `logging: Ada
 
 ### Trace a move
 
-1. Press `s` for source. Find `log_name(user)`. That call gives away the string on line 7. The print on line 8 needs it again. Press `c` to see context, `o` for the compiler message and `Esc` to close it.
-2. Press `2` to focus the choice selector. Use the arrows to try **Use the value before moving it**. The patch explains exactly which two operations would switch places.
-3. Compare **Can apply**, **Read first**, **Manual review** (called **Review only** in plain output) and **Not offered** using the [decision guide](../cli/README.md#what-can-i-apply). Even a numbered, compiler-checked fix can be wrong for the program.
-
-![In a 94-column terminal, the third choice moves the final print above log_name. Read first explains the changed output order above the diff.](review-effects.png)
-
-Here **Choice 3/4** means you are inspecting the third of four attempts. Only three have an apply number. The fourth shows why the compiler rejected it. The number and order of proposals can vary by compiler and project. Choose by description.
+1. Find `log_name(user)`. That call gives away the string on line 7. The print on line 8 needs it again.
+2. Select the change that moves the print earlier. Press `Enter` and read the diff. This would print `done` first. Press `Esc` to return.
+3. Choose the change that makes `log_name` borrow the string. Press `Enter` again. The helper will read a string slice and the caller will pass `&user`. No copy is needed.
 
 ### Make one deliberate edit
 
-Select **Let log_name borrow name as &str**. Press `p` and step through the patch with `n`. Long lines wrap by default. Use the left and right arrows to scroll sideways and `w` to restore wrapping. Lowercase `l` switches to a side-by-side view when space permits. The function will read a string slice and the caller will pass `&user`. Press `a`. Verify the files and both edits, then confirm with `y`. To leave your files alone, press `Esc` at the preview.
+Press `a` to preview applying the change. Verify the filename and both edits. Press `y` to confirm an ordinary edit or `Esc` to cancel. Riskier edits, batches and replacing an undo record require the [exact numbers shown](../cli/README.md#apply-undo-and-refresh).
 
-Press `r` to recheck. If you applied the borrow, the original error is gone and a short result screen takes its place.
-
-![After the fix the screen reads No borrow or ownership errors. A list offers Audit working code first, then Check again, Watch for changes, Undo the last fix and Details.](clean-check.png)
+Press `r` to recheck. If you applied the borrow, the original error is gone. You can press `u` to preview undo even after rechecking.
 
 Press `q` and try the program.
 
@@ -64,7 +57,11 @@ cd ../stockroom
 cargo borrowmap --profile ci --verify-tests --offline
 ```
 
-Press `s` and use `n` to follow the highlighted call in `checkout` to the declaration in `stock`. Select **Loosen the signature** with `2` and the arrows. The label comes from the SKU. The signature also ties its lifetime to the catalog, blocking the call that restocks it.
+The label comes from the SKU, but its signature also ties its lifetime to the catalog. That blocks the call that restocks it. Three fixes compile. Select the one that changes the order of operations. `first_delivery` fails after that edit. Since the original checkout crate did not compile, its tests have no passing baseline.
+
+![Guided review lists the copy, the public signature change and the failed reorder with their test outcomes.](guided-check.png)
+
+Compare the two alternatives with passing consumer tests. Select the signature change and press `Tab` to open the advanced review. Press `s` and use `n` to follow the highlighted call in `checkout` to the declaration in `stock`. Press `p` to inspect the proposed library patch.
 
 ![The finding in checkout is selected. The Inspector shows the public change in stock and the warning about external callers.](workspace-primary.png)
 
@@ -79,9 +76,34 @@ Press `d`. Use Tab to change sides, the arrows to change alternatives and `v` to
 | Why is the reorder withheld? | Select it, press `e` for the reason and `T` from the main screen for test detail. The order of operations matters. |
 | What does “no tests ran in stock” mean? | A library can compile with no cases of its own. Check the test targets and which consumers actually ran before trusting this change. |
 
-In this workspace the public edit is marked **Read first**. The terminal requires the displayed choice number to confirm it. A review ID such as `r1` has no apply operation.
+In this workspace the public edit shows **Review risk** in the diff and **Read first** in the Inspector. The terminal requires the displayed choice number to confirm it. A review ID such as `r1` has no apply operation.
+
+## Review working code
+
+Quit the previous session. From the practice workspace `stockroom`, try a library that already compiles.
+
+```sh
+cd ../audit
+cargo borrowmap --offline
+```
+
+Press `Enter` on **Review working code**. Read the Audit prompt and confirm with `y`. You can also start here directly with `cargo borrowmap audit --offline`.
+
+![Audit lists two improvements. The selected change removes a clone from label. A shared reference for width needs manual review.](guided-audit.png)
+
+Select the change in `label` and press `Enter`. The function already owns the string, so it can return `name` directly. Press `Esc`, then choose the signature change in `width`. That suggestion needs manual review. Press `e` to see why.
+
+To compare test results, close the evidence with `Esc` and press `t`. Review the scope and confirm with `y` only if it is safe to run the tests. Tests can change data and contact services. Here the only test exercises `label`. It tells you nothing about callers of `width`. Use `x` to switch back to Check.
 
 ## Work through a larger report
+
+Use `Tab` to open the advanced review. Within that view, Tab switches between **Findings** and **Inspector**. Below 78 columns one pane appears at a time. With several alternatives, `B` and `D` pick the previous and next one. Press `I` to return to guided review.
+
+![The advanced Inspector shows that the third attempt in greeting changes the output order.](review-effects.png)
+
+The Inspector includes rejected attempts. **Choice 3/4** means the third attempt out of four. Only three of these have an apply number. The order can vary by compiler and project. See the [decision guide](../cli/README.md#what-can-i-apply).
+
+Use `c` for context, `o` for the compiler message and `Esc` to close it. Long lines wrap by default. In the source or patch, use the left and right arrows to scroll sideways and `w` to restore wrapping. Lowercase `l` switches to a side-by-side diff when space permits.
 
 Press `f` and choose **path** with the arrows and Enter. Select a file and press Enter again. The counts beside each path tell you how many findings it matches. Use `f` again to remove a filter or clear all of them.
 
@@ -90,11 +112,11 @@ Press `f` and choose **path** with the arrows and Enter. Select a file and press
 - To type a query, press `F`. Try `error:E0502 eligibility:read-first`. The count changes as you type. Enter accepts a highlighted field, then a value. Tab completes a suggestion. Press Esc to restore the previous selection or Ctrl+U and Enter to clear the query.
 - Conditions for an alternative have to match the same choice. `b` starts with packages.
 - Use `V` to save a structured view for this workspace. Open `v` on your next run. See [filters and saved views](../cli/README.md#search-filters-and-saved-views).
-- For separate errors, mark compatible choices with Space. `m` shows all marks, including hidden ones. `a` previews the full set. `C` clears it. Reread the plan, since combining patches requires another check.
-- After editing in your editor, `r` rechecks. On a live single-build review, `W` offers compiler checks on save. Project tests stay off until you request them explicitly with `t`. A check can still run build scripts and procedural macros.
+- For separate errors, mark compatible choices with Space. `m` shows all marks, including hidden ones. `a` previews the full set. `C` clears it. Combining patches requires another check. Apply or clear marks before switching back to guided review.
+- After editing in your editor, `r` rechecks. On a live single-build review, `W` offers compiler checks on save. To include tests in a single run, press `t`. Filters only affect which results you see. Confirm the full Cargo selection before running tests. A check can still run build scripts and procedural macros.
 - Where offered, `y` agrees once. Shift+Y remembers a single choice for this workspace. Check, Audit and Watch are separate. Press `R` to review or forget those choices. Changes to the selection can bring the prompt back. Tests, edits, undo and destructive cleanup keep their confirmations.
 - During a run, the footer shows the current stage. Completed counts appear when the total is known. Estimates need several consistent trials and apply only to the current stage. Ctrl+C cancels the job.
-- In a [feature comparison](../cli/README.md#compare-feature-builds), use `M` for sampled builds and `G` for unconfirmed sites. Comparison reports are read-only.
+- A [feature comparison](../cli/README.md#compare-feature-builds) opens in the advanced view. Use `M` for sampled builds and `G` for unconfirmed sites. Comparison reports are read-only.
 
 ## Read a review-only suggestion
 

@@ -51,6 +51,13 @@ fn make(report: Value) -> App {
     app
 }
 
+fn inspect(report: Value) -> App {
+    let mut app = make(report);
+    tap(&mut app, Key::Tab);
+    assert_eq!(app.review, Review::Inspector);
+    app
+}
+
 fn tap(app: &mut App, key: Key) {
     app.input(KeyEvent::new(key, Mods::NONE));
 }
@@ -68,7 +75,7 @@ fn render(app: &mut App, width: u16, height: u16) -> String {
 
 #[test]
 fn arrow_keys_choose_a_fix_and_back_preserves_selection() {
-    let mut app = make(fixture(1));
+    let mut app = inspect(fixture(1));
     assert_eq!(app.cursor.pane, Pane::Fixes);
     tap(&mut app, Key::Down);
     assert_eq!(handle(app.selected()), "2");
@@ -189,7 +196,7 @@ fn a_clean_check_says_so_and_offers_the_audit_first() {
     r["ok"] = json!(true);
     r["selection"]["inactive_features"] = json!(["alloc", "b", "c", "d", "e", "f"]);
     r["selection"]["hints"] = json!(["cargo borrowmap -F alloc"]);
-    let mut app = make(r);
+    let mut app = inspect(r);
     for (w, h) in [(132, 34), (80, 24), (60, 18), (44, 11)] {
         let screen = render(&mut app, w, h);
         assert!(screen.contains("No borrow or ownership errors"), "{screen}");
@@ -680,7 +687,7 @@ fn audit_pair() -> Value {
 
 #[test]
 fn audit_has_one_selectable_entry_and_no_dead_apply_path() {
-    let mut app = make(audit_pair());
+    let mut app = inspect(audit_pair());
     let before = render(&mut app, 135, 28);
     assert!(before.contains("Findings · 1 of 2") && before.contains("Inspector · Patch"));
     assert!(before.contains("Manual review") && before.contains("new0"));
@@ -710,7 +717,7 @@ fn audit_has_one_selectable_entry_and_no_dead_apply_path() {
 
 #[test]
 fn two_columns_and_narrow_return_preserve_view_and_filter() {
-    let mut app = make(audit_pair());
+    let mut app = inspect(audit_pair());
     app.search("kind:audit").unwrap();
     tap(&mut app, Key::Down);
     let mut term = Terminal::new(TestBackend::new(136, 30)).unwrap();
@@ -886,7 +893,7 @@ fn split_wraps_both_sides_and_restores_the_two_pane_layout() {
         "長い".repeat(12),
         "x".repeat(60)
     ));
-    let mut app = make(data);
+    let mut app = inspect(data);
     assert!(render(&mut app, 82, 24).contains("Findings"));
     app.shortcut('l');
     let split = render(&mut app, 82, 24);
@@ -938,7 +945,7 @@ fn small_inspector_follows_the_error_and_first_edit_until_scrolled() {
         "--- a/file.rs\n+++ b/file.rs\n@@ -1 +1 @@\n{}-old\n+new",
         " before\n".repeat(12)
     ));
-    let mut app = make(data);
+    let mut app = inspect(data);
     let initial = render(&mut app, 44, 11);
     assert!(
         initial.contains("E0382") && initial.contains("run(name)"),
@@ -963,7 +970,7 @@ fn manual_review_fits_the_shortest_supported_screen() {
     let mut data = audit_pair();
     let fix = &mut data["cases"][0]["fixes"][0];
     fix["summary_warning"] = json!("Private signature. A different method may be called, or unsafe code may require exclusive access. Review callers by hand.");
-    let mut app = make(data);
+    let mut app = inspect(data);
     tap(&mut app, Key::Char('a'));
     let screen = render(&mut app, 44, 11);
     assert!(
@@ -976,4 +983,143 @@ fn manual_review_fits_the_shortest_supported_screen() {
     );
     assert_eq!(screen.matches("Manual review").count(), 1);
     assert!(app.worker.is_none() && app.dialog.is_none());
+}
+
+#[test]
+fn guided_choice_survives_resize_diff_inspection_and_return() {
+    let mut app = make(fixture(2));
+    tap(&mut app, Key::Right);
+    tap(&mut app, Key::Down);
+    for (w, h) in [(140, 38), (80, 24), (60, 17), (44, 11)] {
+        let list = render(&mut app, w, h);
+        for text in ["E0382", "Move later", "View change", "Tab", "Quit"] {
+            assert!(list.contains(text), "{text} missing\n{list}");
+        }
+        tap(&mut app, Key::Enter);
+        let diff = render(&mut app, w, h);
+        assert!(
+            diff.contains("Review risk") && diff.contains("Preview apply"),
+            "{diff}"
+        );
+        assert!(diff.contains("b();") && diff.contains("Esc"), "{diff}");
+        tap(&mut app, Key::Esc);
+        assert_eq!(render(&mut app, w, h), list);
+        assert_eq!(app.selected()["patch_id"], "second1");
+    }
+    tap(&mut app, Key::Enter);
+    tap(&mut app, Key::Tab);
+    assert_eq!(app.review, Review::Inspector);
+    assert_eq!(app.cursor.pane, Pane::Patch);
+    tap(&mut app, Key::Char('I'));
+    assert_eq!(app.review, Review::Choices);
+    assert_eq!(app.selected()["patch_id"], "second1");
+    assert!(app.worker.is_none() && app.dialog.is_none());
+}
+
+#[test]
+fn clean_build_offers_a_confirmed_audit_without_starting_it() {
+    let mut data = fixture(0);
+    data["ok"] = json!(true);
+    let mut app = make(data.clone());
+    for (w, h) in [(44, 11), (80, 24)] {
+        let list = render(&mut app, w, h);
+        assert!(
+            list.contains("Review working code") && list.contains("Build passed"),
+            "{list}"
+        );
+    }
+    tap(&mut app, Key::Enter);
+    assert!(render(&mut app, 90, 25).contains("Switch to Audit?"));
+    tap(&mut app, Key::Esc);
+    assert!(app.worker.is_none());
+    data["tests"] = json!({"passed":0,"incomplete":true});
+    app.load(prepared(data));
+    assert!(!app.guided());
+    assert!(!render(&mut app, 80, 24).contains("✓  Build passed"));
+}
+
+#[test]
+fn guided_audit_keeps_manual_edits_separate_from_marked_changes() {
+    let mut app = make(audit_pair());
+    let list = render(&mut app, 80, 24);
+    assert!(
+        list.contains("Manual only") && list.contains("Borrow the input"),
+        "{list}"
+    );
+    tap(&mut app, Key::Enter);
+    let manual = render(&mut app, 80, 24);
+    assert!(
+        manual.contains("new0") && !manual.contains("Preview apply"),
+        "{manual}"
+    );
+    tap(&mut app, Key::Char('a'));
+    assert!(app.worker.is_none() && app.apply_reason().is_some());
+    tap(&mut app, Key::Esc);
+    tap(&mut app, Key::Down);
+    assert_eq!(app.selected()["patch_id"], "first1");
+    tap(&mut app, Key::Char(' '));
+    tap(&mut app, Key::Char('I'));
+    assert_eq!(app.marks.len(), 1);
+    assert!(!app.guided());
+    tap(&mut app, Key::Char('C'));
+    tap(&mut app, Key::Char('I'));
+    assert!(app.guided());
+    assert_eq!(app.selected()["patch_id"], "first1");
+}
+
+#[test]
+fn a_refresh_keeps_the_exact_edit_even_when_a_test_blocks_it() {
+    let mut data = fixture(1);
+    let mut app = make(data.clone());
+    tap(&mut app, Key::Down);
+    tap(&mut app, Key::Enter);
+    let fixes = data["cases"][0]["fixes"].as_array_mut().unwrap();
+    fixes.swap(0, 1);
+    let v = &mut fixes[0];
+    v["number"] = Value::Null;
+    v["review_id"] = json!("r2");
+    v["tests"] = json!({"passed":8,"new_failures":1,"incomplete":false,
+       "new_failure_details":[{"name":"first_delivery"}]});
+    actions::annotate(v, true);
+    app.load(prepared(data.clone()));
+    assert!(app.showing_change());
+    assert_eq!(app.selected()["patch_id"], "second0");
+    let screen = render(&mut app, 80, 24);
+    assert!(
+        screen.contains("Blocked") && screen.contains("first_delivery"),
+        "{screen}"
+    );
+    assert!(!screen.contains("Preview apply"));
+    tap(&mut app, Key::Char('a'));
+    assert!(app.worker.is_none());
+    data["cases"][0]["fixes"][0]["patch_id"] = json!("different");
+    app.load(prepared(data));
+    assert_eq!(app.review, Review::Choices);
+}
+
+#[test]
+fn filtering_a_diff_to_diagnostics_preserves_navigation_and_cancellation() {
+    let mut data = fixture(4);
+    for i in [1, 3] {
+        data["cases"][i]["fixes"] = json!([]);
+    }
+    data["application"] = json!({"state":"stale"});
+    let mut app = make(data);
+    tap(&mut app, Key::Enter);
+    app.shortcut('F');
+    app.paste("package:server");
+    assert!(!app.showing_change());
+    tap(&mut app, Key::Esc);
+    assert!(app.showing_change());
+    assert_eq!(app.selected()["patch_id"], "first0");
+    app.search("package:server").unwrap();
+    let screen = render(&mut app, 80, 24);
+    for text in ["Filtered", "Read only", "No verified change", "Diagnostic"] {
+        assert!(screen.contains(text), "{screen}");
+    }
+    tap(&mut app, Key::Right);
+    assert_eq!(app.current()["id"], "case3");
+    tap(&mut app, Key::Enter);
+    assert!(render(&mut app, 80, 24).contains("Original compiler diagnostic"));
+    assert!(app.worker.is_none());
 }

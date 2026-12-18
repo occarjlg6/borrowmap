@@ -127,13 +127,13 @@ fn findings(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
 
 // Compress only known, generic advisories. A specific project or validation
 // warning must never be replaced by a less relevant canned explanation.
-fn risk(v: &Value) -> &str {
+pub(super) fn risk(v: &Value) -> &str {
     let text = v["summary_warning"]
         .as_str()
         .or_else(|| v["advisory"].as_str())
         .unwrap_or_default();
     match text {
-        "Private signature. A different method may be called, or unsafe code may require exclusive access. Review callers by hand." =>
+        summary::PRIVATE_SIGNATURE =>
             "May change which method runs.",
         "An implicit conversion, including From at a ? operator, may still allocate. Check the concrete types." =>
             "The conversion may still allocate.",
@@ -244,7 +244,7 @@ fn selector(f: &mut Frame, b: Rect, app: &App, t: Theme) -> u16 {
 // In a short terminal a list of source spans can fill the whole view
 // before the user sees the actual error. Anchor to rendered rows so
 // wrapping, split changes and expanded context all keep the target visible.
-fn initial_row(rows: &[Vec<Seg>], height: usize, patch: bool) -> usize {
+pub(super) fn initial_row(rows: &[Vec<Seg>], height: usize, patch: bool) -> usize {
     if rows.len() <= height {
         return 0;
     }

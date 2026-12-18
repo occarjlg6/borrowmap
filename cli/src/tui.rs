@@ -4,11 +4,13 @@ mod consent;
 mod detail;
 mod draw;
 mod explore;
+mod flow;
 mod guide;
 mod input;
 mod job;
 mod menu;
 mod state;
+mod summary;
 mod views;
 mod watch;
 
@@ -25,6 +27,7 @@ use crossterm::{
     event::{self, Event, KeyCode as Key, KeyEvent, KeyEventKind, KeyModifiers as Mods},
     execute, terminal as tty,
 };
+use flow::Review;
 use job::{Outcome, Prepared, Preview, Target, Task, Worker};
 use ratatui::{backend::CrosstermBackend, Terminal};
 use serde_json::Value;

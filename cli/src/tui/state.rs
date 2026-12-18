@@ -162,6 +162,7 @@ pub(super) struct App {
     pub quit: bool,
     pub saved: bool,
     pub consumed: Option<job::Change>,
+    pub review: Review,
     pub cursor: Cursor,
     pub hits: Vec<Hit>,
     pub query: String,
@@ -222,6 +223,7 @@ impl App {
             note: String::new(),
             disk_warning: None,
             consumed: None,
+            review: Review::Choices,
             hits: Vec::new(),
             marks: vec![],
             sort: Sort::Report,
@@ -557,7 +559,10 @@ impl App {
                 self.marks.clear();
                 self.consumed = Some(what);
                 self.undo = what == job::Change::Applied;
-                self.note = if what == job::Change::Applied {
+                self.note = if self.guided() {
+                    self.show_choices();
+                    String::new()
+                } else if what == job::Change::Applied {
                     "Applied · r check again   u undo last apply".into()
                 } else {
                     "Undone · r check again".into()
@@ -614,6 +619,8 @@ impl App {
         self.stored = std::mem::take(&mut p.views);
         let key = string(&self.current()["id"]).to_owned();
         let patch = string(&self.selected()["patch_id"]).to_owned();
+        let keep_diff =
+            self.review == Review::Change && self.consumed.is_none() && !patch.is_empty();
         let config = self.selected()["configuration"].clone();
         let package = string(&self.current()["package"]).to_owned();
         let had_marks = !self.marks.is_empty();
@@ -642,6 +649,9 @@ impl App {
             self.opt.audit = p.view.report["audit"] == true;
         }
         self.data = Some(p);
+        if self.report()["matrix"].is_object() {
+            self.review = Review::Inspector;
+        }
         self.hits.clear();
         self.trail.clear();
         self.cursor.row = 0;
@@ -684,6 +694,20 @@ impl App {
                 Pane::Findings
             };
         }
+        // A test run can renumber a fix or turn it into a manual suggestion.
+        // Stay in the diff only for the same finding and exact edit.
+        if self.review == Review::Change {
+            if keep_diff
+                && self.current()["id"] == key
+                && self.current()["package"] == package
+                && self.selected()["patch_id"] == patch
+                && self.selected()["configuration"] == config
+            {
+                self.open_change();
+            } else {
+                self.review = Review::Choices;
+            }
+        }
         if self.opt.gaps {
             self.gaps();
             self.opt.gaps = false;
@@ -692,6 +716,15 @@ impl App {
     pub fn choose_row(&mut self, row: usize) {
         self.cursor.row = row.min(self.hits.len().saturating_sub(1));
         self.cursor.fix = self.matches().first().copied().unwrap_or(0);
+        if self.review != Review::Inspector {
+            if let Some(&first) = self
+                .matches()
+                .iter()
+                .find(|i| self.fixes()[**i]["check"] == "ok")
+            {
+                self.cursor.fix = first;
+            }
+        }
         self.cursor.show_patch = self.report()["audit"] == true && !self.selected().is_null();
         self.cursor.scroll = [None; 4];
         self.cursor.x = [0; 4];
@@ -737,7 +770,10 @@ impl App {
             }
             self.choose_row(0);
         }
-        if self.cursor.pane != Pane::Findings
+        if self.showing_change() {
+            self.cursor.pane = Pane::Patch;
+            self.cursor.show_patch = true;
+        } else if self.cursor.pane != Pane::Findings
             && (keep.is_none() || (self.cursor.pane == Pane::Fixes && self.matches().len() < 2))
         {
             self.cursor.pane = self.inspector();

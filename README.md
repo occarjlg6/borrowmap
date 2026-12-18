@@ -1,14 +1,14 @@
 # BorrowMap
 
-**Find out why a Rust borrow lasts and compare fixes before you edit.** Run `cargo borrowmap` where you run `cargo check`. Choose a finding and use the Inspector to switch between its source and proposed change. Run your tests against the choices you care about, then preview, apply and undo from the terminal.
+**Compare Rust ownership fixes before you edit.** Run `cargo borrowmap` where you run `cargo check`. If a borrow fails, follow the highlighted lines and compare the costs of each fix. If the build passes, press `Enter` on **Review working code** to look for unnecessary copies and signatures that ask for more access than they use.
 
 **0.5.0 private preview** · Rust 1.89+ to build · no account or telemetry. Work only in a trusted checkout. Cargo can run build scripts and procedural macros. Tests can change data and contact services.
 
 [Five-minute exercise](cli/README.md#repair-a-moved-string) · [Terminal controls](cli/README.md#review-in-the-terminal) · [Filters and views](cli/README.md#search-filters-and-saved-views) · [All 44 projects](cli/README.md) · [Limitations](cli/README.md#limits-and-local-data)
 
-![BorrowMap in a terminal. The selected finding in checkout opens a proposed change in stock. The Inspector warns that the public signature could affect external callers.](docs/workspace-primary.png)
+![Three compiler-checked changes for a borrow in checkout. The selected choice copies the result. The alternative that reorders operations failed a test.](docs/guided-check.png)
 
-In the [three-crate example](cli/README.md#follow-a-borrow-across-crates), two choices compile. One copies a string. The other changes a library contract. A third reorders the work and fails a test. Press `d` to [compare them](docs/Terminal.md#compare-the-costs).
+In the [three-crate example](cli/README.md#follow-a-borrow-across-crates), run `cargo borrowmap --profile ci` to enable the affected feature. All three fixes compile. Press `t` and confirm to try them with the project’s tests. Reordering the operations fails `first_delivery`. The two remaining choices [trade a copy for a change to the public API](docs/Terminal.md#compare-the-costs).
 
 ## Try the private preview
 
@@ -33,7 +33,9 @@ cd ../borrowmap-practice/greeting
 cargo borrowmap --offline
 ```
 
-The first error is deliberate. The Inspector starts at the cause. Use the arrows in its choice selector to reach the third proposal. It changes the order of two messages. Use `e` to read the evidence, `Esc` to go back, `a` to preview an edit and `q` to quit. A preview never writes your source. See the [illustrated walkthrough](docs/Terminal.md). For an example without Python, run `cargo borrowmap --offline` in `cli/fixtures/store-workspace`.
+The error is deliberate. Use `↑` and `↓` to choose a change and `Enter` to read the diff. Which fix keeps the messages in order without copying the string? Press `Esc` to go back, `a` to preview an edit or `q` to quit. Only confirming the preview writes your source.
+
+For the full Inspector press `Tab`. Use `I` (Shift+I) to return to guided review or `Ctrl+P` to find any action. See the [illustrated walkthrough](docs/Terminal.md). For an example without Python, run `cargo borrowmap --offline` in `cli/fixtures/store-workspace`.
 
 | Goal | Command |
 | --- | --- |

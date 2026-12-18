@@ -158,9 +158,17 @@ fn main() {
     report = data / "latest.json"
     with Session(root, "--offline", size=(80, 24)) as ui:
         ui.wait(ALT)
-        ui.wait("Can apply")
+        ui.wait("View change")
+        ui.wait("E0382")
         assert report.exists() and not (data / "index.html").exists()
-        ui.send("jj")
+        ui.send("\r")
+        ui.wait("log_name(&user)")
+        assert main.read_bytes() == before
+        ui.back()
+        ui.wait("View change", 5)
+        ui.send("\t")
+        ui.wait("Inspector", 5)
+        ui.send("2jj")
         ui.wait("Read first")
         ui.wait('Runs println!')
         ui.send("a")
@@ -201,8 +209,8 @@ fn main() {
     print("PASS interactive check, compare, typed risk, resize, apply, undo and terminal restoration")
 
     with Session(root, "--offline", "--tui", NO_COLOR="1", BORROWMAP_UI="plain") as ui:
-        ui.wait("Can apply")
-        ui.send("a")
+        ui.wait("View change")
+        ui.send("\ra")
         ui.wait("y confirm")
         new = before + b"\n// saved by the editor\n"
         main.write_bytes(new)
@@ -322,7 +330,7 @@ fn main() {
         raise AssertionError(("refresh did not complete", ui.data[-300:]))
 
     with Session(root, "--offline", "--verify-tests") as ui:
-        ui.wait("Can apply")
+        ui.wait("View change")
         first = json.loads(report.read_text())
         assert first["invocation"]["tests"]
         ui.send("W")
@@ -366,7 +374,7 @@ fn main() {
     print("PASS Ctrl+C stops a live child, preserves previous report and restores terminal")
 
     with Session(root, "show", **env) as ui:
-        ui.wait("Can apply")
+        ui.wait("View change")
         ui.proc.send_signal(signal.SIGTERM)
         ui.done(130)
     print("PASS termination restores cursor, alternate screen and input settings")
@@ -374,7 +382,7 @@ fn main() {
     # Closing a terminal tab may deliver EOF without sending SIGHUP. In
     # particular there is no controlling terminal in this test session.
     with Session(root, "show", **env) as ui:
-        ui.wait("Can apply")
+        ui.wait("View change")
         ui.settle(.05)
         os.close(ui.master)
         ui.master = None
@@ -462,6 +470,70 @@ fn main() {
     print("PASS cancelling a second build preserves the previous matrix and an editor save")
 
 
+def guided_examples(base):
+    tutorial = Path(__file__).resolve().parents[1] / "tutorial.py"
+    examples = base / "examples"
+    subprocess.run([sys.executable, "-B", tutorial, examples], check=True, stdout=subprocess.PIPE)
+
+    root = examples / "stockroom"
+    report = root / "target/borrowmap/latest.json"
+    sources = {p: p.read_bytes() for p in root.glob("*/src/lib.rs")}
+    with Session(root, "--profile", "ci", "--offline", size=(94, 28)) as ui:
+        ui.wait("View change")
+        previous = report.read_bytes()
+        ui.send("t")
+        ui.wait("Run the project's tests?", 5)
+        assert report.read_bytes() == previous
+        ui.send("y")
+        ui.wait("1 failed", 120)
+        fixes = json.loads(report.read_bytes())["cases"][0]["fixes"]
+        assert [f["tests"]["passed"] for f in fixes[:2]] == [2, 2]
+        assert fixes[2]["tests"]["new_failures"] == 1 and not fixes[2].get("number")
+        ui.send("\033[B\033[B\r")
+        ui.wait("first_delivery", 5)
+        ui.send("q")
+        ui.done(1)
+        assert all(p.read_bytes() == before for p, before in sources.items())
+
+    root = examples / "audit"
+    lib = root / "src/lib.rs"
+    before = lib.read_bytes()
+    with Session(root, "--offline", size=(80, 24)) as ui:
+        ui.wait("Review working code")
+        ui.send("\r")
+        ui.wait("Switch to Audit?", 5)
+        ui.send("y")
+        ui.wait("Manual only")
+        ui.send("\033[B\r")
+        ui.wait("width(text: &String)", 5)
+        ui.send("a")
+        ui.wait("Inspect only", 5)
+        assert lib.read_bytes() == before
+        ui.back()
+        ui.wait("View change", 5)
+        ui.send("k\r")
+        # The footer reuses cells from "Enter". Wait for the diff status,
+        # since a terminal redraw only transmits cells that changed.
+        ui.wait("Can apply", 5)
+        ui.send("a")
+        ui.wait("y confirm")
+        assert lib.read_bytes() == before
+        ui.send("y")
+        ui.wait("Applied")
+        ui.wait("Check again", 5)
+        assert lib.read_bytes() == before.replace(b"name.clone()", b"name")
+        ui.send("u")
+        ui.wait("Undo last apply")
+        ui.send("y")
+        # "Undone" and "Applied" share an e at the same cell.
+        ui.wait("last apply.", 5)
+        ui.send("q")
+        ui.done(0)
+        assert b"Undone" in bytes(ui.data).split(LEAVE)[-1]
+        assert lib.read_bytes() == before
+    print("PASS guided comparison, blocked and manual review, confirmed apply and exact undo")
+
+
 def marked_edits(base):
     root = base / "two modules"
     (root / "src").mkdir(parents=True)
@@ -477,9 +549,11 @@ def marked_edits(base):
         file.write_bytes(original[file])
     report = root / "target/borrowmap/latest.json"
     with Session(root, "--offline", size=(126, 34)) as ui:
-        ui.wait("Can apply")
+        ui.wait("View change")
         token = json.loads(report.read_text())["report_id"]
-        ui.send(" j /path:src/warm.rs\ra")
+        ui.send("\t")
+        ui.wait("Findings", 5)
+        ui.send("1 j /path:src/warm.rs\ra")
         ui.wait("hidden by the current filter", 10)
         ui.wait("Type 1 2 then Enter", 5)
         ui.send("2\r")
@@ -503,7 +577,7 @@ def marked_edits(base):
     print("PASS marked edits outside the filter require exact IDs, recheck jointly and undo across files")
 
     with Session(root, "--offline", size=(126, 34)) as ui:
-        ui.wait("Can apply")
+        ui.wait("View change")
         first = json.loads(report.read_text())["report_id"]
         ui.send("a")
         ui.wait("y confirm")
@@ -541,7 +615,7 @@ def confirmations(base):
         return list((state / "borrowmap").glob("*.allow-" + suffix))
 
     with live() as ui:
-        ui.wait("Audit working code")
+        ui.wait("Review working code")
         ui.send("W")
         ui.wait("Shift+Y")
         ui.back()
@@ -554,7 +628,7 @@ def confirmations(base):
         ui.send("x")
         ui.wait("Switch to Check?")
         ui.send("y")
-        ui.wait("Audit working code", 12)
+        ui.wait("Review working code", 12)
         assert not saved("check")
         ui.send("t")
         ui.wait("Run the project's tests?")
@@ -565,7 +639,7 @@ def confirmations(base):
         ui.send("q")
         ui.done(0)
     with live() as ui:
-        ui.wait("Audit working code")
+        ui.wait("Review working code")
         ui.send("x")
         ui.wait("No confirmed audit findings", 12)
         assert b"Switch to Audit?" not in ui.data[ui.at:]
@@ -580,7 +654,7 @@ def confirmations(base):
     assert not list(root.rglob("*.allow-*"))
     for folder, args in [(other, []), (root, ["-F", "extra"])]:
         with live(folder, *args) as ui:
-            ui.wait("Audit working code")
+            ui.wait("Review working code")
             ui.send("x")
             ui.wait("Switch to Audit?", 10)
             ui.back()
@@ -589,7 +663,7 @@ def confirmations(base):
     with (root / "Cargo.toml").open("a") as out:
         out.write("changed=[]\n")
     with live() as ui:
-        ui.wait("Audit working code")
+        ui.wait("Review working code")
         ui.send("x")
         ui.wait("Switch to Audit?", 10)
         ui.back()
@@ -629,5 +703,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="borrowmap-pty-") as temp:
         base = Path(temp).resolve()
         main(base)
+        guided_examples(base)
         marked_edits(base)
         confirmations(base)

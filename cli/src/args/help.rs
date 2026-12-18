@@ -36,12 +36,18 @@ CI, unsupported terminals and explicit output formats use ordinary text or
 the requested format. Set BORROWMAP_UI=plain to opt out across projects.
 Use --tui to require the interface. It fails if the terminal is unsupported.
 
-Start in Findings or, for a single result, its Inspector. Check shows the
-cause first. Audit opens the patch. With several choices use the selector.
-Use Enter to inspect on narrow screens. Esc returns to the list.
+Check explains the borrow. If the build passes, choose Review working code
+with Enter to look for unnecessary copies and strict signatures. Use ↑↓ to
+choose a change, Enter to read the diff and Esc to return. Press t to test
+eligible changes across the Cargo selection. Filters only change the view.
+
+Tab opens advanced review, including rejected attempts. Feature comparisons
+start there. Uppercase shortcuts use Shift plus the letter.
 
   ↑↓ or j k              Move through findings or alternatives. Scroll a pane.
-  Tab / Shift+Tab        Switch Findings and Inspector. Also 1 and 2.
+  ←→                     Switch findings in the guided list.
+  I                      Toggle guided and advanced review.
+  Tab / Shift+Tab        In advanced review, switch panes. Also 1 and 2.
   Enter / Esc            Open or go back. Esc also clears an active filter.
   z / w / l              Maximize, wrap or toggle side by side (also |).
   p / s                  Patch or source. Also 4 and 3.
@@ -53,7 +59,8 @@ Use Enter to inspect on narrow screens. Esc returns to the list.
   g / S / v / V          Jump, sort, load a view or save a structured view.
   a / u                  Preview apply or undo. Review before confirming.
   Space / m / C          Mark fixes, review marks or clear the set.
-  T                      Browse test targets and failures by name or package.
+  T                      Browse recorded test targets and failures. In guided
+                         review without results, open the test prompt.
   W                      Watch saved Rust inputs. Never run tests on save.
   r / t / x              Refresh without tests, choose tests or switch modes.
   h / y / G              Export HTML, copy, inspect audit coverage gaps.

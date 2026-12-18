@@ -77,13 +77,16 @@ def exercise(base, binary):
     argv = [binary, "borrowmap", "--max-family", "0", "--offline"]
     start = time.monotonic()
     with Session(root, argv=argv, size=(120, 36), **env) as ui:
-        ui.wait("Findings", 180)
+        ui.wait("No verified change", 180)
         first = json.loads(report.read_bytes())
         assert len(first["cases"]) == COUNT
         assert not any(c["fixes"] for c in first["cases"])
         print(f"{COUNT} diagnostics, {report.stat().st_size} bytes, first frame "
               f"{time.monotonic() - start:.3f}s", flush=True)
-        ui.send("W")
+        # Measure the same two-pane navigation as earlier releases.
+        ui.send("\t")
+        ui.wait("Inspector", 5)
+        ui.send("1W")
         ui.wait("start watch")
         ui.send("y")
         ui.wait("cancel", 5)
@@ -137,7 +140,7 @@ def exercise(base, binary):
         assert main.read_text() == source(16)
     # A fresh job must handle cancellation while rendering an older report.
     with Session(root, argv=argv, size=(120, 36), **env) as ui:
-        ui.wait("Findings", 180)
+        ui.wait("No verified change", 180)
         before = report.read_bytes()
         ui.send("r")
         ui.wait("cancel", 5)

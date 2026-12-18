@@ -1,9 +1,11 @@
 //! One idea per screen. A result says what happened and offers the next step
 //! as a menu. A list shows a title and one quiet line per row. Details stay
 //! one key away, and every dialog is sized to what it has to say.
+mod guided;
 mod progress;
 mod reader;
 mod review;
+mod snippet;
 use super::*;
 use detail::{COLUMN, DIM, SEP};
 use ratatui::{
@@ -608,18 +610,22 @@ pub(super) fn draw(f: &mut Frame, app: &mut App) {
         reader::draw(f, reader, t);
         return;
     }
-    let (header, rest) = split_y(area, 2);
-    let (body, footer) = split_y(rest, rest.height - 1);
-    header_rows(f, header, app, t);
-    app.page = body.height.saturating_sub(4).max(1) as usize;
-    if app.data.is_none() {
-        progress(f, body, app, t);
-    } else if app.hits.is_empty() {
-        outcome(f, body, app, t);
+    if app.guided() {
+        guided::draw(f, area, app, t);
     } else {
-        review::draw(f, body, app, t);
+        let (header, rest) = split_y(area, 2);
+        let (body, footer) = split_y(rest, rest.height - 1);
+        header_rows(f, header, app, t);
+        app.page = body.height.saturating_sub(4).max(1) as usize;
+        if app.data.is_none() {
+            progress(f, body, app, t);
+        } else if app.hits.is_empty() {
+            outcome(f, body, app, t);
+        } else {
+            review::draw(f, body, app, t);
+        }
+        footer_rows(f, footer, app, t);
     }
-    footer_rows(f, footer, app, t);
     if app.dialog.is_some() || app.help {
         recede(f, area);
         sheet(f, area, app, t);
@@ -835,7 +841,10 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         || !app.query.is_empty()
         || (!app.hits.is_empty() && app.cursor.pane != Pane::Findings);
     let mut end = vec![];
-    if width >= 70 {
+    if width >= 70 && app.can_guide() {
+        end.push(("I", "guided"));
+    }
+    if width >= 84 || (width >= 70 && !app.can_guide()) {
         end.push(("Ctrl+P", "actions"));
     }
     if back {
@@ -1141,7 +1150,9 @@ const HELP: &str = "› Start here
   Ctrl+C   Cancel running work
 
 › Inspect
-  Tab      Next pane · Shift+Tab back
+  Tab      Open inspector / switch panes
+  I        Guided review / inspector
+  ←→       Change finding in guided review
   1 2      Findings, Inspector
   3 4      Source, patch
   L or ?   Keyboard help

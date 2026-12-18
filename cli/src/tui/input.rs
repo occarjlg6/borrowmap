@@ -89,6 +89,9 @@ impl App {
             return;
         }
         self.note.clear();
+        if self.guided_key(k.code) {
+            return;
+        }
         // With nothing to review, the arrows walk the menu of next steps.
         let actions = self.actions();
         if let Some(last) = actions.len().checked_sub(1) {
@@ -200,9 +203,11 @@ impl App {
             } else {
                 self.close();
             }
+        } else if self.guided() && self.showing_change() {
+            self.show_choices();
         } else if self.cursor.zoom {
             self.cursor.zoom = false;
-        } else if !self.hits.is_empty() && self.cursor.pane != Pane::Findings {
+        } else if !self.guided() && !self.hits.is_empty() && self.cursor.pane != Pane::Findings {
             let (last, patch) = self
                 .trail
                 .pop()
@@ -220,6 +225,8 @@ impl App {
             self.note = "Filters cleared.".into();
         } else if let Some(w) = &self.worker {
             w.run.cancel();
+        } else if self.review == Review::Inspector && self.can_guide() {
+            self.show_choices();
         } else {
             self.cursor.pane = Pane::Findings;
             self.note = "q quits   L shows shortcuts".into();
@@ -361,7 +368,11 @@ impl App {
                 let fix = if *second { *right } else { *left };
                 self.choose_fix(fix);
                 self.close();
-                self.focus(Pane::Fixes);
+                if self.guided() {
+                    self.open_change();
+                } else {
+                    self.focus(Pane::Fixes);
+                }
             }
             Key::Up | Key::Down | Key::Char('j' | 'k') if alts.len() > 2 => {
                 let (curr, other) = if *second {
@@ -544,7 +555,11 @@ impl App {
             if self.locked().is_some() || self.selected().is_null() {
                 self.note = why.to_owned();
             } else {
-                self.focus(Pane::Patch);
+                if self.guided() {
+                    self.open_change();
+                } else {
+                    self.focus(Pane::Patch);
+                }
                 self.note = if self.selected()["review_id"].is_string() {
                     "Inspect only · e why   y copy"
                 } else {
@@ -667,6 +682,42 @@ impl App {
         if self.data.is_none() {
             self.note = "Waiting for analysis · Ctrl+C cancel   q quit".into();
             return;
+        }
+        if c == 'I' {
+            if self.guided() {
+                self.open_inspector();
+            } else if self.can_guide() {
+                self.show_choices();
+            } else if !self.marks.is_empty() {
+                self.note = "C clears marks before returning to guided review.".into();
+            }
+            return;
+        }
+        // Commands that act on a particular pane expose that pane. The same
+        // dispatch is used by Ctrl+P and the direct keys.
+        if self.guided()
+            && matches!(
+                c,
+                '1'..='4'
+                    | 's'
+                    | 'p'
+                    | 'z'
+                    | 'w'
+                    | '|'
+                    | 'l'
+                    | 'c'
+                    | '['
+                    | ']'
+                    | 'n'
+                    | 'N'
+                    | '<'
+                    | '>'
+                    | 'B'
+                    | 'D'
+                    | ' '
+            )
+        {
+            self.open_inspector();
         }
         match c {
             '1'..='4' => self.focus(Pane::ALL[c as usize - '1' as usize]),

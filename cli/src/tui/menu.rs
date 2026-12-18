@@ -16,6 +16,7 @@ fn safe_copy(what: &str, value: &str) -> bool {
 const COMMANDS: &[(char, &str)] = &[
     ('1', "Browse findings"),
     ('2', "Inspect selected finding"),
+    ('I', "Switch guided review / advanced inspector"),
     ('s', "Inspect source"),
     ('p', "Inspect patch"),
     ('d', "Compare fixes"),
@@ -84,6 +85,7 @@ impl App {
             Prompt::Commands => {
                 for &(key, title) in COMMANDS {
                     let title = match key {
+                        'I' if !self.can_guide() => continue,
                         'a' if self.apply_reason().is_some() => continue,
                         'a' if !self.marks.is_empty() => "Preview apply marked edits",
                         _ => title,
@@ -305,6 +307,7 @@ impl App {
                 {
                     self.choose_row(pos);
                     self.choose_fix(ix);
+                    self.open_inspector();
                     self.focus(Pane::Fixes);
                     return true;
                 }
@@ -319,6 +322,7 @@ impl App {
                 );
                 if key.to_lowercase().contains(&pattern) {
                     self.choose_row(pos);
+                    self.open_inspector();
                     self.focus(Pane::Source);
                     return true;
                 }

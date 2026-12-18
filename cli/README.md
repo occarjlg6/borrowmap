@@ -1,6 +1,6 @@
 # BorrowMap
 
-**Find out why a borrow lasts, compare fixes, and check the one you want before editing.** Run `cargo borrowmap` where `cargo check` fails. It uses your installed Rust compiler, tries changes in a private copy of the workspace, and shows the diff, the packages checked and the trade-offs. You choose whether to apply anything.
+**Compare fixes for Rust ownership errors or review working code.** BorrowMap uses your installed compiler to try changes in a private copy of the workspace. You can compare the costs, read each diff and run the project's tests before deciding what to edit.
 
 **0.5 private preview.** Start in a trusted Cargo project. Save your files and run
 
@@ -8,7 +8,9 @@
 cargo borrowmap
 ```
 
-The interactive terminal opens on the first finding. With one finding, the first proposed change is already selected. **Press `↓` to compare choices, `e` for evidence and `a` to see an apply preview.** No source changes until you confirm. `Esc` takes you back, `?` lists keys and `q` quits the main screen. Try the [five-minute exercise](#repair-a-moved-string) or the [terminal guide](#review-in-the-terminal).
+If a borrow fails, read the highlighted lines. If the build passes, press `Enter` on **Review working code** to look for unnecessary copies and borrowing restrictions.
+
+**Use `↑` and `↓` to choose a change, `Enter` to see the diff and `Esc` to return.** Press `t` to set up tests or `a` to preview an eligible edit. Each asks for confirmation. Try the [five-minute exercise](#repair-a-moved-string) or the [terminal guide](#review-in-the-terminal).
 
 | Task | Command |
 | --- | --- |
@@ -125,10 +127,10 @@ cargo borrowmap --offline
 
 `log_name(user)` transfers ownership of the `String`. The next line still needs it. In the terminal, try this before writing anything.
 
-1. Press `s`. Find the creation on line 6, move on line 7 and rejected read on line 8. `c` adds surrounding lines. `o` opens the compiler message. Press `Esc` to close it.
-2. Press `2` to focus the choice selector in the **Inspector**. Select the borrow with the arrows. Press `d`. Compare the changed helper and caller with the extra copy in the clone alternative. `Esc` closes comparison.
-3. Highlight **Use the value before moving it**. Read the warning in the patch or press `e`. It would print `done` **before** `logging`. This is why the result says **Read first**, even though the compiler accepted the edit.
-4. Return to the first choice. Press `a` and read both hunks. Press `Esc` to cancel the preview and `q` to return to your shell. The rest of the exercise uses the same saved report.
+1. Follow the highlighted lines. The string is created on line 6, moved on line 7 and needed again on line 8.
+2. Use `↑` and `↓` to choose the change that moves the last print earlier. Press `Enter`. The diff puts `done` **before** `logging`. That changes the output even though the code compiles. Press `Esc` to return.
+3. Choose the change that lets `log_name` borrow the string. Press `Enter` and check both edits. The helper takes `&str` and its caller passes `&user`. This preserves output order and avoids a clone.
+4. Press `a` to preview applying it. Press `Esc` to cancel the preview and `q` to return to your shell. The rest of the exercise uses the same saved report.
 
 To do the whole repair in the terminal UI instead, confirm that first preview with `y`, press `r` to recheck and use `u` to preview undo. Skip the shell apply below if you already applied the fix.
 
@@ -216,17 +218,17 @@ Undo can preserve an unrelated edit, such as a comment appended to the file. It 
 
 ## Review in the terminal
 
-Press `L` or `?` for keys or **`H` (Shift+H)** for the full offline guide. The guide opens at a topic for your selection. `Ctrl+P` also offers **Open full guide**. Use `Tab` for contents, `F` or `/` to search across the crate guide and Cargo help, and `Enter` to open a result. Press `n` or `N` for the next or previous match. Scroll with the arrows or Page Up and Page Down. Use `←` and `→` to change topic. `Esc` backs out one level. In a text field, `H` is ordinary text.
+**Guided review.** In Check, use `←` and `→` to switch findings. In Audit, browse suggested improvements across the project. Use `↑` and `↓` to select a change, `Enter` to read its diff and `Esc` to go back. Press `e` for evidence. If there is no verified change, read the guidance and use `o` for the compiler diagnostic.
 
-Press `b` while reading to open the same manual in your browser. This writes one HTML file for this version to the BorrowMap user state directory. It contains no workspace data, scripts or external resources. Reading inside the terminal requires no file export, browser, network or Cargo command.
+**After a clean check**, verify which packages and features ran. If the build you meant to check differs, [match its Cargo options](#match-your-cargo-check) first. Otherwise, press `Enter` on **Review working code** to start an [audit](#audit-a-clean-build). You can also switch between Check and Audit with `x`.
 
-**Findings** lists one item per issue. The description and location move together. `1 of 2` means the first of two findings. Press Enter to inspect it. With a single finding you start in the **Inspector**. Use Tab to switch focus and Esc to go back. The `▸` marks the focused pane. Below 78 columns you see one pane at a time. The minimum size is 44 × 11.
-
-**Check** opens at the cause. **Audit** opens at the proposed change. Press `s` for source, `p` for the patch, `c` for context and `e` for evidence. With several choices, `2` focuses the selector. Use the arrows to compare proposals in place and Enter to scroll the patch. The count includes rejected attempts. Only a numbered patch can be applied. If there is no change to try, read the guidance and press `o` for the diagnostic.
+**More detail.** Press `Tab` to open the advanced review or `I` (Shift+I) to switch between views. Feature comparisons start in the advanced view. While edits are marked, apply them or clear the marks with `C` before returning to guided review. **Findings** groups the alternatives by issue. The **Inspector** includes rejected attempts. Use `Tab` to switch panes, `s` for source, `p` for patch and `c` for context. Below 78 columns one pane is visible at a time. The minimum size is 44 × 11.
 
 **During work**, the bottom line shows the current stage. A moving indicator means the total is unknown. A bar counts completed patches, test passes or builds. A time estimate appears only for a steady sequence of comparable trials. It covers that stage alone. Press Ctrl+C to cancel. The top row shows the mode of the displayed result until fresh results arrive.
 
-**A run with nothing to list ends on a short result screen.** It says what happened in one line, names what the run did not cover and offers the next steps as a list. After a clean check the first choice is **Audit working code**. Move with the arrows and press Enter, or press the key shown beside a choice.
+**Help.** Press `L` or `?` for keys, `Ctrl+P` for searchable actions and `H` (Shift+H) for the full offline guide. The guide opens at a topic for your selection. Use `Tab` for contents, `F` or `/` to search across the crate guide and Cargo help, and `Enter` to open a result. Press `n` or `N` for the next or previous match. Scroll with the arrows or Page Up and Page Down. Use `←` and `→` to change topic. `Esc` backs out one level.
+
+Press `b` while reading to open the same manual in your browser. This writes one HTML file for this version to the BorrowMap user state directory. It contains no workspace data, scripts or external resources. Reading inside the terminal requires no file export, browser, network or Cargo command.
 
 **Choose your entry point.**
 
@@ -249,7 +251,7 @@ Start with `L` for keys or `Ctrl+P` and type part of an action, such as `compare
 | Look up a key, command or label | `L` or `?` for keys, `H` for the offline guide. Inside the guide press `F` to search or `b` for the browser. |
 | Review storage | `K` shows the trial cache. Press `c` to preview cleanup or `Esc` to leave it alone. |
 | Move through a list or scroll | `↑` and `↓`, or `k` and `j`. Use Page Up, Page Down, Home and End for distance. |
-| Switch panes | Tab or Shift+Tab switches between Findings (`1`) and Inspector (`2`). `3` and `4` open source and patch. Use `g` for an ID. |
+| Switch views | `I` toggles guided and advanced review. `Tab` opens advanced review, then switches between Findings (`1`) and Inspector (`2`). `3` and `4` open source and patch. |
 | Follow the selection | Enter opens the next detail. `Esc` closes one level, restores a maximized pane, clears an active query or goes back. |
 | See original lines | `s` opens source, `c` toggles context, `n` and `N` move forward and back through locations, `o` shows rustc's message. |
 | Read the change | `p` opens the patch. `n` and `N` move forward and back through hunks (also `]` and `[`). Lowercase `l` switches to side by side (also the vertical bar). A split needs 68 columns. |
@@ -265,7 +267,7 @@ Start with `L` for keys or `Ctrl+P` and type part of an action, such as `compare
 
 Try this on the [three-crate stockroom project](#follow-a-borrow-across-crates). From its root run `cargo borrowmap --profile ci`. Press `i` to check package selection, then `Esc`. Press `b` and select `checkout`. Press `s` and step through the evidence with `n`. Compare a local edit with a library change using `d`. Inspect the checked consumers and API risk with `e` before choosing.
 
-Press `t` to see the proposed test command. Use Tab to cycle through selected, affected and workspace scope. Press `i` in this prompt for unit tests only. Press `y` only when the project and its services are safe to exercise. The result replaces the previous report. `T` opens a searchable list of recorded test targets and failures. Press Enter for detail and `Esc` to go back to the same search.
+Press `t` to see the proposed test command. **Filters only narrow the display.** A fresh run checks eligible changes across the Cargo selection. Use Tab to cycle through selected, affected and workspace scope. Press `i` in this prompt for unit tests only. Press `y` only when the project and its services are safe to exercise. The result replaces the previous report. With results available, `T` opens a searchable list of recorded test targets and failures. Press Enter for detail and `Esc` to go back to the same search. In guided review without results, `T` also offers to set up tests.
 
 **The proposed pass count is an upper bound on executions.** Cargo may start a harness containing zero tests. `No tests ran` means there was no passing test evidence for that selection. `Tests not requested` means execution was off. A failing test without a comparable baseline cannot establish a regression. Check [test coverage and exclusions](#decide-which-tests-can-run).
 
@@ -357,10 +359,12 @@ Use the light or dark mode button to switch themes. The page URL remembers the s
 | Result | What it establishes |
 | --- | --- |
 | Can apply | A lower-risk option. Copies, destructors and user-defined methods still deserve review. |
-| Read first | A numbered choice can affect publicly visible types, order, locking or panic conditions. Read the full diff. |
-| Review only (Manual review in the Inspector) | There is no apply number. Examples include an incomplete test comparison, a new failure or an advisory API suggestion. |
+| Read first / Review risk | A numbered choice can affect publicly visible types, order, locking or panic conditions. Read the full diff. |
+| Manual only | Review callers by hand. BorrowMap can show the diff but cannot apply this suggestion. |
+| Blocked | Inspect test failures or missing coverage with `e`. BorrowMap cannot apply this edit. |
+| Review only (Manual review in the Inspector) | The report groups manual and blocked changes under review IDs. There is no apply number. |
 | Not offered / Other attempts | An edit may have exposed a related error, failed a compiler trial or lacked evidence. Read the reason. |
-| No verified fix (terminal) or No verified repair (HTML) | The bounded search did not produce an applicable edit. Use the source evidence and guidance to make a manual change. |
+| No verified change, No verified fix or No verified repair | The bounded search did not produce an applicable edit. Use the source evidence and guidance to make a manual change. |
 
 A successful compiler trial means **the targeted diagnostic disappeared without a newly observed error in the checked scope**. This says nothing conclusive about output, performance or callers outside that scope.
 
@@ -1707,7 +1711,7 @@ fn label_round_trip() {
 }
 ```
 
-Run these in `audit`. The build already works.
+In `audit`, run `cargo borrowmap --offline` and press `Enter` on **Review working code** after the check passes. To run Audit directly and then include public APIs and tests, try these commands.
 
 ```sh
 cargo check --offline
