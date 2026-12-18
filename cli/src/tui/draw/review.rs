@@ -71,7 +71,11 @@ fn findings(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
     }
     let b = inside(f, r, &title, active, t);
     let roomy = count.saturating_mul(5) <= b.height as usize;
-    let stride = if roomy {
+    // With room to spare, each finding also says what BorrowMap has for it.
+    let outlook = count.saturating_mul(6) <= b.height as usize && app.locked().is_none();
+    let stride = if outlook {
+        6
+    } else if roomy {
         5
     } else if count.saturating_mul(3) <= b.height as usize {
         3
@@ -122,6 +126,27 @@ fn findings(f: &mut Frame, r: Rect, app: &mut App, t: Theme) {
             line(f, b, y, &format!("  {function}"), second);
         }
         line(f, b, y + 1, &format!("  {path}"), second);
+        if outlook {
+            let fixes = app.hits[index]
+                .fixes
+                .iter()
+                .map(|i| &c["fixes"][*i])
+                .collect::<Vec<_>>();
+            let ready = fixes.iter().filter(|v| Target::from(v).is_some()).count();
+            let hand = fixes.iter().any(|v| detail::by_hand(v));
+            let stopped = fixes.iter().any(|v| actions::tests_block(&v["tests"]));
+            let (style, text) = match ready {
+                0 if hand => (t.warn, "  ! to do by hand".to_owned()),
+                0 if stopped => (t.warn, "  ! no fix passes the tests".to_owned()),
+                0 => (t.muted, "  no fix found".to_owned()),
+                _ if c["kind"] == "audit" => (t.plus, "  ✓ ready to apply".to_owned()),
+                1 => (t.plus, "  ✓ 1 fix ready".to_owned()),
+                n => (t.plus, format!("  ✓ {n} fixes ready")),
+            };
+            // The selected row keeps one highlight. Its outlook stays calm.
+            let style = if selected && active { second } else { style };
+            line(f, b, y + 2, &text, style);
+        }
     }
 }
 
@@ -131,6 +156,10 @@ fn risk(v: &Value) -> &str {
     let text = v["summary_warning"]
         .as_str()
         .or_else(|| v["advisory"].as_str())
+        // The verdict line already says what the tests found.
+        .filter(|text| {
+            !actions::tests_block(&v["tests"]) || Some(*text) != v["tests_label"].as_str()
+        })
         .unwrap_or_default();
     match text {
         "Private signature. A different method may be called, or unsafe code may require exclusive access. Review callers by hand." =>
@@ -161,8 +190,14 @@ fn selector(f: &mut Frame, b: Rect, app: &App, t: Theme) -> u16 {
                 .iter()
                 .position(|&i| i == app.cursor.fix)
                 .unwrap_or_default();
-            let name = if matrix.is_empty() { "Choice" } else { "Build" };
-            let counter = format!("{name} {}/{}", at + 1, choices.len());
+            let name = if !matrix.is_empty() {
+                "Build"
+            } else if audit {
+                "Option"
+            } else {
+                "Fix"
+            };
+            let counter = format!("{name} {} of {}", at + 1, choices.len());
             spans.push((
                 if focus { t.active } else { t.accent },
                 format!(" ‹ {counter} › "),
@@ -192,24 +227,36 @@ fn selector(f: &mut Frame, b: Rect, app: &App, t: Theme) -> u16 {
         evidence.push((t.title, format!("{mark}{id}  ")));
     }
     let label = detail::label(app, choice);
-    let label = if label == "Review only" {
-        "Manual review"
-    } else {
-        label
-    };
     let locked = app.locked().is_some();
     let style = if locked { t.warn } else { t.permission(choice) };
     evidence.push((style, label.into()));
-    let proof = detail::remark(choice);
-    let status = if proof.is_empty() {
-        choice["compiler_proof"]
-            .as_str()
-            .unwrap_or(string(&choice["proof"]))
-    } else {
-        &proof
-    };
-    if !status.is_empty() {
-        evidence.push((t.base, format!(" · {status}")));
+    // The verdict in a glance: does it compile, and do the tests pass.
+    let mut chips = vec![
+        detail::compile_chip(choice),
+        detail::test_chip(app.report(), choice),
+    ];
+    let needed = span_width(&evidence)
+        + chips
+            .iter()
+            .filter(|(_, text)| !text.is_empty())
+            .map(|(_, text)| 3 + text.width())
+            .sum::<usize>();
+    if needed > b.width as usize && chips[0].0 == detail::Tone::Good && !chips[1].1.is_empty() {
+        // In a narrow pane the tests outrank a tick that the label implies.
+        chips.remove(0);
+    }
+    for (tone, text) in chips {
+        if text.is_empty() {
+            continue;
+        }
+        let style = match tone {
+            detail::Tone::Good => t.plus,
+            detail::Tone::Quiet => t.muted,
+            detail::Tone::Warn => t.warn,
+            detail::Tone::Bad => t.alert,
+        };
+        evidence.push((t.muted, " · ".to_owned()));
+        evidence.push((style, text));
     }
     let warning = clean(risk(choice));
     let inline = !warning.is_empty()
@@ -290,7 +337,7 @@ fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme, alone: bool) {
         let guidance = c["guidance"]
             .as_str()
             .filter(|s| !s.is_empty())
-            .unwrap_or("No verified fix. Press o for the original diagnostic.");
+            .unwrap_or("No fix passed the compiler check. Press o for the full compiler message.");
         for l in wrap_row(&clean(guidance), b.width as usize).iter().take(2) {
             line(f, b, y, l, t.warn);
             y += 1;
@@ -315,7 +362,7 @@ fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme, alone: bool) {
             lines.push(format!("! {}", string(&v["error"])));
         }
         if lines.is_empty() {
-            lines.push("No patch recorded. Press e for evidence.".into());
+            lines.push("No patch recorded. Press e to see why.".into());
         }
         (lines, Flow::Diff, 3)
     } else {
@@ -345,69 +392,79 @@ fn inspector(f: &mut Frame, r: Rect, app: &mut App, t: Theme, alone: bool) {
     app.viewport = (pos, x);
 }
 
+/// The Enter action leads, because Enter is the way forward. Then the two
+/// keys that answer "what is this" and "is it tested". The rest fit if they can.
 pub(super) fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
+    let fix = !app.selected().is_null();
+    let can = app.apply_reason().is_none();
+    let marked = !app.marks.is_empty();
+    let matrix = app.report()["matrix"].is_object();
+    let forward = if !fix {
+        "compiler message"
+    } else if can && marked {
+        "apply marked"
+    } else if can && app.current()["kind"] == "audit" {
+        "apply this change"
+    } else if can {
+        "apply this fix"
+    } else {
+        "what to do"
+    };
     let mut pairs = match app.cursor.pane {
-        Pane::Findings => vec![("↑↓", "choose"), ("Enter", "inspect"), ("f", "filter")],
+        Pane::Findings => vec![("↑↓", "choose"), ("Enter", "open")],
         Pane::Fixes => vec![
-            (
-                "↑↓",
-                if app.report()["matrix"].is_object() {
-                    "build"
-                } else {
-                    "choice"
-                },
-            ),
             (
                 "Enter",
                 if app.cursor.show_patch {
-                    "scroll"
+                    forward
                 } else {
-                    "patch"
+                    "see the fix"
                 },
             ),
+            ("↑↓", if matrix { "build" } else { "other fixes" }),
         ],
-        Pane::Source if app.selected().is_null() => vec![("o", "diagnostic"), ("c", "context")],
-        Pane::Source => vec![("p", "patch"), ("c", "context")],
-        Pane::Patch => vec![("s", "source"), ("c", "context")],
+        Pane::Source if !fix => vec![("Enter", forward), ("↑↓", "scroll")],
+        Pane::Source => vec![("Enter", "see the fix"), ("↑↓", "scroll")],
+        Pane::Patch => vec![("Enter", forward), ("↑↓", "scroll")],
     };
-    if !app.marks.is_empty() {
+    if fix {
+        pairs.push(("e", "explain"));
+    }
+    if marked && can && app.cursor.pane == Pane::Findings {
+        // Enter opens a finding here, so the marked set needs its own key.
+        pairs.push(("a", "apply marked"));
+    }
+    pairs.push(("t", "tests"));
+    if marked {
         pairs.push(("m", "marked"));
     }
-    if app.apply_reason().is_none() {
-        pairs.push((
-            "a",
-            if app.marks.is_empty() {
-                "preview"
-            } else {
-                "preview marked"
-            },
-        ));
-    } else if !app.selected().is_null() {
-        pairs.extend([("e", "why"), ("y", "copy")]);
+    if fix && !can && app.locked().is_none() {
+        pairs.push(("y", "copy"));
     }
     if app.matches().len() > 1 {
         pairs.push(("d", "compare"));
     }
-    if app.report()["matrix"].is_object() {
-        pairs.insert(0, ("M", "builds"));
+    if matrix {
+        pairs.push(("M", "builds"));
     }
     if app.cursor.pane == Pane::Patch {
         pairs.push(("l", if app.split { "unified" } else { "side by side" }));
         pairs.push(("n", "next change"));
     }
-    if app.cursor.pane == Pane::Fixes && app.cursor.show_patch {
-        pairs.push(("s", "source"));
-    }
-    if app.apply_reason().is_none() {
-        pairs.push(("e", "evidence"));
-    }
     if app.cursor.pane != Pane::Findings {
+        pairs.push(("c", "context"));
+        pairs.push((
+            if app.cursor.show_patch { "s" } else { "p" },
+            if app.cursor.show_patch {
+                "source"
+            } else {
+                "patch"
+            },
+        ));
+    }
+    // A short list needs no filter. The key still works.
+    if app.hits.len() > 8 || !app.query.is_empty() {
         pairs.push(("f", "filter"));
     }
-    pairs.push(if app.report()["tests"].is_object() {
-        ("T", "tests")
-    } else {
-        ("t", "run tests")
-    });
     pairs
 }

@@ -929,7 +929,10 @@ impl Lab<'_> {
                 name(&job.fix["error"])
             ));
         }
-        if self.opt.tests {
+        // The full-screen review offers a fix on the compiler's word while
+        // other errors still stop the build. No test can run on those yet.
+        let waits = self.opt.lazy_tests && job.fix["remaining"].as_u64().unwrap_or_default() > 0;
+        if self.opt.tests && !waits {
             let after = self.with_edits(&job.c, |ctx| {
                 testing::run(
                     ctx,

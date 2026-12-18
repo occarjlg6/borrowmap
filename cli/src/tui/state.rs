@@ -126,6 +126,17 @@ pub(super) enum Dialog {
     },
     Confirm(Preview),
     Consent(Box<Options>),
+    /// What the selected fix is, whether it is safe and what to do next.
+    /// `more` adds every recorded detail under the short answer.
+    Why {
+        more: bool,
+    },
+    /// Results and settings for the project's tests. `options` shows which
+    /// tests run, with `opt` holding the choices before they are started.
+    Tests {
+        opt: Box<Options>,
+        options: bool,
+    },
 }
 /// One row of the menu shown when there is nothing to review. `key` is the
 /// shortcut that does the same thing from any other screen.
@@ -191,6 +202,17 @@ pub(super) struct App {
     pub watch: Option<watch::Watch>,
     pub menu: usize,
     pub undo: bool,
+    /// The person's choice for the next run. A watch refresh and a saved
+    /// report can show a result without tests and leave this alone.
+    pub tests_on: bool,
+    /// A run to start once the cancelled one has stopped.
+    pub restart: Option<Box<Options>>,
+    /// How far the running check has come: 1 check, 2 try fixes, 3 test.
+    pub step: u8,
+    /// The running check follows an edit. The app started it, nobody asked.
+    pub follow: bool,
+    /// The last change this session made to the files, kept across checks.
+    pub edited: Option<job::Change>,
 }
 impl App {
     pub fn new(start: &Path, opt: Options) -> Self {
@@ -211,6 +233,11 @@ impl App {
             project: display_name(start),
             scope: args::command("cargo check", &opt.flags),
             query: opt.filter.clone().unwrap_or_default(),
+            tests_on: opt.tests,
+            restart: None,
+            step: 1,
+            follow: false,
+            edited: None,
             opt,
             worker: None,
             data: None,
@@ -282,7 +309,11 @@ impl App {
         }
         let matrix = report["matrix"].is_object();
         if !matrix && detail::test_warning(report).is_some() {
-            add('T', "Inspect tests", "See test targets and failures");
+            add(
+                't',
+                "Look at the tests",
+                "See which tests failed or did not finish",
+            );
         }
         if self.opt.audit {
             if matrix {
@@ -318,7 +349,11 @@ impl App {
         if self.watch.is_some() {
             add('W', "Stop watching", "");
         } else if !matrix && !self.opt.matrix && !self.saved {
-            add('W', "Watch for changes", "Recheck on save without tests");
+            add(
+                'W',
+                "Watch for changes",
+                "Check again on every save, without tests",
+            );
         }
         if self.undo {
             add('u', "Undo the last fix", undo);
@@ -379,10 +414,21 @@ impl App {
             Some(warning) => format!("{description} · {warning}"),
             None => description,
         };
-        Some(format!(
-            "{description} · cargo borrowmap show --report {}{suffix}",
-            self.id()
-        ))
+        // A check that followed an edit replaced the result on screen. The
+        // way back from that edit still belongs on the last line.
+        Some(match self.edited {
+            Some(job::Change::Applied) if self.undo => format!(
+                "Applied · {description} · preview the way back with cargo borrowmap undo --dry-run{suffix}"
+            ),
+            Some(job::Change::Undone) => format!(
+                "Undone · {description} · cargo borrowmap show --report {}{suffix}",
+                self.id()
+            ),
+            _ => format!(
+                "{description} · cargo borrowmap show --report {}{suffix}",
+                self.id()
+            ),
+        })
     }
     pub fn root(&self) -> &Path {
         self.data.as_ref().map_or(&self.start, |p| &p.view.root)
@@ -431,11 +477,11 @@ impl App {
             Some("Workspace changed. Waiting for a fresh check.")
         } else if let Some(change) = self.consumed {
             Some(match change {
-                job::Change::Applied => "Applied · snapshot is read only. Press r to check again.",
-                job::Change::Undone => "Undone · snapshot is read only. Press r to check again.",
+                job::Change::Applied => "Applied · r checks again",
+                job::Change::Undone => "Undone · r checks again",
             })
         } else if self.report()["application"].is_object() {
-            Some("Read-only snapshot. Press r for a fresh check.")
+            Some("Read only · r checks again")
         } else {
             None
         }
@@ -453,10 +499,40 @@ impl App {
                 f["advisory"]
                     .as_str()
                     .or_else(|| self.current()["guidance"].as_str())
-                    .unwrap_or("This edit is not available. Press e for evidence."),
+                    .unwrap_or("BorrowMap cannot apply this one. Press e to see why."),
             );
         }
         None
+    }
+    /// A run with nothing on screen worth keeping in view: the first one, one
+    /// that follows a result without findings, or one in the other mode. A
+    /// watch refresh is not one, so the screen stays still between saves.
+    pub fn fresh_run(&self) -> bool {
+        let Some(worker) = &self.worker else {
+            return false;
+        };
+        if self.data.is_none() {
+            return true;
+        }
+        worker.analysis.as_ref().is_some_and(|o| {
+            self.watch.is_none() && (self.hits.is_empty() || o.audit != self.opt.audit)
+        })
+    }
+    /// The options for a fresh run of the same analysis, with the person's
+    /// current choice for tests. Nothing from a single request carries over.
+    pub fn next_run(&self) -> Options {
+        let mut o = self.opt.clone();
+        o.request = None;
+        o.filter = None;
+        o.gaps = false;
+        o.tests = self.tests_on;
+        o.no_tests = !self.tests_on;
+        if !o.tests {
+            o.unit_only = false;
+            o.test_scope = args::TestScope::Selected;
+            o.test_timeout = None;
+        }
+        o
     }
     pub fn start_job(&mut self, task: Task) {
         if self.worker.is_some() {
@@ -475,6 +551,7 @@ impl App {
             self.root().to_owned()
         };
         self.phase.clear();
+        self.step = 1;
         self.disk_warning = None;
         self.first = None;
         self.note.clear();
@@ -497,7 +574,7 @@ impl App {
             dirty = true;
             match event {
                 runner::Event::Warning(s) => self.disk_warning = Some(s),
-                runner::Event::Phase(s) => self.phase = s,
+                runner::Event::Phase(s) => self.phase = phase(s),
                 runner::Event::First(c) => self.first = Some(c),
                 runner::Event::Scope(s) => self.scope = scope_line(&s),
                 runner::Event::Tests {
@@ -505,15 +582,49 @@ impl App {
                     count,
                     protected,
                 } => {
-                    self.note=format!("Up to {passes} test passes · {count} packages · {} excluded · tests may change data and contact services",protected.len());
+                    // One run of the tests as they are, then one for each fix.
+                    let fixes = passes.saturating_sub(1);
+                    let it = detail::noun_of(worker.analysis.as_ref().is_some_and(|o| o.audit));
+                    self.note = format!(
+                        "Testing {fixes} {it}{} in {count} package{}",
+                        match (fixes, it) {
+                            (1, _) => "",
+                            (_, "fix") => "es",
+                            _ => "s",
+                        },
+                        if count == 1 { "" } else { "s" }
+                    );
+                    if !protected.is_empty() {
+                        self.note.push_str(&format!(
+                            " · {} left out by project policy",
+                            protected.len()
+                        ));
+                    }
                 }
             }
+        }
+        // Steps only move forward, also between two Cargo commands.
+        let unit = worker.run.progress().map(|s| s.unit);
+        let now = if self.phase.starts_with("Test") || unit == Some("test passes") {
+            3
+        } else if unit == Some("patches") {
+            2
+        } else {
+            1
+        };
+        if now > self.step {
+            self.step = now;
+            dirty = true;
         }
         let Some(out) = worker.poll() else {
             return dirty;
         };
         let worker = self.worker.take().unwrap();
+        let follow = std::mem::take(&mut self.follow);
         self.first = None;
+        // A change of the tests setting during a run asks for a new run,
+        // whether the old one stopped in time or finished first.
+        let restart = self.restart.take();
         match out {
             Ok(Outcome::Loaded(p)) => {
                 self.status = if worker.analysis.is_none() {
@@ -525,7 +636,18 @@ impl App {
                     self.opt = *opt;
                     self.saved = false;
                 }
+                let change = self.consumed;
                 self.load(p);
+                // The check that follows an edit says what it followed. That
+                // the edited finding is gone is the point, not a surprise.
+                if self.note.is_empty() || self.note == RESOLVED {
+                    self.note = match change {
+                        Some(job::Change::Applied) => "Applied · u undoes it",
+                        Some(job::Change::Undone) => "Undone",
+                        None => self.note.as_str(),
+                    }
+                    .to_owned();
+                }
             }
             Ok(Outcome::Invalidated(error)) => {
                 if let Some(p) = &mut self.data {
@@ -556,12 +678,21 @@ impl App {
             Ok(Outcome::Changed(what)) => {
                 self.marks.clear();
                 self.consumed = Some(what);
+                self.edited = Some(what);
                 self.undo = what == job::Change::Applied;
-                self.note = if what == job::Change::Applied {
-                    "Applied · r check again   u undo last apply".into()
+                if self.saved || self.data.is_none() {
+                    // A saved report never starts Cargo on its own.
+                    self.note = if what == job::Change::Applied {
+                        "Applied · r check again   u undo last apply".into()
+                    } else {
+                        "Undone · r check again".into()
+                    };
                 } else {
-                    "Undone · r check again".into()
-                };
+                    // The files changed, so the result on screen is history.
+                    // Check again at once and show what is left to do.
+                    self.start_job(Task::Analyze(Box::new(self.next_run())));
+                    self.follow = self.worker.is_some();
+                }
             }
             Ok(Outcome::Exported(path)) => self.info(
                 "Saved HTML",
@@ -571,9 +702,18 @@ impl App {
                     "The next analysis or edit replaces or removes managed HTML files.".into(),
                 ],
             ),
+            Err(_) if worker.run.cancelled() && restart.is_some() => {}
+            // The check that follows an edit was the app's idea. Stopping
+            // it, or leaving during it, interrupts nothing the person
+            // started, and the edit itself stays the result.
+            Err(_) if worker.run.cancelled() && follow => {
+                if !self.quit {
+                    self.note = "Check stopped · r checks again".into();
+                }
+            }
             Err(_) if worker.run.cancelled() => {
                 self.watch = None;
-                self.note = "Cancelled · previous snapshot kept. Press r to retry.".into();
+                self.note = "Cancelled · r starts again".into();
                 self.status = 130;
             }
             Err(error)
@@ -603,6 +743,11 @@ impl App {
                     );
                 }
                 self.info(&format!("{} stopped", worker.name), lines);
+            }
+        }
+        if let Some(next) = restart {
+            if self.worker.is_none() {
+                self.start_job(Task::Analyze(next));
             }
         }
         true
@@ -671,7 +816,7 @@ impl App {
                 }
             } else if !self.hits.is_empty() {
                 // With nothing left to list, the result screen says so itself.
-                self.note = "The previous finding is resolved or outside this view.".into();
+                self.note = RESOLVED.into();
             }
         }
         if had_marks {
@@ -793,6 +938,20 @@ impl App {
             title: title.to_owned(),
             lines,
         });
+    }
+}
+
+const RESOLVED: &str = "The previous finding is resolved or outside this view.";
+
+/// The engine names its Cargo commands for the trace. Two of them are the
+/// first thing a newcomer reads, so they get plain words.
+fn phase(label: String) -> String {
+    if matches!(label.as_str(), "Baseline" | "Check workspace") {
+        "compiling your code".into()
+    } else if let Some(rest) = label.strip_prefix("Tests before edits") {
+        format!("your tests as they are{rest}")
+    } else {
+        label
     }
 }
 

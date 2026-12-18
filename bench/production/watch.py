@@ -81,6 +81,8 @@ def exercise(base, binary):
         first = json.loads(report.read_bytes())
         assert len(first["cases"]) == COUNT
         assert not any(c["fixes"] for c in first["cases"])
+        # The review has tests on by default. Nothing builds here, so none ran.
+        assert first["invocation"]["tests"] and "tests" not in first
         print(f"{COUNT} diagnostics, {report.stat().st_size} bytes, first frame "
               f"{time.monotonic() - start:.3f}s", flush=True)
         ui.send("W")
@@ -115,6 +117,9 @@ def exercise(base, binary):
                 saved = json.loads(report.read_bytes())
             except FileNotFoundError:
                 continue
+            if saved["report_id"] == first["report_id"]:
+                continue
+            # A check started by a save never runs tests.
             assert not saved["invocation"]["tests"] and "tests" not in saved
             if len(saved["cases"]) == COUNT and all(
                 c["function"] == f"item_16_{i}" for i, c in enumerate(saved["cases"])

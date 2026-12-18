@@ -16,19 +16,19 @@ const TOP: &str = r#"BorrowMap · Review compiler-checked Rust ownership fixes i
   --open / --html                Open or save HTML from a fresh analysis
   --summary / --format short     Group by crate or show one line per issue
   --json                         Emit schema 4 JSON for other tools
-  --verify-tests                 Execute tests before and after candidate edits
+  --verify-tests / --no-tests    Run your tests on every fix, or on none
   --profile NAME                 Use a workspace selection. See help profiles
   --manifest-path PATH           Start at a specific Cargo.toml
   -h, --help   -V, --version     Show help or the installed version
 
 Cargo flags work directly, including -p, -F, --workspace and --all-features.
-Use -- --tests to compile tests. The deprecated --tests alone executes tests.
-Trust the project first. Cargo can run build scripts and procedural macros.
+The review runs your tests on each fix. Other output needs --verify-tests.
+Trust the project first. Cargo runs its build scripts, macros and tests as you.
 Press L for keys, H for the guide, Ctrl+P for commands or q to quit.
 "#;
 
-const TUI: &str = r#"cargo borrowmap [--tui | --plain]
-cargo borrowmap audit [--tui | --plain]
+const TUI: &str = r#"cargo borrowmap [--tui | --plain] [--no-tests]
+cargo borrowmap audit [--tui | --plain] [--no-tests]
 cargo borrowmap show [--tui | --plain] [--filter QUERY]
 
 Full-screen review starts on an interactive terminal by default. Redirection,
@@ -36,26 +36,30 @@ CI, unsupported terminals and explicit output formats use ordinary text or
 the requested format. Set BORROWMAP_UI=plain to opt out across projects.
 Use --tui to require the interface. It fails if the terminal is unsupported.
 
+Three steps. Choose a finding. Keep pressing Enter to read the cause, the fix
+and a preview of the edit. Press y to write it. BorrowMap then checks again
+by itself. Esc goes back one step. e explains the selected fix in plain words.
+
 Start in Findings or, for a single result, its Inspector. Check shows the
 cause first. Audit opens the patch. With several choices use the selector.
-Use Enter to inspect on narrow screens. Esc returns to the list.
 
   ↑↓ or j k              Move through findings or alternatives. Scroll a pane.
+  Enter / Esc            Go forward or back. Esc also clears an active filter.
+  e                      Explain the fix: what it does, how safe, what to do.
+  a / u                  Preview apply or undo. Review before confirming.
+  r / x                  Check again or switch between Check and Audit.
+  t                      Tests: results, on or off, options. Also T.
   Tab / Shift+Tab        Switch Findings and Inspector. Also 1 and 2.
-  Enter / Esc            Open or go back. Esc also clears an active filter.
   z / w / l              Maximize, wrap or toggle side by side (also |).
   p / s                  Patch or source. Also 4 and 3.
   n / N                  Next or previous location or hunk (also ] and [).
   B / D                  Previous or next choice (also < and >).
   c / o                  Toggle context or read the original diagnostic.
-  d / e / i              Compare fixes, check evidence or see workspace scope.
+  d / i                  Compare fixes or see what was checked.
   f / F                  Pick a filter or type a query (also /).
   g / S / v / V          Jump, sort, load a view or save a structured view.
-  a / u                  Preview apply or undo. Review before confirming.
   Space / m / C          Mark fixes, review marks or clear the set.
-  T                      Browse test targets and failures by name or package.
   W                      Watch saved Rust inputs. Never run tests on save.
-  r / t / x              Refresh without tests, choose tests or switch modes.
   h / y / G              Export HTML, copy, inspect audit coverage gaps.
   M                      Review configuration builds. See help matrix.
   K                      Inspect cache size and preview cleanup.
@@ -64,18 +68,25 @@ Use Enter to inspect on narrow screens. Esc returns to the list.
   H                      Full guide. Tab contents, F search, b browser.
   Ctrl+C / q             Cancel active work or quit from the main screen.
 
-Can apply     A numbered fix passed the recorded checks. Review the diff.
-Read first    A numbered fix has a trade-off. Read the warning and type its ID.
-Review only   Manual review in the Inspector. Use e for why or y to copy.
-Not offered   The attempt did not produce a verified edit.
+Can apply     The fix passed its checks. Enter shows it, then previews it.
+Read first    The fix has a trade-off. Read the warning and type its number.
+By hand       BorrowMap does not write it. Use e for why or y to copy.
+Cannot apply  Tests failed or could not finish, or no edit compiled. e says why.
+Read only     The files changed since this report. r checks again.
 
-For eligible mode switches and Watch, y allows once and Shift+Y remembers
-that action in this workspace. Tests, writes and cleanup still ask.
+The review runs your tests on each fix that makes the project build, in a
+private copy. Start with --no-tests or press t to turn them off. A fix that
+leaves other errors is not tested yet, and a clean check runs no tests.
+Tests can change data and contact services. Passing tests do not prove
+equivalence. Saved evidence can go stale, so each apply or undo checks again.
+
+A new check starts at once. It asks first only when it would drop a saved
+report, marked fixes or, for x, the findings on screen. For mode switches
+and Watch, y allows once and Shift+Y remembers that action in this workspace.
+Writes and cleanup always ask. A fix with a warning, several fixes at once
+and marks hidden by a filter also need their numbers typed.
 The footer counts finished work in the current stage. A moving indicator
 means the total is unknown. Any time remaining applies to that stage only.
-
-Tests can change data and contact services. Passing tests do not prove
-equivalence. Saved evidence can go stale. Check again after editing.
 "#;
 
 const FILTERS: &str = r#"cargo borrowmap show --filter QUERY
@@ -132,6 +143,7 @@ const CHECK: &str = r#"cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
 Save your files. Start in a trusted project containing Cargo.toml. BorrowMap
 runs cargo check and tries repairs in a private copy. Only apply and undo edit
 your Rust files. Select packages and features as you would with Cargo.
+The full-screen review also runs your tests on the fixes. See help tests.
 
   cargo borrowmap
   cargo borrowmap --open --verify-tests --all-features
@@ -166,6 +178,7 @@ your Rust files. Select packages and features as you would with Cargo.
   --open                  Open the local HTML report in your browser.
   --html                  Export HTML too and print the path.
   --verify-tests          Run project tests. See help tests for limits.
+  --no-tests              Keep the full-screen review from running tests.
   --tests                 Deprecated alias that runs tests. Use -- --tests to
                           compile test targets without executing the tests.
   -h, --help              Show command help. -V, --version prints the version.
@@ -180,11 +193,19 @@ whole target/borrowmap directory or running cargo clean discards undo.
 "#;
 
 const TESTS: &str = r#"cargo borrowmap --verify-tests [--test-scope S] [--unit-only] [--test-timeout N]
+cargo borrowmap --no-tests
 
 Only use trusted workspaces. Tests can contact real services or change data.
-Opt in to each run. BorrowMap uses a scratch copy, with your environment,
+The full-screen review runs tests by default. Start it with --no-tests, or
+press t there, to keep them off. Text, JSON and HTML output runs tests only
+with --verify-tests. BorrowMap uses a scratch copy, with your environment,
 and may run tests repeatedly for the baseline and each eligible edit.
 A patch blocked by a compiler warning is skipped before test execution.
+
+The review tests a fix once the project builds with it. While other errors
+remain nothing can run, so that fix stays applicable and reads not tested
+yet. A clean check runs no tests there. With --verify-tests in other output
+the baseline always runs, and a fix whose tests cannot finish is held back.
 
   cargo borrowmap --verify-tests --workspace --all-features
   cargo borrowmap --verify-tests --workspace --test-scope affected
@@ -199,6 +220,7 @@ A patch blocked by a compiler warning is skipped before test execution.
   --unit-only              Limit execution to library and binary unit tests.
   --test-timeout N         Limit each Cargo test command to 1–86400 seconds.
                            Default 300. A timeout stops later test runs.
+  --no-tests               Start the full-screen review with tests off.
   --tests                  Deprecated alias for --verify-tests. Executes tests.
   -- --tests               Compile test targets. With --verify-tests, BorrowMap
                            also runs doctests unless you restrict the targets.
@@ -227,7 +249,8 @@ const SHOW: &str = r#"cargo borrowmap show [NUMBER|rN]... [--report ID] [--manif
 
 Read diffs and verification evidence from a saved report. Use diff as an alias.
 Compare alternatives for the same error. A review ID such as r1 is read-only.
-An applied report remains readable until another analysis replaces it.
+An applied report stays readable until the next analysis replaces it. The
+full-screen review runs that analysis itself after each apply or undo.
 
   cargo borrowmap show
   cargo borrowmap show --plain --filter 'eligibility:read-first'
@@ -261,8 +284,9 @@ printed in the analysis to protect against a later run reusing a number.
   --report ID Require this report. Omit only to select the latest analysis.
 
 Applying multiple fixes or one checked in a batch invokes Cargo again.
-This includes tests if the original run used --verify-tests. Every selected
-edit must still match. An rN review ID cannot be applied.
+This includes tests if the analysis ran them, as the full-screen review does
+by default. Every selected edit must still match. An rN review ID cannot be
+applied.
 
 Each apply replaces the previous undo record. The report becomes read-only.
 Review your diff, run cargo fmt --check and rerun your project checks.
@@ -303,6 +327,7 @@ cargo borrowmap show --gaps to inspect unconfirmed sites.
   --public                Include public signatures for review only.
   --matrix [--plan]       Sample feature builds. See help matrix.
   --verify-tests          Execute tests for the baseline and candidates.
+  --no-tests              Keep the full-screen review from running tests.
   --format short          Print one finding per line.
   --summary / --json      Group by package or emit schema 4 JSON.
   --open / --html         Open the offline report or print its path.
@@ -330,7 +355,8 @@ Use it on trusted projects. The first build uses your requested flags.
   --max-trials N      1..4096 Cargo checks across builds. Default 512.
                       Includes baselines, activity probes and retries.
   --matrix-timeout S  1..3600 seconds shared across builds. Default 180.
-  --verify-tests      Tests can repeat per build and edit, including side
+  --verify-tests      Off unless given, also in the full-screen review.
+                      Tests can repeat per build and edit, including side
                       effects. The check count excludes test commands.
 
 Package and target selectors stay fixed. Features you specify stay enabled.

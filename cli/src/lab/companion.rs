@@ -30,9 +30,11 @@ impl Lab<'_> {
                 continue;
             }
             let blocked = j.fix["proof"] == "some workspace dependents were not compiled";
-            if !blocked
-                && !(j.fix["check"] == "ok" && (self.opt.tests || self.impact(&j.c).len() > 1))
-            {
+            // Tests need a build, so an explicit --verify-tests looks for one
+            // patch that clears every error. The full-screen review instead
+            // tests the fix for the last error, when the project builds.
+            let joint = self.opt.tests && !self.opt.lazy_tests;
+            if !blocked && !(j.fix["check"] == "ok" && (joint || self.impact(&j.c).len() > 1)) {
                 continue;
             }
             let package = name(&report["cases"][j.idx]["package"]);

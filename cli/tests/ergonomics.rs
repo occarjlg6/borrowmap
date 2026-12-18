@@ -320,6 +320,14 @@ fn releases_distinguish_compiling_test_targets_from_running_tests() {
     let check = p.run(&["--json", "--", "--tests"], 0);
     let r: Value = serde_json::from_slice(&check.stdout).unwrap();
     assert!(r["tests"].is_null());
+    // Only the full-screen review runs tests unasked. A script gets none
+    // unless it asks, with or without the opt-out spelled out.
+    for flags in [vec!["--json"], vec!["--json", "--no-tests"]] {
+        let quiet = p.run(&flags, 0);
+        let r: Value = serde_json::from_slice(&quiet.stdout).unwrap();
+        assert!(r["tests"].is_null(), "{flags:?}");
+        assert_eq!(r["invocation"]["tests"], false, "{flags:?}");
+    }
     let deprecated = p.run(&["--tests"], 0);
     assert!(text(deprecated.stderr).contains("deprecated"));
     let output = text(deprecated.stdout);
@@ -477,9 +485,15 @@ fn incompatible_or_misplaced_switches_do_not_touch_a_project() {
         vec!["show", "1", "--tui"],
         vec!["show", "--filter"],
         vec!["show", "--verify-tests"],
+        vec!["show", "--no-tests"],
         vec!["report", "--open", "--html"],
         vec!["report", "--workspace"],
         vec!["report", "--verify-tests"],
+        vec!["report", "--no-tests"],
+        vec!["--no-tests", "--verify-tests"],
+        vec!["--no-tests", "--unit-only"],
+        vec!["--no-tests", "--test-scope", "affected"],
+        vec!["--no-tests", "--test-timeout", "60"],
         vec!["audit", "--gaps"],
         vec!["apply", "1", "--plain"],
     ] {

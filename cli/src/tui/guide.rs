@@ -38,7 +38,11 @@ pub(super) struct Reader {
 
 fn context(app: &App) -> &'static str {
     match &app.dialog {
-        Some(Dialog::Consent(o)) if o.tests => return "Decide which tests can run",
+        Some(Dialog::Tests { .. }) => return "Decide which tests can run",
+        Some(Dialog::Why { .. }) if app.selected()["permission"] == "review-only" => {
+            return "Why is this review only?"
+        }
+        Some(Dialog::Why { .. }) => return "What can I apply?",
         Some(Dialog::Consent(o)) if o.audit => return "Audit a clean build",
         Some(Dialog::Consent(_)) => return "Match your Cargo check",
         Some(Dialog::Watch) => return "Find the next action",

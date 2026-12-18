@@ -22,7 +22,15 @@ pub(super) fn activity(
     }
     let mut now = vec![];
     if let Some(s) = run.progress() {
-        let n = format!("{}/{} {}", s.done, s.total, s.unit);
+        // The engine counts patches and test passes. A person counts fixes
+        // and test runs.
+        let unit = match s.unit {
+            "patches" if name == "Audit" => "changes",
+            "patches" => "fixes",
+            "test passes" => "test runs",
+            other => other,
+        };
+        let n = format!("{}/{} {unit}", s.done, s.total);
         let room = width.saturating_sub(name.width() + n.width() + 4);
         now.push((t.accent, format!("{name}  ")));
         if room >= 5 {
@@ -69,7 +77,7 @@ mod tests {
         c.finish(12);
         let brief = line(None);
         assert!(
-            brief.contains("12/20 patches") && brief.contains('━') && brief.width() <= 30,
+            brief.contains("12/20 changes") && brief.contains('━') && brief.width() <= 30,
             "{brief}"
         );
         assert!(line(Some("Low disk. Free space first.")).starts_with("Low disk"));

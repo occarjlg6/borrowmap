@@ -136,6 +136,16 @@ impl Options {
     pub fn timeout(&self) -> u64 {
         self.test_timeout.unwrap_or(300)
     }
+    /// The full-screen review tests every fix unless the person opts out.
+    /// Plain text, JSON and HTML keep the explicit --verify-tests, so a
+    /// script or CI job never starts executing tests on its own. A matrix
+    /// repeats tests for each build and also stays explicit.
+    pub fn review_defaults(&mut self) {
+        self.lazy_tests = true;
+        if !self.no_tests && !self.matrix {
+            self.tests = true;
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -158,6 +168,12 @@ pub(super) struct Options {
     pub open: bool,
     pub html: bool,
     pub tests: bool,
+    /// The person asked for no tests. The full-screen review runs them otherwise.
+    pub no_tests: bool,
+    /// The full-screen review tests a fix once the project builds with it.
+    /// A clean result needs no baseline, and a fix that leaves other errors
+    /// stays as applicable as it is without tests, since nothing can run yet.
+    pub lazy_tests: bool,
     pub test_timeout: Option<u64>,
     pub test_scope: TestScope,
     pub unit_only: bool,
@@ -396,6 +412,7 @@ pub(super) fn parse() -> Result<Options> {
                 o.profile = Some(s["--profile=".len()..].to_string())
             }
             "--verify-tests" => o.tests = true,
+            "--no-tests" => o.no_tests = true,
             "--tests" => {
                 eprintln!("BorrowMap: --tests currently EXECUTES tests. This alias is deprecated. Use --verify-tests to run tests or -- --tests to compile test targets.");
                 o.tests = true;
@@ -512,6 +529,7 @@ pub(super) fn parse() -> Result<Options> {
             || o.json
             || o.short
             || o.tests
+            || o.no_tests
             || o.profile.is_some()
             || !o.flags.is_empty()
             || o.max != 8
@@ -536,6 +554,9 @@ pub(super) fn parse() -> Result<Options> {
     if o.summary && (o.json || o.short) {
         return Err("Use one output format. Choose --summary, --format short or --json.".into());
     }
+    if o.no_tests && (o.tests || o.unit_only || scoped || o.test_timeout.is_some()) {
+        return Err("Choose --no-tests or the test options, not both.".into());
+    }
     if !o.tests && (o.unit_only || scoped || o.test_timeout.is_some()) {
         return Err("Test options require --verify-tests to execute project tests.".into());
     }
@@ -559,6 +580,7 @@ pub(super) fn parse() -> Result<Options> {
             || o.json
             || o.short
             || o.tests
+            || o.no_tests
             || o.open
             || o.html
             || !o.flags.is_empty()

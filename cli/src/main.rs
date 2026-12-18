@@ -169,7 +169,9 @@ fn run(run: &runner::Run) -> Result<i32> {
         return Ok(0);
     }
     if opt.screen()? {
-        match tui::launch(&start, opt.clone())? {
+        let mut review = opt.clone();
+        review.review_defaults();
+        match tui::launch(&start, review)? {
             Some(code) => return Ok(code),
             None => eprintln!("BorrowMap: Full-screen controls unavailable. Using --plain."),
         }

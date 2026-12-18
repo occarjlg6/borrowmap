@@ -181,7 +181,10 @@ impl Task {
                     lines.push("! Cargo can run build scripts and procedural macros.".into());
                 }
                 if !previous.is_empty() {
-                    lines.push("! Replaces the previous undo record.".into());
+                    lines.push(
+                        "! One undo step is kept. u will take back this edit, and no longer the one before it."
+                            .into(),
+                    );
                 }
                 if hidden > 0 {
                     let subject = if hidden == 1 {
@@ -196,21 +199,23 @@ impl Task {
                 if plan.report["git"]["dirty"] == true {
                     lines.push("! This project had uncommitted changes when analyzed.".into());
                 }
-                let checks = match (
-                    plan.needs_recheck(),
-                    plan.report["invocation"]["tests"] == true,
-                ) {
-                    (false, _) => "No further checks or tests",
-                    (true, true) => "Recheck together and run tests",
-                    (true, false) => "Recheck together without tests",
-                };
                 lines.extend([
-                    detail::kv("Checks", checks),
-                    detail::kv("Undo", "One step saved"),
                     detail::kv("Files", &files.into_iter().collect::<Vec<_>>().join(", ")),
                     detail::kv("Workspace", &base.display().to_string()),
-                    detail::kv("Report", &id),
+                    detail::kv("Undo", "u takes it back · one step is kept"),
                 ]);
+                // One fix was already checked exactly as shown. Several at
+                // once are a new combination.
+                if plan.needs_recheck() {
+                    lines.push(detail::kv(
+                        "First",
+                        if plan.report["invocation"]["tests"] == true {
+                            "Checked together and tested. Nothing is written unless that passes."
+                        } else {
+                            "Checked together. Nothing is written unless that passes."
+                        },
+                    ));
+                }
                 let review = plan.choices().any(|f| f["permission"] == "read-first");
                 for f in plan.choices() {
                     lines.push(String::new());
@@ -220,23 +225,46 @@ impl Task {
                         string(&f["title"]),
                         actions::label(f)
                     ));
-                    lines.push(detail::dim(&format!(
-                        "{}  ·  {}",
-                        string(&f["proof"]),
-                        string(&f["scope"])
-                    )));
-                    if f["remaining"].as_u64().unwrap_or(0) > 0 {
-                        let label = match string(&f["remaining_basis"]) {
-                            "baseline_outside_function" => "Baseline estimate outside the function",
-                            "checked_plus_unchecked_baseline" => {
-                                "Observed plus baseline outside the selection"
-                            }
-                            _ => "Other diagnostics observed",
+                    let checked = [
+                        detail::compile_chip(f).1,
+                        detail::test_chip(&plan.report, f).1,
+                        string(&f["scope"]).to_owned(),
+                    ];
+                    lines.push(detail::dim(
+                        &checked
+                            .iter()
+                            .filter(|s| !s.is_empty())
+                            .map(String::as_str)
+                            .collect::<Vec<_>>()
+                            .join("  ·  "),
+                    ));
+                    let rest = f["remaining"].as_u64().unwrap_or(0);
+                    // A selection is checked and tested again as a whole,
+                    // so what one of its parts leaves behind says nothing.
+                    let waits = detail::waits(f) && !plan.needs_recheck();
+                    if rest > 0 && !plan.needs_recheck() {
+                        // An estimate when some of them were only counted
+                        // before the edit. The detail view names the basis.
+                        let about = match string(&f["remaining_basis"]) {
+                            "" | "observed" => "",
+                            _ => "About ",
                         };
-                        lines.push(format!("! {label}: {}", f["remaining"]));
+                        lines.push(format!(
+                            "! {about}{rest} other error{} left after this {}{}",
+                            if rest == 1 { " is" } else { "s are" },
+                            detail::noun(&plan.report),
+                            if waits {
+                                ", so your tests cannot run yet."
+                            } else {
+                                "."
+                            }
+                        ));
                     }
-                    if !f["tests"].is_object() {
-                        lines.push(format!("! {}", string(&f["tests_label"])));
+                    if !f["tests"].is_object() && !detail::waits(f) {
+                        lines.push(format!(
+                            "! {}",
+                            detail::test_sentence(&plan.report, f, false).1
+                        ));
                     }
                     for risk in std::iter::once(&f["summary_warning"]).chain(list(&f["risks"])) {
                         if let Some(message) = risk.as_str() {
@@ -250,14 +278,17 @@ impl Task {
                     // Shown as written. Layout marks in a patch stay visible.
                     lines.extend(string(&f["patch"]).lines().map(clean));
                 }
-                let required = if review || targets.len() > 1 || hidden > 0 || !previous.is_empty()
-                {
+                // Typing the number is for an edit that needs a second look:
+                // a trade-off to read, several at once, or one out of sight.
+                // Fixing the next error after the last one is the ordinary
+                // path. It says what happens to undo, and a plain y confirms.
+                let required = if review || targets.len() > 1 || hidden > 0 {
                     ids.clone()
                 } else {
                     String::new()
                 };
                 Ok(Outcome::Preview(Preview {
-                    title: format!("Apply fix {ids}"),
+                    title: format!("Apply {} {ids}", detail::noun(&plan.report)),
                     lines,
                     required,
                     commit: Self::Apply {
@@ -284,7 +315,7 @@ impl Task {
                     return Ok(Outcome::Changed(Change::Undone));
                 }
                 let mut lines = vec![
-                    "This restores the last apply and clears the single undo slot. No Cargo commands.".to_owned(),
+                    "This takes the last applied fix back out of your files. Only that one step can be undone.".to_owned(),
                 ];
                 if preview.preserved {
                     lines.push("Edits outside the affected lines will be preserved.".into());
@@ -341,6 +372,30 @@ impl Worker {
             checking,
             analysis,
         })
+    }
+    /// A run that never reports back, so that a test can draw its progress
+    /// and send it events without starting Cargo.
+    #[cfg(test)]
+    pub fn idle(task: Task) -> Self {
+        let (tx, events) = mpsc::sync_channel(48);
+        Self {
+            name: task.title(),
+            events,
+            run: runner::Run::new(Some(tx)),
+            checking: matches!(task, Task::Analyze(_) | Task::Open(_)),
+            analysis: match task {
+                Task::Analyze(o) => Some(o),
+                _ => None,
+            },
+            thread: None,
+        }
+    }
+    /// A run that reports back at once with the given result.
+    #[cfg(test)]
+    pub fn ends(task: Task, out: Result<Outcome>) -> Self {
+        let mut me = Self::idle(task);
+        me.thread = Some(std::thread::spawn(move || out));
+        me
     }
     pub fn poll(&mut self) -> Option<Result<Outcome>> {
         if !self.thread.as_ref()?.is_finished() {

@@ -212,8 +212,10 @@ pub fn analyze_row(
     if let Some((report, _, _)) = &warm {
         first_cause(root, opt, report);
     }
+    // A lazy test request only matters once a fix compiled. A clean check
+    // on a warm build stays one cargo check with no private copy.
     let needs_scratch = opt.audit
-        || opt.tests
+        || (opt.tests && !opt.lazy_tests)
         || warm
             .as_ref()
             .is_none_or(|(report, _, _)| !list(&report["cases"]).is_empty());
@@ -286,7 +288,7 @@ pub fn analyze_row(
     report["seeded_units"] = json!(seeded.len() + retained_units);
     report["retained_units"] = json!(retained_units);
     report["by"] = json!({"judge":"rustc","version":version,"command":if opt.run.interactive(){opt.plain_command()}else{args::display_command()},"check":ctx.baseline_command()});
-    report["invocation"] = json!({"plain":opt.plain_command(),"audit":opt.audit,"public":opt.public,"diff":opt.diff,"cwd":relative,"flags":opt.flags,"profile":opt.profile,"tests":opt.tests,"test_timeout":opt.timeout(),"test_scope":opt.test_scope.as_str(),"unit_only":opt.unit_only});
+    report["invocation"] = json!({"plain":opt.plain_command(),"audit":opt.audit,"public":opt.public,"diff":opt.diff,"cwd":relative,"flags":opt.flags,"profile":opt.profile,"tests":opt.tests,"test_timeout":opt.timeout(),"test_scope":opt.test_scope.as_str(),"unit_only":opt.unit_only,"lazy_tests":opt.lazy_tests});
     report["report_id"] = json!(
         &apply::hash(
             format!(
@@ -352,6 +354,7 @@ fn recheck(root: &Path, plan: &apply::Plan, run: &runner::Run) -> Result<()> {
             invocation["test_scope"].as_str().unwrap_or("selected"),
         )?,
         unit_only: invocation["unit_only"] == true,
+        lazy_tests: invocation["lazy_tests"] == true,
         audit: plan.report["audit"] == true,
         ..Default::default()
     };

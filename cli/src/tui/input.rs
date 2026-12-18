@@ -100,6 +100,8 @@ impl App {
                 Key::End | Key::PageDown => self.menu = last,
                 Key::Enter => match actions[self.menu].key {
                     state::ESC => self.escape(),
+                    // Choosing a row and pressing Enter is the confirmation.
+                    key @ ('r' | 'x') => self.verify(key, true),
                     key => self.shortcut(key),
                 },
                 Key::Char(c) => self.shortcut(c),
@@ -116,8 +118,8 @@ impl App {
             Key::Enter => match self.cursor.pane {
                 Pane::Findings => self.focus(self.inspector()),
                 Pane::Source if self.selected().is_null() => self.shortcut('o'),
-                Pane::Fixes | Pane::Source => self.focus(Pane::Patch),
-                Pane::Patch => self.shortcut('e'),
+                Pane::Fixes | Pane::Source if !self.cursor.show_patch => self.focus(Pane::Patch),
+                _ => self.forward(),
             },
             Key::Up | Key::Char('k') => self.move_by(-1),
             Key::Down | Key::Char('j') => self.move_by(1),
@@ -139,6 +141,16 @@ impl App {
             }
             Key::Char(c) => self.shortcut(c),
             _ => {}
+        }
+    }
+
+    /// The step after reading a fix: preview it, or learn why it has to be
+    /// done by hand. Nothing is written before the preview is confirmed.
+    fn forward(&mut self) {
+        if self.apply_reason().is_none() {
+            self.apply();
+        } else {
+            self.shortcut('e');
         }
     }
 
@@ -197,6 +209,9 @@ impl App {
             }
             if matches!(self.dialog, Some(Dialog::Input(Prompt::Values(_)))) {
                 self.prompt(Prompt::Fields);
+            } else if matches!(&self.dialog, Some(Dialog::Input(Prompt::Explore(l))) if l.tests) {
+                // The list of tests was opened from the Tests dialog.
+                self.tests();
             } else {
                 self.close();
             }
@@ -253,6 +268,62 @@ impl App {
                 }
             }
             Dialog::Compare { .. } => self.compare_key(k),
+            Dialog::Why { more } => {
+                let plain = k.modifiers.is_empty() || k.modifiers == Mods::SHIFT;
+                match k.code {
+                    Key::Char('m') | Key::Tab if plain => {
+                        *more = !*more;
+                        self.offset = 0;
+                    }
+                    // The answer names these keys, so they work from here.
+                    Key::Char(c @ ('a' | 'y' | 't' | 'T' | 'd' | 'r' | 'u' | 'o')) if plain => {
+                        self.close();
+                        self.shortcut(c);
+                    }
+                    Key::Enter | Key::Char('q' | 'e') => self.escape(),
+                    // The answer follows the selection to the other fixes.
+                    Key::Left | Key::Right => {
+                        self.next_fix(if k.code == Key::Right { 1 } else { -1 });
+                        self.offset = 0;
+                    }
+                    _ => self.scroll_sheet(k),
+                }
+            }
+            Dialog::Tests { opt, options } => {
+                let plain = k.modifiers.is_empty() || k.modifiers == Mods::SHIFT;
+                match k.code {
+                    Key::Char('o') if plain => {
+                        *options = !*options;
+                        opt.tests = true;
+                        opt.no_tests = false;
+                        self.offset = 0;
+                    }
+                    Key::Tab if *options => {
+                        use args::TestScope::*;
+                        self.offset = 0;
+                        opt.test_scope = match opt.test_scope {
+                            Selected => Affected,
+                            Affected => Workspace,
+                            Workspace => Selected,
+                        };
+                    }
+                    Key::Char('i') if *options && plain => {
+                        self.offset = 0;
+                        opt.unit_only = !opt.unit_only;
+                    }
+                    Key::Char('y') if *options && k.modifiers.is_empty() => {
+                        let next = opt.clone();
+                        self.set_tests(true, Some(*next));
+                    }
+                    Key::Char('t' | 'T') if !*options && plain => {
+                        let on = !self.tests_on;
+                        self.set_tests(on, None);
+                    }
+                    Key::Enter if !*options => self.test_browser(),
+                    Key::Char('q' | 'n') => self.close(),
+                    _ => self.scroll_sheet(k),
+                }
+            }
             Dialog::Storage { usage, confirm } => {
                 if matches!(k.code, Key::Char('n' | 'q')) {
                     self.close();
@@ -289,20 +360,9 @@ impl App {
                     self.scroll_sheet(k);
                 }
             }
-            Dialog::Consent(opt) => {
+            Dialog::Consent(_) => {
                 if k.code == Key::Char('y') && k.modifiers.is_empty() {
                     self.accept(false);
-                } else if k.code == Key::Tab && opt.tests {
-                    use args::TestScope::*;
-                    self.offset = 0;
-                    opt.test_scope = match opt.test_scope {
-                        Selected => Affected,
-                        Affected => Workspace,
-                        Workspace => Selected,
-                    };
-                } else if k.code == Key::Char('i') && opt.tests {
-                    self.offset = 0;
-                    opt.unit_only = !opt.unit_only;
                 } else if matches!(k.code, Key::Char('q' | 'n')) {
                     self.close();
                 } else {
@@ -545,10 +605,11 @@ impl App {
                 self.note = why.to_owned();
             } else {
                 self.focus(Pane::Patch);
-                self.note = if self.selected()["review_id"].is_string() {
-                    "Inspect only · e why   y copy"
+                // Short enough to stay whole in the narrowest terminal.
+                self.note = if detail::by_hand(self.selected()) {
+                    "This one is done by hand · e why"
                 } else {
-                    "Unavailable · e evidence"
+                    "Cannot be applied · e why"
                 }
                 .into();
             }
@@ -580,22 +641,14 @@ impl App {
             confirm: None,
         });
     }
-    fn verify(&mut self, key: char) {
+    /// Start the same analysis again (`r`) or the other mode (`x`). `direct`
+    /// means the person already chose this from the menu of next steps.
+    fn verify(&mut self, key: char, direct: bool) {
         if self.worker.is_some() {
             self.note = "Wait for this run or cancel with Ctrl+C.".into();
             return;
         }
-        let mut o = self.opt.clone();
-        let previous_tests = o.tests;
-        o.request = None;
-        o.filter = None;
-        o.gaps = false;
-        o.tests = key == 't';
-        if !o.tests {
-            o.unit_only = false;
-            o.test_scope = args::TestScope::Selected;
-            o.test_timeout = None;
-        }
+        let mut o = self.next_run();
         if key == 'x' {
             o.audit = !o.audit;
             o.diff = None;
@@ -612,10 +665,65 @@ impl App {
             o.profile = None;
             o.test_scope = args::TestScope::Selected;
         }
-        if key == 'r' && !previous_tests && !self.saved && self.marks.is_empty() {
-            self.start_job(Task::Analyze(Box::new(o)));
-        } else {
+        if self.asks(key, direct) {
             self.ask(Dialog::Consent(Box::new(o)));
+        } else {
+            self.start_job(Task::Analyze(Box::new(o)));
+        }
+    }
+
+    /// Whether a new run needs a yes first. A saved report and a set of marks
+    /// both lose something to it, and a stray x would replace the findings
+    /// on screen. Choosing the row in the menu of next steps is the yes.
+    pub(super) fn asks(&self, key: char, direct: bool) -> bool {
+        let replaces = key == 'x' && !direct && !self.hits.is_empty();
+        self.saved || !self.marks.is_empty() || replaces
+    }
+
+    /// Open the one place for tests: what they found and whether they run.
+    fn tests(&mut self) {
+        let mut o = self.next_run();
+        o.tests = true;
+        o.no_tests = false;
+        self.open(Dialog::Tests {
+            opt: Box::new(o),
+            options: false,
+        });
+    }
+
+    /// Record the choice and bring the screen in line with it. Turning tests
+    /// off never needs Cargo. Turning them on checks again to collect results.
+    fn set_tests(&mut self, on: bool, with: Option<Options>) {
+        self.tests_on = on;
+        let next = with.unwrap_or_else(|| self.next_run());
+        self.close();
+        if let Some(worker) = &self.worker {
+            if worker.analysis.is_some() {
+                // The running analysis has the old setting. Start it over.
+                worker.run.cancel();
+                self.restart = Some(Box::new(next));
+                self.phase = if on {
+                    "Starting again with tests…"
+                } else {
+                    "Starting again without tests…"
+                }
+                .into();
+            } else {
+                self.note = if on {
+                    "Tests are on from the next check."
+                } else {
+                    "Tests are off from the next check."
+                }
+                .into();
+            }
+            return;
+        }
+        if !on {
+            self.note = "Tests off from the next check".into();
+        } else if self.saved || !self.marks.is_empty() {
+            self.ask(Dialog::Consent(Box::new(next)));
+        } else {
+            self.start_job(Task::Analyze(Box::new(next)));
         }
     }
     pub fn shortcut(&mut self, c: char) {
@@ -623,7 +731,9 @@ impl App {
             self.quit = true;
             if let Some(job) = &self.worker {
                 job.run.cancel();
-                self.status = 130;
+                if !self.follow {
+                    self.status = 130;
+                }
             }
             return;
         }
@@ -640,8 +750,12 @@ impl App {
             self.toggle_watch();
             return;
         }
-        if matches!(c, 'r' | 't' | 'x') {
-            self.verify(c);
+        if matches!(c, 'r' | 'x') {
+            self.verify(c, false);
+            return;
+        }
+        if matches!(c, 't' | 'T') {
+            self.tests();
             return;
         }
         if c == 'K' {
@@ -716,7 +830,6 @@ impl App {
             'h' => self.prompt(Prompt::Export),
             'G' => self.gaps(),
             'M' => self.configurations(),
-            'T' => self.test_browser(),
             'i' => self.info("Workspace and run", detail::scope(self.report())),
             'o' => {
                 let mut lines = string(&self.current()["rendered"])
@@ -728,7 +841,7 @@ impl App {
                 }
                 self.info("Original compiler diagnostic", lines);
             }
-            'e' => self.info("Evidence", detail::evidence(self)),
+            'e' => self.open(Dialog::Why { more: false }),
             'd' => {
                 let left = self.cursor.fix;
                 if let Some(right) = self.matches().iter().copied().find(|n| *n != left) {

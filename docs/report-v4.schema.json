@@ -171,6 +171,7 @@
         "profile": {"type": ["string", "null"]},
         "test_scope": {"$ref": "#/$defs/testScope"},
         "unit_only": {"type": "boolean"},
+        "lazy_tests": {"type": "boolean"},
         "test_timeout": {"type": "integer", "minimum": 1, "maximum": 86400}
       }
     },

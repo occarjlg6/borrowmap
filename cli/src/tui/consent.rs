@@ -1,5 +1,6 @@
 //! The only suppressible prompts are live mode switches and starting Watch.
-//! Test execution, saved reports, marked edits and all writes stay explicit.
+//! Saved reports, marked edits and all writes stay explicit. Whether tests
+//! run is the person's own setting and is never stored with a receipt.
 use super::*;
 use apply::consent::Action;
 use std::{collections::BTreeMap, env, fs};
@@ -118,7 +119,7 @@ impl App {
         }
         match &self.dialog {
             Some(Dialog::Watch) => Some((Action::Watch, &self.opt)),
-            Some(Dialog::Consent(o)) if !o.tests && self.opt.audit != o.audit => Some((
+            Some(Dialog::Consent(o)) if self.opt.audit != o.audit => Some((
                 if o.audit {
                     Action::Audit
                 } else {

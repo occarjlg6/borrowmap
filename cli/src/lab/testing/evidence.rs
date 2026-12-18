@@ -429,7 +429,7 @@ impl Suite {
             summary = if !self.custom.is_empty() {
                 "Custom harness ran · case counts unavailable".into()
             } else if self.skipped.is_empty() && self.errors.is_empty() {
-                "No tests ran · no behavioral coverage".into()
+                "No tests ran".into()
             } else {
                 "No test results".into()
             };

@@ -113,6 +113,19 @@ class Session:
         written = os.write(self.master, data)
         assert written == len(data), "terminal accepted partial input"
 
+    def repaint(self):
+        # Ratatui sends only the cells that changed, so a new message can
+        # arrive without the letters it shares with the one it replaces.
+        # After a resize it prints the whole screen again. A key that
+        # reaches the terminal together with SIGWINCH can stay unread until
+        # the next key, so keep the resize in a turn of its own.
+        self.settle(.12)
+        rows, columns = struct.unpack(
+            "HHHH", fcntl.ioctl(self.slave, termios.TIOCGWINSZ, bytes(8)))[:2]
+        self.resize(columns + 1, rows)
+        assert self.drain(3)
+        self.settle(.12)
+
     def back(self):
         # Let the terminal consume Esc before sending another character.
         # Otherwise the pair can be decoded as an Alt chord. The footer
@@ -133,6 +146,21 @@ class Session:
         if screen:
             assert self.data.index(ALT) < self.data.index(LEAVE)
             assert b"\033[?25h" in self.data, "cursor was left hidden"
+
+
+def fresh(ui, report, previous):
+    # The first saved report that is not the previous one.
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        ui.drain(.03)
+        if report.exists():
+            try:
+                saved = json.loads(report.read_text())
+            except (FileNotFoundError, ValueError):
+                continue
+            if saved["report_id"] != previous:
+                return saved
+    raise AssertionError(("refresh did not complete", ui.data[-300:]))
 
 
 def main(base):
@@ -156,10 +184,32 @@ fn main() {
     main.write_bytes(before)
     data = root / "target/borrowmap"
     report = data / "latest.json"
+
+    def new_report(ui, previous):
+        return fresh(ui, report, previous)
+
     with Session(root, "--offline", size=(80, 24)) as ui:
         ui.wait(ALT)
         ui.wait("Can apply")
         assert report.exists() and not (data / "index.html").exists()
+        # The app tests every fix unless told otherwise. A project without
+        # tests says so on the fix instead of leaving the question open.
+        first = json.loads(report.read_text())
+        assert first["invocation"]["tests"] is True
+        ui.wait("no tests found")
+        # Enter alone walks forward: the fix, then a preview of its edit.
+        ui.send("\r")
+        # Ratatui sends only changed cells, so the unchanged "Enter" is not
+        # printed again in front of its new caption.
+        ui.wait("apply this fix")
+        ui.send("\r")
+        ui.wait("y confirm")
+        assert main.read_bytes() == before
+        # Esc walks back the same way: out of the preview, then out of the
+        # edit, where the arrows choose among the fixes again.
+        ui.back()
+        ui.send("\033")
+        ui.wait("other fixes")
         ui.send("jj")
         ui.wait("Read first")
         ui.wait('Runs println!')
@@ -190,15 +240,25 @@ fn main() {
         ui.send("y")
         ui.wait("Applied")
         assert b"log_name(&user)" in main.read_bytes()
+        # Nobody has to ask for the check that follows an edit.
+        fixed = new_report(ui, first["report_id"])
+        assert fixed["ok"] is True and not fixed["cases"]
+        ui.wait("No borrow or ownership errors")
+        ui.wait("u undoes it")
         ui.send("u")
         ui.wait("Undo last apply")
         ui.send("y")
         ui.wait("Undone")
         assert main.read_bytes() == before
+        again = new_report(ui, fixed["report_id"])
+        assert again["ok"] is False and again["invocation"]["tests"] is True
+        ui.wait("Can apply")
         ui.send("q")
         ui.done(1)
-        assert b"Undone" in bytes(ui.data).split(LEAVE)[-1]
-    print("PASS interactive check, compare, typed risk, resize, apply, undo and terminal restoration")
+        last = bytes(ui.data).split(LEAVE)[-1]
+        assert b"Undone" in last and b"show --report " + again["report_id"].encode() in last
+    print("PASS Enter walks to the preview, default tests, compare, typed risk, resize, "
+          "apply and undo with their own recheck, and terminal restoration")
 
     with Session(root, "--offline", "--tui", NO_COLOR="1", BORROWMAP_UI="plain") as ui:
         ui.wait("Can apply")
@@ -308,19 +368,6 @@ fn main() {
 
     # Arm from a run that explicitly executed tests. Each automatic refresh
     # must drop that permission. A rapid save burst should yield one report.
-    def new_report(ui, previous):
-        end = time.monotonic() + 60
-        while time.monotonic() < end:
-            ui.drain(.03)
-            if report.exists():
-                try:
-                    saved = json.loads(report.read_text())
-                except FileNotFoundError:
-                    continue
-                if saved["report_id"] != previous:
-                    return saved
-        raise AssertionError(("refresh did not complete", ui.data[-300:]))
-
     with Session(root, "--offline", "--verify-tests") as ui:
         ui.wait("Can apply")
         first = json.loads(report.read_text())
@@ -410,15 +457,22 @@ fn main() {
         ui.send("G")
         ui.wait("Audit coverage")
         ui.back()
+        # One place for tests: what they said here, then every one of them.
         ui.send("T")
-        ui.wait("Test evidence")
+        ui.wait("1 test passes with this change")
+        ui.send("\r")
+        ui.wait("Every test")
+        ui.back()
         ui.back()
         ui.send("/config:m2\r")
         ui.wait("config:m2")
         ui.send("a")
-        ui.wait("Inspect only")
+        ui.wait("done by hand")
         assert b"Cannot apply" not in ui.data
+        # The explanation says what to do. The builds are one key further.
         ui.send("e")
+        ui.wait("compares builds")
+        ui.send("m")
         ui.wait("Configurations")
         ui.back()
         ui.send("q")
@@ -453,9 +507,8 @@ fn main() {
     with Session(root, "show", size=(115, 34)) as ui:
         ui.wait("Stale analysis", 10)
         ui.send("a")
-        # Ratatui sends only changed cells. It can skip the shared 'a'
-        # in the previous and replacement messages.
-        ui.wait("only snapshot", 5)
+        ui.repaint()
+        ui.wait("Read only · r checks again", 5)
         ui.send("q")
         ui.done(0)
     assert main.read_bytes() == edited and report.read_bytes() == previous
@@ -488,11 +541,18 @@ def marked_edits(base):
         ui.send("\x7f1 2\r")
         ui.wait("Applied")
         assert all(b"let mut temperature" in p.read_bytes() for p in original)
+        # The check that follows shows there is nothing left to fix. The
+        # last line still names the way back from the edit.
+        ui.wait("No borrow or ownership errors")
         ui.send("q")
-        ui.done(1)
-        assert b"undo --dry-run" in bytes(ui.data).split(LEAVE)[-1]
-    with Session(root, "show", "--report", token) as ui:
-        ui.wait("Read only")
+        ui.done(0)
+        last = bytes(ui.data).split(LEAVE)[-1]
+        assert b"Applied" in last and b"undo --dry-run" in last
+    # The check that followed is the saved result now. The way back from
+    # the edit does not depend on the report that proposed it.
+    assert json.loads(report.read_text())["report_id"] != token
+    with Session(root, "show") as ui:
+        ui.wait("Undo the last fix")
         ui.send("u")
         ui.wait("Undo last apply")
         ui.send("y")
@@ -515,11 +575,118 @@ def marked_edits(base):
         assert all(p.read_bytes() == b for p, b in original.items())
         ui.back()
         ui.send("a")
-        ui.wait("snapshot.", 5)
+        ui.repaint()
+        ui.wait("Read only · r checks again", 5)
         ui.send("q")
         ui.done(1)
         assert b"Outdated report" in bytes(ui.data).split(LEAVE)[-1]
     print("PASS another terminal replacing the snapshot cannot redirect a pending apply")
+
+
+def tests_by_default(base):
+    # Two errors and one test. No test can run before the project builds,
+    # so each fix is offered on the compiler's word, as it is without tests.
+    # The tests run on the fix that clears the last error.
+    root = base / "two errors"
+    (root / "src").mkdir(parents=True)
+    (root / "Cargo.toml").write_text(
+        '[workspace]\n[package]\nname="steps"\nversion="0.1.0"\nedition="2021"\n'
+    )
+    source = root / "src/main.rs"
+    broken = b'''fn log_name(name: String) {
+    println!("logging: {name}");
+}
+
+fn main() {
+    let user = String::from("Ada");
+    log_name(user);
+    println!("done: {user}");
+    let count = 0;
+    count = 1;
+    println!("{count}");
+}
+
+#[test]
+fn passes() {
+    assert_eq!(1 + 1, 2);
+}
+'''
+    source.write_bytes(broken)
+    report = root / "target/borrowmap/latest.json"
+
+    def offered(saved):
+        return [f for c in saved["cases"] for f in c["fixes"] if f.get("number")]
+
+    def step(ui, keys, text):
+        # A new footer can share letters with the one it replaces.
+        ui.send(keys)
+        ui.repaint()
+        ui.wait(text)
+
+    with Session(root, "--offline", size=(100, 30)) as ui:
+        ui.wait("not tested yet")
+        first = json.loads(report.read_text())
+        assert first["invocation"]["tests"] is True and first["invocation"]["lazy_tests"] is True
+        assert len(first["cases"]) == 2 and "tests" not in first
+        assert len(offered(first)) == 4
+        assert all(f["tests_verdict"] == "not-run" and f.get("tests") is None
+                   for f in offered(first))
+        assert {f["permission"] for f in offered(first)} == {"can-apply", "read-first"}
+        ui.send("e")
+        ui.wait("1 other error still stops the build")
+        ui.back()
+        # Enter opens the finding, shows the fix and previews its edit.
+        step(ui, "\r", "Enter see the fix")
+        step(ui, "\r", "Enter apply this fix")
+        ui.send("\r")
+        ui.wait("so your tests cannot run yet")
+        ui.wait("y confirm")
+        assert source.read_bytes() == broken
+        ui.send("y")
+        ui.wait("Applied")
+        # One error is left. Its fix makes the project build, so it is tested.
+        second = fresh(ui, report, first["report_id"])
+        assert len(second["cases"]) == 1 and len(offered(second)) == 1
+        last = offered(second)[0]
+        assert last["permission"] == "can-apply" and last["tests"]["passed"] == 1
+        assert last["tests_verdict"] in ("passed", "after-only")
+        ui.wait("1 test passes")
+        assert b"log_name(&user)" in source.read_bytes() and b"let mut count" not in source.read_bytes()
+        step(ui, "\r", "Enter apply this fix")
+        ui.send("\r")
+        ui.wait("y confirm")
+        ui.send("y")
+        ui.wait("Applied")
+        clean = fresh(ui, report, second["report_id"])
+        assert clean["ok"] is True and not clean["cases"]
+        ui.wait("No borrow or ownership errors")
+        assert b"let mut count" in source.read_bytes()
+        ui.send("q")
+        ui.done(0)
+        last = bytes(ui.data).split(LEAVE)[-1]
+        assert b"Applied" in last and b"undo --dry-run" in last
+    print("PASS two errors: each fix applies while the other stops the build, "
+          "and the last one is tested")
+
+    # Opting out is one flag or one key, and so is coming back.
+    source.write_bytes(broken)
+    with Session(root, "--offline", "--no-tests", size=(100, 30)) as ui:
+        # The header shows the setting while the check still runs.
+        ui.wait("tests off")
+        ui.wait("Can apply")
+        quiet = json.loads(report.read_text())
+        assert quiet["invocation"]["tests"] is False and "tests" not in quiet
+        assert all(f["tests_verdict"] == "not-requested" for f in offered(quiet))
+        ui.send("t")
+        ui.wait("Tests are off")
+        ui.send("t")
+        again = fresh(ui, report, quiet["report_id"])
+        assert again["invocation"]["tests"] is True
+        ui.wait("not tested yet")
+        ui.send("q")
+        ui.done(1)
+    assert source.read_bytes() == broken
+    print("PASS --no-tests starts without tests and t turns them back on")
 
 
 def confirmations(base):
@@ -532,7 +699,7 @@ def confirmations(base):
             '[workspace]\n[package]\nname="sample"\nversion="0.1.0"\nedition="2021"\n'
             '[features]\nextra=[]\n'
         )
-        (folder / "src/lib.rs").write_text("pub fn value() -> u8 { 1 }\n")
+        (folder / "src/lib.rs").write_text("pub fn shared(s: String) -> String {\n    s.clone()\n}\n")
 
     def live(folder=root, *args):
         return Session(folder, "--offline", *args, XDG_STATE_HOME=str(state))
@@ -540,49 +707,65 @@ def confirmations(base):
     def saved(suffix):
         return list((state / "borrowmap").glob("*.allow-" + suffix))
 
+    def audit(ui):
+        # A clean result has nothing on screen to lose. Asking for the audit
+        # is the whole decision, so no second question follows.
+        ui.send("x")
+        # The name of a change also shows while it is still being tried.
+        ui.wait("ready to apply", 40)
+        assert b"Switch to Audit?" not in ui.data[ui.at:]
+
     with live() as ui:
         ui.wait("Audit working code")
         ui.send("W")
         ui.wait("Shift+Y")
         ui.back()
         assert not saved("*")
-        ui.send("x")
-        ui.wait("Switch to Audit?")
-        ui.send("Y")
-        ui.wait("No confirmed audit findings", 12)
-        assert len(saved("audit")) == 1
+        audit(ui)
+        assert not saved("*")
+        # A finding is on screen now. Replacing it takes a yes, once…
         ui.send("x")
         ui.wait("Switch to Check?")
         ui.send("y")
-        ui.wait("Audit working code", 12)
-        assert not saved("check")
+        ui.wait("Audit working code", 20)
+        assert not saved("*")
+        audit(ui)
+        # …or for this workspace from now on.
+        ui.send("x")
+        ui.wait("Switch to Check?")
+        ui.send("Y")
+        ui.wait("Audit working code", 20)
+        assert len(saved("check")) == 1 and not saved("audit")
+        # Whether tests run is a setting. No approval of it is ever stored.
         ui.send("t")
-        ui.wait("Run the project's tests?")
+        ui.wait("Tests are on")
         ui.send("Y")
         ui.drain(.1)
-        assert not saved("tests")
+        assert len(saved("*")) == 1
         ui.back()
         ui.send("q")
         ui.done(0)
     with live() as ui:
         ui.wait("Audit working code")
-        ui.send("x")
-        ui.wait("No confirmed audit findings", 12)
-        assert b"Switch to Audit?" not in ui.data[ui.at:]
+        audit(ui)
         ui.send("W")
         ui.wait("Watch saved files")
         ui.send("Y")
         ui.wait("watching", 12)
-        ui.wait("audited", 12)
+        ui.wait("audited", 20)
         assert saved("watch")
+        ui.send("x")
+        ui.wait("Audit working code", 20)
+        assert b"Switch to Check?" not in ui.data[ui.at:]
         ui.send("q")
         ui.done(0)
     assert not list(root.rglob("*.allow-*"))
     for folder, args in [(other, []), (root, ["-F", "extra"])]:
         with live(folder, *args) as ui:
             ui.wait("Audit working code")
+            audit(ui)
             ui.send("x")
-            ui.wait("Switch to Audit?", 10)
+            ui.wait("Switch to Check?", 10)
             ui.back()
             ui.send("q")
             ui.done(0)
@@ -590,14 +773,15 @@ def confirmations(base):
         out.write("changed=[]\n")
     with live() as ui:
         ui.wait("Audit working code")
+        audit(ui)
         ui.send("x")
-        ui.wait("Switch to Audit?", 10)
+        ui.wait("Switch to Check?", 10)
         ui.back()
         ui.send("\x10remembered\r")
         ui.wait("Reset all in this workspace")
         ui.send("\r")
         ui.wait("BorrowMap will ask")
-        assert not saved("audit") and saved("watch")
+        assert not saved("check") and saved("watch")
         ui.send("R")
         ui.wait("Reset all in this workspace")
         ui.send("all\r")
@@ -605,7 +789,8 @@ def confirmations(base):
         assert not saved("*")
         ui.send("q")
         ui.done(0)
-    print("PASS per-action consent, restart, scope drift, protected tests and preference reset")
+    print("PASS a clean result switches without a question, per-action consent, restart, "
+          "scope drift, no stored approval of tests and preference reset")
 
 
 def check_panic():
@@ -630,4 +815,5 @@ if __name__ == "__main__":
         base = Path(temp).resolve()
         main(base)
         marked_edits(base)
+        tests_by_default(base)
         confirmations(base)

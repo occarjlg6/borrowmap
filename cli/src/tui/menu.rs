@@ -13,17 +13,25 @@ fn safe_copy(what: &str, value: &str) -> bool {
     }
 }
 
+// The everyday actions come first, in the order a person meets them.
 const COMMANDS: &[(char, &str)] = &[
+    ('e', "Explain the selected fix"),
+    ('a', "Apply the fix (preview first)"),
+    ('u', "Undo the last apply (preview first)"),
+    ('r', "Check again"),
+    ('x', "Switch between Check and Audit"),
+    ('t', "Tests: results, on or off, options"),
+    ('d', "Compare fixes"),
+    ('y', "Copy patch, location or command"),
+    ('i', "What was checked: packages, command, report ID"),
+    ('o', "Full compiler message"),
+    ('H', "Open full guide"),
+    ('L', "Keyboard help"),
     ('1', "Browse findings"),
     ('2', "Inspect selected finding"),
     ('s', "Inspect source"),
     ('p', "Inspect patch"),
-    ('d', "Compare fixes"),
-    ('e', "Inspect evidence and tests"),
-    ('T', "Browse test targets and failures"),
-    ('i', "Show workspace scope"),
     ('b', "Filter by package"),
-    ('o', "Original rustc output"),
     ('c', "Toggle source or patch context"),
     ('z', "Maximize or restore pane"),
     ('w', "Toggle line wrapping"),
@@ -38,22 +46,14 @@ const COMMANDS: &[(char, &str)] = &[
     ('V', "Save current view"),
     ('g', "Jump to a finding or fix"),
     ('S', "Sort findings"),
-    ('y', "Copy patch, location or command"),
     (' ', "Mark or unmark fix"),
     ('m', "Inspect marked changes"),
-    ('a', "Preview apply"),
-    ('u', "Preview undo"),
-    ('r', "Run compiler again"),
-    ('R', "Remembered confirmations"),
     ('W', "Toggle watch for saved changes (no tests)"),
-    ('t', "Verify with tests"),
-    ('x', "Switch check / audit"),
+    ('R', "Remembered confirmations"),
     ('G', "Show audit coverage gaps"),
     ('M', "Inspect build configurations"),
     ('K', "Inspect storage and clean cache"),
     ('h', "Export HTML"),
-    ('H', "Open full guide"),
-    ('L', "Keyboard help"),
     ('q', "Quit BorrowMap"),
 ];
 
@@ -85,7 +85,8 @@ impl App {
                 for &(key, title) in COMMANDS {
                     let title = match key {
                         'a' if self.apply_reason().is_some() => continue,
-                        'a' if !self.marks.is_empty() => "Preview apply marked edits",
+                        'a' if !self.marks.is_empty() => "Apply the marked fixes (preview first)",
+                        'e' if self.selected().is_null() => "Explain the selected finding",
                         _ => title,
                     };
                     let reason = match key {

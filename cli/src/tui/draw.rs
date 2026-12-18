@@ -83,6 +83,8 @@ impl Theme {
             self.warn
         } else if s.starts_with('✓') {
             self.ok
+        } else if s.starts_with('✗') {
+            self.alert
         } else if s.starts_with("@@") {
             self.muted
         } else if diff && (s.starts_with("--- ") || s.starts_with("+++ ")) {
@@ -327,7 +329,16 @@ fn field_rows(out: &mut Vec<Vec<Seg>>, row: &str, column: usize, width: usize, t
     };
     let (label, value) = (clean(label), clean(value));
     let warn = label.starts_with('!') || value.starts_with("! ");
-    let name = if warn { t.warn } else { t.muted };
+    // A tick or a cross in the label is the verdict. The sentence stays calm.
+    let name = if warn {
+        t.warn
+    } else if label.starts_with('✓') {
+        t.ok
+    } else if label.starts_with('✗') {
+        t.alert
+    } else {
+        t.muted
+    };
     let body = if warn {
         t.warn
     } else if quiet {
@@ -590,6 +601,32 @@ fn fit<'a>(pairs: &'a [(&'a str, &'a str)], room: usize, t: Theme) -> &'a [(&'a 
     }
     &pairs[..n]
 }
+/// Keep the reading order and give up the named keys, least needed first,
+/// until the rest fits. The way to act and the way out are never named.
+fn trim<'a>(
+    mut pairs: Vec<(&'a str, &'a str)>,
+    room: usize,
+    t: Theme,
+    spare: &[&str],
+) -> Vec<(&'a str, &'a str)> {
+    for key in spare {
+        if span_width(&keys(&pairs, t, false)) <= room {
+            break;
+        }
+        pairs.retain(|(k, _)| k != key);
+    }
+    pairs
+}
+/// The columns that the last row of a text dialog has on this screen.
+fn foot_room(area: Rect, max: u16) -> usize {
+    let roomy = area.width >= 64 && area.height >= 16;
+    let outer = if roomy {
+        area.width.saturating_sub(4).min(max)
+    } else {
+        area.width
+    };
+    outer.saturating_sub(4) as usize
+}
 
 pub(super) fn draw(f: &mut Frame, app: &mut App) {
     let t = Theme::new();
@@ -612,7 +649,7 @@ pub(super) fn draw(f: &mut Frame, app: &mut App) {
     let (body, footer) = split_y(rest, rest.height - 1);
     header_rows(f, header, app, t);
     app.page = body.height.saturating_sub(4).max(1) as usize;
-    if app.data.is_none() {
+    if app.data.is_none() || app.fresh_run() {
         progress(f, body, app, t);
     } else if app.hits.is_empty() {
         outcome(f, body, app, t);
@@ -655,18 +692,24 @@ fn status(app: &App) -> String {
             format!("{what} {age}")
         }
     };
-    let state = if app.worker.is_some() && app.data.is_some() {
-        "updating · last result shown".to_owned()
+    let checking = app.worker.as_ref().is_some_and(|w| w.checking);
+    let state = if checking && app.data.is_some() && !app.fresh_run() {
+        match app.consumed {
+            Some(job::Change::Applied) => "applied · checking again",
+            Some(job::Change::Undone) => "undone · checking again",
+            None => "checking again",
+        }
+        .to_owned()
     } else if app.worker.is_some() {
         "working".into()
     } else if let Some(change) = app.consumed {
         match change {
-            job::Change::Applied => "fix applied · read only",
-            job::Change::Undone => "fix undone · read only",
+            job::Change::Applied => "applied · press r to check again",
+            job::Change::Undone => "undone · press r to check again",
         }
         .into()
     } else if r["application"]["state"] == "stale" {
-        "out of date · read only".into()
+        "out of date · press r to check again".into()
     } else if r["application"].is_object() {
         "read only".into()
     } else if app.data.is_none() {
@@ -697,7 +740,13 @@ fn status_style(app: &App, t: Theme) -> Style {
 fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     let row = Rect::new(r.x + 1, r.y, r.width.saturating_sub(2), r.height);
     let width = row.width as usize;
-    let audit = app.opt.audit;
+    // While a run in the other mode replaces the screen, show where it goes.
+    let audit = app
+        .worker
+        .as_ref()
+        .and_then(|w| w.analysis.as_ref())
+        .filter(|_| app.fresh_run())
+        .map_or(app.opt.audit, |o| o.audit);
     let mode = |on: bool, name: &str| {
         (
             if on { t.accent } else { t.muted },
@@ -745,7 +794,7 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     let state = if state.width() <= room {
         state
     } else if app.worker.is_some() && app.data.is_some() {
-        "updating".into()
+        "checking".into()
     } else if app.locked().is_some() {
         "read only".into()
     } else if app.saved {
@@ -762,39 +811,27 @@ fn header_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         line(f, right, 0, &state, status_style(app, t));
     }
     if app.query.is_empty() {
-        let warning = detail::test_warning(app.report());
-        let tests = if let Some(message) = warning {
-            message.to_owned()
-        } else if app.report()["tests"].is_object() {
-            format!("tests {}", string(&app.report()["tests"]["scope"]))
-        } else if app.report()["matrix"]["verify_tests"] == true || app.opt.tests {
-            "tests requested".into()
-        } else {
-            "tests not requested".into()
-        };
-        let tests =
-            if tests == "tests not requested" && app.scope.width() + tests.width() + 3 > width {
-                "tests off".into()
-            } else {
-                tests
-            };
+        let (warning, tests) = detail::tests_state(app);
         let size = list(&app.report()["selection"]["omitted"]).len();
         let omitted = if size > 0 {
-            format!(" · {size} omitted")
+            format!(" · {size} not included")
         } else {
             String::new()
         };
-        line(
-            f,
-            row,
-            1,
-            &if warning.is_some() {
-                format!("{tests} · {}{omitted}", app.scope)
-            } else {
-                format!("{}{omitted} · {tests}", app.scope)
-            },
-            if warning.is_some() { t.warn } else { t.muted },
-        );
+        // What was checked on the left. The few words about tests keep one
+        // place on the right, from screen to screen.
+        let scope = format!("{}{omitted}", app.scope);
+        let mut chip = vec![(if warning { t.warn } else { t.muted }, tests)];
+        let key = (t.muted, "   t tests".to_owned());
+        if scope.width() + span_width(&chip) + key.1.width() + 3 <= width {
+            chip.push(key);
+        }
+        let w = span_width(&chip).min(width) as u16;
+        let right = Rect::new(row.right().saturating_sub(w), row.y, w, row.height);
+        let mut left = row;
+        left.width = row.width.saturating_sub(w + 3);
+        line(f, left, 1, &scope, t.muted);
+        paint(f, right, 1, &chip, 0, None);
     } else {
         let total = app.data.as_ref().map_or(0, |p| p.index.len());
         line(
@@ -847,22 +884,42 @@ fn footer_rows(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     if width >= 60 || !back {
         end.push(("q", "quit"));
     }
+    let message = if app.note.is_empty() {
+        app.locked()
+    } else {
+        Some(app.note.as_str())
+    };
+    let pairs = if message.is_some() {
+        vec![]
+    } else if !app.actions().is_empty() {
+        vec![("↑↓", "choose"), ("Enter", "select")]
+    } else if !app.hits.is_empty() {
+        review::hints(app)
+    } else {
+        vec![]
+    };
+    if let Some(text) = message {
+        // What just happened matters more than a reminder of the global keys.
+        let room = width.saturating_sub(text.width() + 2);
+        let spare: &[&str] = if back {
+            &["Ctrl+P", "L", "q"]
+        } else {
+            &["Ctrl+P", "L"]
+        };
+        end = trim(end, room, t, spare);
+    } else {
+        // So do the keys of the screen in front: the way forward, how to
+        // move, and the two questions "what is this" and "is it tested".
+        let first = span_width(&keys(&pairs[..pairs.len().min(4)], t, false));
+        end = trim(end, width.saturating_sub(first + 2), t, &["Ctrl+P"]);
+    }
     let end = keys(&end, t, true);
     let room = width.saturating_sub(span_width(&end) + 2);
     let (mut left, right) = split_x(r, width.saturating_sub(span_width(&end)) as u16);
     left.width = room as u16;
-    if !app.note.is_empty() {
-        line(f, left, 0, &app.note, t.warn);
-    } else if let Some(reason) = app.locked() {
-        line(f, left, 0, reason, t.warn);
+    if let Some(text) = message {
+        line(f, left, 0, text, t.warn);
     } else {
-        let pairs = if !app.actions().is_empty() {
-            vec![("↑↓", "choose"), ("Enter", "select")]
-        } else if !app.hits.is_empty() {
-            review::hints(app)
-        } else {
-            vec![]
-        };
         paint(f, left, 0, &keys(fit(&pairs, room, t), t, false), 0, None);
     }
     paint(f, right, 0, &end, 0, None);
@@ -966,6 +1023,7 @@ fn card(f: &mut Frame, r: Rect, app: &App, t: Theme, c: Card) {
 }
 
 /// Shown while the first result is on its way, and when no run finished.
+/// A run is three steps, and the card says which one is happening.
 fn progress(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     let Some(worker) = &app.worker else {
         let c = Card {
@@ -973,7 +1031,7 @@ fn progress(f: &mut Frame, r: Rect, app: &App, t: Theme) {
             tone: t.warn,
             headline: "No result to review yet".into(),
             blocks: vec![(
-                vec!["No completed analysis. Press r to try again.".into()],
+                vec!["No check has finished. Press r to try again.".into()],
                 PROSE,
             )],
         };
@@ -983,6 +1041,14 @@ fn progress(f: &mut Frame, r: Rect, app: &App, t: Theme) {
     const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
     let mark = SPIN[(worker.run.elapsed().as_millis() / 120) as usize % SPIN.len()];
     let mut blocks = vec![];
+    let run = worker.analysis.as_deref();
+    let tests = run.is_some_and(|o| o.tests);
+    let audit = run.is_some_and(|o| o.audit);
+    let count = worker
+        .run
+        .progress()
+        .filter(|s| matches!(s.unit, "patches" | "test passes"))
+        .map_or(String::new(), |s| format!(" · {} of {}", s.done, s.total));
     let headline = if let Some(c) = &app.first {
         // The first error is useful before its fixes have been tried.
         let mut lines = vec![detail::dim(&location(primary(c)))];
@@ -998,33 +1064,40 @@ fn progress(f: &mut Frame, r: Rect, app: &App, t: Theme) {
                 flow: Flow::Source,
             },
         ));
-        blocks.push((vec![detail::dim("Trying fixes in a private copy.")], PROSE));
+        blocks.push((
+            vec![detail::dim(&if app.step >= 3 {
+                format!("Step 3 of 3 · running your tests on each fix{count}")
+            } else {
+                format!("Step 2 of 3 · trying fixes in a private copy{count}")
+            })],
+            PROSE,
+        ));
         format!("{}  {}", string(&c["code"]), string(&c["title"]))
     } else {
-        let (verb, about) = match worker.name {
-            "Check" => (
-                "Checking",
-                "BorrowMap runs cargo check. For each borrow or ownership error it tries fixes in a private copy and shows the ones that compile.",
-            ),
-            "Audit" => (
-                "Auditing",
-                "BorrowMap builds the code as it is. Then it tries dropping copies and loosening signatures in a private copy and shows what still compiles.",
-            ),
-            "Read saved evidence" => ("Opening", "Opening saved evidence. No Cargo commands."),
-            _ => ("Working on", ""),
-        };
         let mut lines = vec![];
-        if worker.checking && worker.analysis.is_some() {
-            lines.push(about.to_owned());
+        let verb = match worker.name {
+            "Check" => "Checking",
+            "Audit" => "Auditing",
+            "Read saved evidence" => "Opening",
+            _ => "Working on",
+        };
+        if worker.checking && run.is_some() {
+            lines.extend(detail::steps(audit, tests, app.step, &count));
             lines.push(String::new());
-            lines.push(detail::dim(
-                "Cargo may run build scripts and procedural macros. Use trusted workspaces.",
-            ));
-            if app.opt.tests || worker.analysis.as_ref().is_some_and(|o| o.tests) {
-                lines.push("! Tests can contact services and change data.".into());
+            if tests {
+                lines.push(
+                    "This builds the project and runs its tests, as cargo test does. Only use it on code you trust."
+                        .into(),
+                );
+                lines.push(detail::dim("t turns tests off."));
+            } else {
+                lines.push(
+                    "This builds the project, as cargo check does. Only use it on code you trust."
+                        .into(),
+                );
             }
-        } else if !about.is_empty() {
-            lines.push(about.to_owned());
+        } else if worker.name == "Read saved evidence" {
+            lines.push("Opening a saved result. Nothing is built or run.".into());
         }
         if !app.note.is_empty() {
             lines.push(detail::dim(&app.note));
@@ -1061,8 +1134,14 @@ fn outcome(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         ("!", t.warn, "Audit incomplete")
     } else if report["ok"] == true && detail::test_warning(report).is_some() {
         let matrix = report["matrix"].is_object();
+        lines.push(if app.opt.audit {
+            "The code compiles and the audit has no suggestion, but the tests need a look.".into()
+        } else {
+            "The code compiles, but the tests need a look.".to_owned()
+        });
+        lines.push(String::new());
         lines.push(if matrix {
-            "Press M to inspect tests in each build.".into()
+            detail::kv("Tests", "M shows them for each build.")
         } else {
             detail::kv("Tests", string(&report["tests"]["summary"]))
         });
@@ -1077,27 +1156,34 @@ fn outcome(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         )
     } else if app.opt.audit && report["ok"] == true {
         let counts = &report["audit_counts"];
-        if let Some(sites) = counts["sites"].as_u64() {
-            lines.push(format!(
-                "{sites} site{} examined.",
+        let unconfirmed = counts["unconfirmed"].as_u64().unwrap_or_default();
+        lines.push(match counts["sites"].as_u64() {
+            None | Some(0) => {
+                "BorrowMap found no place where a copy or a strict signature might be avoided."
+                    .to_owned()
+            }
+            Some(sites) => format!(
+                "BorrowMap tried {sites} place{} where a copy or a strict signature might not be needed. No change passed the compiler check.",
                 if sites == 1 { "" } else { "s" }
-            ));
-        } else {
-            lines.push("The audit confirmed no avoidable copy or stricter signature.".into());
-        }
+            ),
+        });
         lines.push(String::new());
         lines.push(detail::kv("Audited", &app.scope));
-        if let Some(n) = counts["unconfirmed"].as_u64().filter(|n| *n > 0) {
+        if unconfirmed > 0 {
             lines.push(detail::kv(
-                "! Unconfirmed",
-                &format!("{n} · G lists unconfirmed and unsuccessful sites."),
+                "! Not sure",
+                &format!(
+                    "{unconfirmed} place{} could not be checked. G lists {}.",
+                    if unconfirmed == 1 { "" } else { "s" },
+                    if unconfirmed == 1 { "it" } else { "them" }
+                ),
             ));
         }
         lines.extend(detail::gaps(report, true));
-        if counts["unconfirmed"].as_u64().unwrap_or_default() > 0 {
-            ("!", t.warn, "No confirmed audit findings")
+        if unconfirmed > 0 {
+            ("!", t.warn, "No suggestions from the audit")
         } else {
-            ("✓", t.ok, "No confirmed audit findings")
+            ("✓", t.ok, "No suggestions from the audit")
         }
     } else if report["ok"] == true {
         if let Some(summary) = report["tests"]["summary"].as_str() {
@@ -1105,9 +1191,6 @@ fn outcome(f: &mut Frame, r: Rect, app: &App, t: Theme) {
         }
         lines.push(detail::kv("Checked", &app.scope));
         lines.extend(detail::gaps(report, true));
-        if let Some(hint) = list(&report["selection"]["hints"]).first() {
-            lines.push(detail::kv("Try", string(hint)));
-        }
         ("✓", t.ok, "No borrow or ownership errors")
     } else {
         lines.push(
@@ -1128,32 +1211,38 @@ fn outcome(f: &mut Frame, r: Rect, app: &App, t: Theme) {
 }
 
 // Keep each reminder to one row even at the 44-column minimum.
-// The manual carries the full explanations and decision criteria.
-const HELP: &str = "› Start here
-  H        Open full guide
-  K        Storage and cleanup
-  ↑↓       Move or scroll
-  Enter    Open selection
-  Esc      Go back one step
-  Ctrl+P   Find an action
+// The first block is all a newcomer needs. The manual carries the full
+// explanations and decision criteria.
+const HELP: &str = "› The basics
+  ↑↓       Move
+  Enter    Go forward
+  Esc      Go back
+  e        Explain the selected fix
+  a        Apply it (you see it first)
+  u        Undo the last apply
+  r        Check again
   x        Switch Check / Audit
+  t        Tests: results, on or off
   q        Quit
   Ctrl+C   Cancel running work
 
-› Inspect
+› Help
+  H        Open full guide
+  Ctrl+P   Find an action
+  L or ?   Keyboard help
+
+› Look closer
   Tab      Next pane · Shift+Tab back
   1 2      Findings, Inspector
-  3 4      Source, patch
-  L or ?   Keyboard help
-  z        Maximize or restore
-  s c o    Source, context, rustc
-  p w l    Patch, wrap, split (also |)
-  n N      Next / previous pin or hunk (] [)
+  3 4      Source, patch (also s p)
   B D      Previous / next fix (< >)
-  v or =   Equal rows in comparison
   d        Compare two fixes
-  e        Evidence and risks
-  i        Scope, command, report ID
+  v or =   Equal rows in comparison
+  c o      Context, compiler message
+  w l z    Wrap, split (also |), zoom
+  n N      Next / previous change (] [)
+  i        What was checked, report ID
+  y h      Copy, export HTML
 
 › Find
   F or /   Search · Tab completes
@@ -1161,17 +1250,13 @@ const HELP: &str = "› Start here
   g        Jump to ID, line or path
   S v V    Sort, views, save view
   G M      Audit gaps, feature builds
-  y h      Copy, export HTML
 
-› Verify and edit
-  r        Run again
-  t T      Choose tests, browse results
+› More
   W        Watch saves without tests
-  R        Remembered confirmations
   Space    Mark or unmark a fix
   m C      Review or clear marks
-  a        Preview before applying
-  u        Preview one-step undo";
+  R        Remembered confirmations
+  K        Storage and cleanup";
 
 /// What a text dialog needs besides its rows.
 struct Sheet {
@@ -1351,14 +1436,20 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
         }
         Dialog::Watch => {
             let lines = vec![
-                "! Cargo can run build scripts and procedural macros. Trust this project first.".into(),
-                "Recheck now and after saving Rust files, manifests, lockfiles or Cargo configuration.".into(),
+                "BorrowMap checks again each time you save a Rust file or a Cargo file.".into(),
                 String::new(),
-                detail::kv("Selection", &app.scope),
-                detail::kv("Tests", "No tests on save. Use t to request tests for one run."),
-                detail::kv("Stop", "Press W again. Editing through BorrowMap also stops watch."),
+                detail::kv("Checks", &app.scope),
+                detail::kv("Tests", "Watch never runs tests. Press r for one check with them."),
+                detail::kv(
+                    "Stops",
+                    &format!(
+                        "When you press W again, or apply a {} here.",
+                        detail::noun_of(app.opt.audit)
+                    ),
+                ),
                 String::new(),
-                detail::dim("Each successful refresh replaces the snapshot and clears marks. The watcher skips target, Git data, caches, links and external inputs."),
+                detail::dim("Each check replaces the result on screen and clears marks."),
+                "This builds the project on every save, as cargo check does. Only use it on code you trust.".into(),
             ];
             let sheet = Sheet {
                 title: "Watch saved files".into(),
@@ -1392,21 +1483,14 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
             let lines = detail::consent(o, app);
             // The title asks the question that `y` answers.
             let switch = o.audit != app.opt.audit;
-            let (title, yes) = match (o.tests, o.audit) {
-                (true, _) => ("Run the project's tests?", "start with tests"),
-                (false, true) if switch => ("Switch to Audit?", "start audit"),
-                (false, true) => ("Audit again?", "start audit"),
-                (false, false) if switch => ("Switch to Check?", "start check"),
+            let (title, yes) = match (o.audit, switch) {
+                (true, true) => ("Switch to Audit?", "start audit"),
+                (true, false) => ("Audit again?", "start audit"),
+                (false, true) => ("Switch to Check?", "start check"),
                 (false, false) => ("Check again?", "start check"),
             };
             let compact = area.width < 64;
-            let mut pairs = vec![("y", if o.tests && compact { "run" } else { yes })];
-            if o.tests {
-                pairs.extend([
-                    ("Tab", "scope"),
-                    ("i", if compact { "unit" } else { "unit only" }),
-                ]);
-            }
+            let mut pairs = vec![("y", yes)];
             if app.pending_consent.is_some() {
                 pairs.push((
                     "Shift+Y",
@@ -1414,23 +1498,82 @@ fn sheet(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
                 ));
             }
             pairs.push(("Esc", "cancel"));
-            let title = if o.tests {
-                let action = if compact { "Tests?" } else { title };
-                let kind = if o.unit_only {
-                    "unit only"
-                } else {
-                    "targets + docs"
-                };
-                format!("{action} · {} · {kind}", o.test_scope.as_str())
-            } else {
-                title.to_owned()
-            };
             let sheet = Sheet {
-                title,
+                title: title.to_owned(),
                 mode: PROSE,
                 notice: None,
                 foot: keys(&pairs, t, false),
                 max: 84,
+            };
+            app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
+        }
+        Dialog::Why { more } => {
+            let more = *more;
+            let lines = detail::why(app, more);
+            let fix = !app.selected().is_null();
+            let audit = app.current()["kind"] == "audit";
+            let title = match (fix, audit) {
+                (false, _) => "About this problem",
+                (true, true) => "About this suggestion",
+                (true, false) => "About this fix",
+            };
+            let mut pairs = vec![];
+            if app.apply_reason().is_none() {
+                pairs.push(("a", "apply"));
+            } else if fix && app.locked().is_none() {
+                pairs.push(("y", "copy"));
+            }
+            pairs.push(("m", if more { "less" } else { "more detail" }));
+            pairs.push(("t", "tests"));
+            pairs.push(("Esc", "back"));
+            pairs.push(("↑↓", "scroll"));
+            let pairs = trim(pairs, foot_room(area, 92), t, &["↑↓", "t", "m"]);
+            let sheet = Sheet {
+                title: title.into(),
+                mode: PROSE,
+                notice: None,
+                foot: keys(&pairs, t, false),
+                max: 92,
+            };
+            app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
+        }
+        Dialog::Tests { opt, options } => {
+            let options = *options;
+            let lines = detail::tests_sheet(app, opt, options);
+            let listed = app.baseline_tests().is_object() || app.selected()["tests"].is_object();
+            let room = foot_room(area, 88);
+            let pairs = if options {
+                let pairs = vec![
+                    ("y", "start with these"),
+                    ("Tab", "packages"),
+                    ("i", "unit only"),
+                    ("o", "back"),
+                    ("Esc", "close"),
+                ];
+                // Each row of the options names its own key.
+                trim(pairs, room, t, &["i", "Tab", "o"])
+            } else {
+                let mut pairs = vec![(
+                    "t",
+                    if app.tests_on {
+                        "turn tests off"
+                    } else {
+                        "turn tests on"
+                    },
+                )];
+                if listed {
+                    pairs.push(("Enter", "every test"));
+                }
+                pairs.push(("o", "options"));
+                pairs.push(("Esc", "back"));
+                trim(pairs, room, t, &["Enter", "o"])
+            };
+            let sheet = Sheet {
+                title: if options { "Which tests run" } else { "Tests" }.into(),
+                mode: PROSE,
+                notice: None,
+                foot: keys(&pairs, t, false),
+                max: 88,
             };
             app.page = text_sheet(f, area, t, sheet, &lines, (&mut app.offset, &mut app.dx));
         }
@@ -1578,6 +1721,7 @@ fn picker(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
         ],
         Prompt::Save | Prompt::Rename(_) => vec![("Enter", "save"), ("Esc", "back")],
         Prompt::Jump => vec![("Enter", "jump"), ("Esc", "back")],
+        Prompt::Explore(_) => vec![("↑↓", "select"), ("Enter", "open"), ("Esc", "back")],
         _ => vec![("↑↓", "select"), ("Enter", "choose"), ("Esc", "back")],
     };
     paint(
@@ -1616,8 +1760,9 @@ fn comparison(f: &mut Frame, area: Rect, app: &mut App, t: Theme) {
     app.page = main.height.saturating_sub(1) as usize;
     let selected = if *second { *right } else { *left };
     let text = format!(
-        "Selected {} · Enter chooses this fix",
-        handle(&app.fixes()[selected])
+        "Selected {} · Enter chooses this {}",
+        handle(&app.fixes()[selected]),
+        detail::noun(app.report())
     );
     let content = compare(
         &app.fixes()[*left],
@@ -1655,11 +1800,7 @@ fn compare(a: &Value, b: &Value, all: bool, width: usize, app: &App) -> Vec<Stri
     let cell = width.saturating_sub(3) / 2;
     let mut hidden = 0;
     let mut both = |label: &str, x: String, y: String| {
-        if !label.is_empty()
-            && x == y
-            && !all
-            && !matches!(label, "Permission" | "Tests" | "Compiler")
-        {
+        if !label.is_empty() && x == y && !all && !matches!(label, "Apply" | "Tests" | "Compiler") {
             hidden += 1;
             return;
         }
@@ -1695,23 +1836,13 @@ fn compare(a: &Value, b: &Value, all: bool, width: usize, app: &App) -> Vec<Stri
         both("", " ".into(), " ".into());
     }
     both(
-        "Permission",
+        "Apply",
         detail::label(app, a).into(),
         detail::label(app, b).into(),
     );
-    let compiler = |v: &Value| {
-        v["compiler_proof"]
-            .as_str()
-            .unwrap_or(string(&v["proof"]))
-            .to_owned()
-    };
+    let compiler = |v: &Value| detail::compile_chip(v).1;
     both("Compiler", compiler(a), compiler(b));
-    let test = |f: &Value| {
-        string(&f["tests_label"])
-            .strip_prefix("Tests ")
-            .unwrap_or(string(&f["tests_label"]))
-            .to_string()
-    };
+    let test = |f: &Value| detail::test_chip(app.report(), f).1;
     both("Tests", test(a), test(b));
     for (field, label) in [
         ("allocation", "Allocation"),
@@ -1736,7 +1867,17 @@ fn compare(a: &Value, b: &Value, all: bool, width: usize, app: &App) -> Vec<Stri
         detail::joined(&a["modified_files"]),
         detail::joined(&b["modified_files"]),
     );
-    let (mine, theirs) = (detail::warnings(a), detail::warnings(b));
+    // The Tests row already says what the tests found.
+    let notes = |f: &Value| {
+        detail::warnings(f)
+            .into_iter()
+            .filter(|note| {
+                !actions::tests_block(&f["tests"])
+                    || note.strip_prefix("! ") != f["tests_label"].as_str()
+            })
+            .collect::<Vec<_>>()
+    };
+    let (mine, theirs) = (notes(a), notes(b));
     for i in 0..mine.len().max(theirs.len()) {
         let at = |v: &[String]| v.get(i).cloned().unwrap_or_default();
         both("", at(&mine), at(&theirs));
@@ -1764,8 +1905,8 @@ fn compare(a: &Value, b: &Value, all: bool, width: usize, app: &App) -> Vec<Stri
     for f in [a, b] {
         if f["tests"].is_object() {
             out.push(String::new());
-            let mut rows = detail::tests(&f["tests"]);
-            rows[0] = format!("› Test evidence · {} {}", handle(f), string(&f["title"]));
+            let mut rows = detail::tests(&f["tests"], detail::noun(app.report()));
+            rows[0] = format!("› Tests · {} {}", handle(f), string(&f["title"]));
             out.extend(rows);
         }
     }

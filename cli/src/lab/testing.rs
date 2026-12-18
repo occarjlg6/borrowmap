@@ -42,13 +42,22 @@ impl Lab<'_> {
 /// trials in. Finish edits to leaves before invalidating shared libraries.
 /// No earlier test result is reused, even for an unrelated package.
 pub(super) fn alternatives(ctx: &mut Lab<'_>, jobs: &mut [Job], report: &mut Value) -> Result<()> {
+    let lazy = ctx.opt.lazy_tests;
     let mut schedule = jobs
         .iter_mut()
         // An edit already vetoed for a compiler warning stays readable.
         // Do not execute it just to confirm a decision that cannot change.
         .filter(|j| j.fix["check"] == "ok" && !j.fix["advisory"].is_string())
+        // While other errors remain, no test can build. The full-screen
+        // review leaves such a fix untested instead of calling its tests
+        // incomplete, and tests the fix that clears the last error.
+        .filter(|j| !lazy || j.fix["remaining"].as_u64().unwrap_or_default() == 0)
         .map(|job| (ctx.impact(&job.c), job))
         .collect::<Vec<_>>();
+    if ctx.opt.lazy_tests && schedule.is_empty() {
+        // No edit compiled, so a baseline has nothing to be compared with.
+        return Ok(());
+    }
     schedule.sort_by_key(|(impact, _)| impact.len());
     let affected = (ctx.opt.test_scope == crate::args::TestScope::Affected).then(|| {
         schedule

@@ -5,6 +5,8 @@ use super::*;
 pub(super) struct List {
     pub title: String,
     pub pages: Vec<(String, Vec<String>)>,
+    /// Opened from the Tests dialog, so Esc leads back there.
+    pub tests: bool,
 }
 impl List {
     pub fn gaps(r: &Value) -> Self {
@@ -29,42 +31,54 @@ impl List {
                 gaps.len()
             ),
             pages,
+            tests: false,
         }
     }
 
     pub fn tests(app: &App) -> Self {
         let before = app.baseline_tests();
         let after = &app.selected()["tests"];
+        let it = detail::noun(app.report());
         let label = if after.is_object() {
-            format!("Fix {}", handle(app.selected()))
+            format!("{it} {}", handle(app.selected()))
         } else {
-            "Baseline only".to_string()
+            format!("without any {it}")
         };
         let mut pages = vec![];
-        let mut overview = vec!["› Baseline".to_owned()];
-        overview.extend(detail::tests(before));
+        let mut overview = vec![format!("› Without any {it}")];
+        overview.extend(detail::tests(before, it).into_iter().skip(1));
         if after.is_object() {
-            overview.push(format!("› {label}"));
-            overview.extend(detail::tests(after));
+            overview.push(String::new());
+            overview.push(format!("› With {label}"));
+            overview.extend(detail::tests(after, it).into_iter().skip(1));
         }
         pages.push((
             format!(
-                "Overview   {}   ·   {}",
-                string(&before["summary"]),
-                string(&app.selected()["tests_label"])
-            ),
+                "Overview   {}",
+                detail::test_chip(app.report(), app.selected()).1
+            )
+            .trim_end()
+            .to_owned(),
             overview,
         ));
         for (side, key, tag) in [
-            (after, "new_failure_details", "New failure"),
-            (after, "existing_failure_details", "Also failed before"),
-            (before, "failure_details", "Baseline failure"),
+            (
+                after,
+                "new_failure_details",
+                format!("Fails with this {it}"),
+            ),
+            (
+                after,
+                "existing_failure_details",
+                "Already failing".to_owned(),
+            ),
+            (before, "failure_details", format!("Fails without any {it}")),
         ] {
             for d in list(&side[key]) {
                 let tag = if d["baseline_passed"] == false {
-                    "Failed after edit · no matching baseline"
+                    format!("Fails with this {it} · could not run before it")
                 } else {
-                    tag
+                    tag.clone()
                 };
                 let name = string(&d["name"]);
                 let heading = format!(
@@ -89,56 +103,79 @@ impl List {
                 pages.push((heading, lines));
             }
         }
-        for (side, title) in [(after, "After"), (before, "Before")] {
-            for t in list(&side["targets"]) {
-                let pkg = string(&t["package"]);
-                let file = string(&t["file"]);
-                let target = string(&t["target"]);
-                let kind = string(&t["kind"]);
-                let verdict = if t["custom_unparsed"] == true {
-                    "custom harness · counts unavailable".to_owned()
-                } else {
-                    format!(
-                        "{} passed · {} failed · {} ignored",
-                        t["passed"], t["failed"], t["ignored"]
-                    )
-                };
-                let heading = format!("{title:<6} {pkg} · {kind} · {verdict}  {target}  {file}");
-                let mut lines = vec![
-                    format!("› {title} · {pkg} · {kind} · {target}"),
-                    file.into(),
-                    verdict,
-                ];
-                if let Some(enabled) = side["active_features"][pkg].as_array() {
-                    let features = enabled.iter().map(string).collect::<Vec<_>>().join(", ");
-                    lines.push(format!(
-                        "Features  {}",
-                        if features.is_empty() {
-                            "(empty)"
-                        } else {
-                            &features
-                        }
-                    ));
-                }
-                for key in [
-                    "failure_details",
-                    "new_failure_details",
-                    "existing_failure_details",
-                ] {
-                    for d in list(&side[key])
-                        .iter()
-                        .filter(|d| d["package"] == pkg && d["kind"] == kind && d["file"] == file)
-                    {
-                        lines.push(format!("! {}", string(&d["name"])));
-                    }
-                }
-                lines.push("A passing target does not establish that the edited line ran.".into());
-                pages.push((heading, lines));
+        // One row for each test target. What it said before the edit is
+        // added only where the edit made a difference.
+        let verdict = |t: &Value| {
+            if t["custom_unparsed"] == true {
+                "custom harness · no counts".to_owned()
+            } else {
+                detail::counts(t)
             }
+        };
+        let same = |a: &Value, b: &Value| {
+            ["package", "kind", "file", "target"]
+                .iter()
+                .all(|key| a[*key] == b[*key])
+        };
+        let shown = if after.is_object() { after } else { before };
+        let mut rows = list(&shown["targets"])
+            .iter()
+            .map(|t| (t, true))
+            .collect::<Vec<_>>();
+        if after.is_object() {
+            let gone = list(&before["targets"])
+                .iter()
+                .filter(|b| !list(&after["targets"]).iter().any(|a| same(a, b)));
+            rows.extend(gone.map(|t| (t, false)));
+        }
+        for (t, ran) in rows {
+            let pkg = string(&t["package"]);
+            let file = string(&t["file"]);
+            let target = string(&t["target"]);
+            let kind = string(&t["kind"]);
+            let now = verdict(t);
+            let earlier = list(&before["targets"])
+                .iter()
+                .find(|b| after.is_object() && same(b, t))
+                .map(verdict);
+            let outcome = match (&earlier, ran) {
+                (_, false) => format!("did not run with the {it} · before it: {now}"),
+                (Some(was), true) if *was != now => format!("{now} · before the {it}: {was}"),
+                _ => now.clone(),
+            };
+            let heading = format!("{file} · {kind} · {outcome}");
+            let mut lines = vec![format!("› {pkg} · {kind} · {target}"), file.into(), outcome];
+            let side = if ran { shown } else { before };
+            if let Some(enabled) = side["active_features"][pkg].as_array() {
+                let features = enabled.iter().map(string).collect::<Vec<_>>().join(", ");
+                lines.push(format!(
+                    "Features  {}",
+                    if features.is_empty() {
+                        "(empty)"
+                    } else {
+                        &features
+                    }
+                ));
+            }
+            for key in [
+                "failure_details",
+                "new_failure_details",
+                "existing_failure_details",
+            ] {
+                for d in list(&side[key])
+                    .iter()
+                    .filter(|d| d["package"] == pkg && d["kind"] == kind && d["file"] == file)
+                {
+                    lines.push(format!("! {}", string(&d["name"])));
+                }
+            }
+            lines.push("Passing tests do not prove that the changed line ran.".into());
+            pages.push((heading, lines));
         }
         Self {
-            title: format!("Test evidence · {label}"),
+            title: format!("Every test · {label}"),
             pages,
+            tests: true,
         }
     }
 }
@@ -191,8 +228,8 @@ impl App {
                     }
                 }
                 if row["tests"].is_object() {
-                    lines.push("› Baseline".into());
-                    lines.extend(detail::tests(&row["tests"]));
+                    lines.push("› Tests without any change".into());
+                    lines.extend(detail::tests(&row["tests"], "change").into_iter().skip(1));
                 }
                 lines.push(format!("Filter findings with /config:{name}"));
             }
@@ -207,16 +244,19 @@ impl App {
                 list(&m["rows"]).len()
             ),
             pages,
+            tests: false,
         }));
     }
     pub fn test_browser(&mut self) {
         if !self.baseline_tests().is_object() && !self.selected()["tests"].is_object() {
-            let reason = if self.report()["invocation"]["tests"] == true {
-                "No test details for this selection. In a matrix press M to inspect the baseline for each build."
+            let reason = if self.report()["matrix"].is_object() {
+                "No test details for this selection. M shows the tests of each build."
+            } else if self.report()["invocation"]["tests"] == true {
+                "No test ran for this result, because there was no fix to test."
             } else {
-                "No tests were requested. Press Esc then t to review scope and request execution."
+                "Tests were off for this result. Press Esc, then t, to turn them on."
             };
-            self.info("Test evidence", vec![reason.into()]);
+            self.info("Tests", vec![reason.into()]);
         } else {
             self.prompt(Prompt::Explore(List::tests(self)));
         }
@@ -226,7 +266,7 @@ impl App {
             self.info(
                 "Audit coverage",
                 vec![
-                    "This is a compiler check. Press Esc then x to review the audit scope.".into(),
+                    "This is a check, not an audit. Press Esc, then x, to switch to Audit.".into(),
                 ],
             );
         } else if list(&self.report()["audit_gaps"]).is_empty() {
