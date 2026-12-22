@@ -147,7 +147,7 @@ pub(super) fn record(root: &Path, plan: &Plan, pending: &[Change<'_>]) -> Result
 
 fn read(root: &Path, token: Option<&str>) -> Result<Value> {
     let bytes = workspace::read_private(&root.join(RECORD), LIMIT)
-        .map_err(|_| "No usable undo record in this workspace.")?;
+        .map_err(|_| "There is no save to undo in this project.")?;
     let tag = workspace::read_private(&receipt(root)?.with_extension("undo"), 128)
         .map_err(|_| "No authenticated undo record for this workspace.")?;
     if stamp_undo(&bytes) != tag {

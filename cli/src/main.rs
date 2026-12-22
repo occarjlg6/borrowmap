@@ -11,6 +11,7 @@ use args::{parse, Options};
 mod runner;
 mod storage;
 mod terminal;
+mod words;
 use cargo_borrowmap::{apply, diagnostic, list, workspace};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -214,13 +215,12 @@ fn run(run: &runner::Run) -> Result<i32> {
                 terminal::patch(&result.patch);
                 println!("No sources changed.");
             } else {
-                println!(
-                    "Undid {} in {}.",
-                    terminal::clean(&result.numbers),
-                    terminal::clean(&result.files.join(", "))
-                );
+                let files = terminal::clean(&result.files.join(", "));
                 if result.preserved {
-                    println!("Preserved edits outside the changed lines.");
+                    println!("Undone in {files}. Your later edits are still there.");
+                } else {
+                    let be = if result.files.len() == 1 { "is" } else { "are" };
+                    println!("Undone. {files} {be} as before the last save.");
                 }
             }
             return Ok(0);

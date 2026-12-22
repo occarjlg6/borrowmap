@@ -2,7 +2,7 @@ use super::*;
 
 /// Only a diff may contain layout controls. Never copy a hidden second
 /// command or a directional override masked by terminal sanitization.
-fn safe_copy(what: &str, value: &str) -> bool {
+pub(super) fn safe_copy(what: &str, value: &str) -> bool {
     if what == "patch" {
         value
             .replace("\r\n", "\n")

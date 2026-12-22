@@ -49,6 +49,15 @@ impl Options {
             .is_some_and(|r| r.compare && r.handles.is_empty())
     }
 
+    /// The short flow: one problem at a time. The Inspector takes over for
+    /// a saved report, a matrix, or when somebody asks for it.
+    pub fn steps(&self) -> bool {
+        !self.inspector
+            && !self.matrix
+            && !self.saved()
+            && env::var("BORROWMAP_UI").as_deref() != Ok("inspector")
+    }
+
     pub fn screen(&self) -> Result<bool> {
         if self.plain
             || self.short
@@ -61,18 +70,28 @@ impl Options {
         {
             return Ok(false);
         }
-        if !self.tui && env::var("BORROWMAP_UI").as_deref() == Ok("plain") {
+        let asked = self.full_screen();
+        if asked.is_none() && env::var("BORROWMAP_UI").as_deref() == Ok("plain") {
             return Ok(false);
         }
         if !terminal_available() {
-            if self.tui {
-                return Err(
-                    "--tui needs an interactive terminal. Use --plain or remove --tui.".into(),
-                );
+            if let Some(flag) = asked {
+                return Err(format!(
+                    "{flag} needs an interactive terminal. Use --plain or remove {flag}."
+                ));
             }
             return Ok(false);
         }
         Ok(true)
+    }
+
+    /// The flag that asks for a full screen, if there is one.
+    pub fn full_screen(&self) -> Option<&'static str> {
+        if self.tui {
+            Some("--tui")
+        } else {
+            self.inspector.then_some("--inspector")
+        }
     }
 
     pub fn plain_command(&self) -> String {
@@ -147,6 +166,7 @@ pub(super) struct Options {
     pub cache_mib: Option<u64>,
     pub plain: bool,
     pub tui: bool,
+    pub inspector: bool,
     pub report: bool,
     pub redacted: bool,
     pub filter: Option<String>,
@@ -158,10 +178,13 @@ pub(super) struct Options {
     pub open: bool,
     pub html: bool,
     pub tests: bool,
+    pub no_tests: bool,
     pub test_timeout: Option<u64>,
     pub test_scope: TestScope,
     pub unit_only: bool,
     pub audit: bool,
+    /// Stop after a clean check instead of looking for cleanups too.
+    pub only_check: bool,
     pub matrix: bool,
     pub plan: bool,
     pub max_configs: Option<usize>,
@@ -282,7 +305,10 @@ pub(super) fn parse() -> Result<Options> {
                     storage::parse_limit(&value)?
                 });
             }
-            "check" if topic.is_empty() => topic = "check",
+            "check" if topic.is_empty() => {
+                o.only_check = true;
+                topic = "check";
+            }
             "report" if topic.is_empty() => {
                 o.report = true;
                 topic = "report";
@@ -315,6 +341,7 @@ pub(super) fn parse() -> Result<Options> {
                 }
             }
             "--tui" => o.tui = true,
+            "--inspector" => o.inspector = true,
             "--plain" => o.plain = true,
             "--redacted" => o.redacted = true,
             "--gaps" => o.gaps = true,
@@ -396,6 +423,7 @@ pub(super) fn parse() -> Result<Options> {
                 o.profile = Some(s["--profile=".len()..].to_string())
             }
             "--verify-tests" => o.tests = true,
+            "--no-tests" => o.no_tests = true,
             "--tests" => {
                 eprintln!("BorrowMap: --tests currently EXECUTES tests. This alias is deprecated. Use --verify-tests to run tests or -- --tests to compile test targets.");
                 o.tests = true;
@@ -495,11 +523,14 @@ pub(super) fn parse() -> Result<Options> {
             "Use cargo borrowmap audit --matrix [--plan]. See cargo borrowmap help matrix.".into(),
         );
     }
-    if o.plan && (o.open || o.html || o.short || o.summary || o.tui) {
+    if o.plan && (o.open || o.html || o.short || o.summary || o.full_screen().is_some()) {
         return Err("A matrix plan is text or --json only. Omit --plan to run it.".into());
     }
-    if o.tui && (o.json || o.short || o.open || o.html || o.summary || o.plain || o.report) {
-        return Err("Use one output mode. Remove --tui to print text, JSON or HTML.".into());
+    let printed = o.json || o.short || o.open || o.html || o.summary || o.plain || o.report;
+    if let (Some(flag), true) = (o.full_screen(), printed) {
+        return Err(format!(
+            "Use one output mode. Remove {flag} to print text, JSON or HTML."
+        ));
     }
     if o.report && o.open && o.html {
         return Err("Choose report --open or report --html.".into());
@@ -512,6 +543,7 @@ pub(super) fn parse() -> Result<Options> {
             || o.json
             || o.short
             || o.tests
+            || o.no_tests
             || o.profile.is_some()
             || !o.flags.is_empty()
             || o.max != 8
@@ -536,7 +568,13 @@ pub(super) fn parse() -> Result<Options> {
     if o.summary && (o.json || o.short) {
         return Err("Use one output format. Choose --summary, --format short or --json.".into());
     }
-    if !o.tests && (o.unit_only || scoped || o.test_timeout.is_some()) {
+    let options = o.unit_only || scoped || o.test_timeout.is_some();
+    if o.no_tests && (o.tests || options) {
+        return Err("Choose --no-tests or the test options, not both.".into());
+    }
+    // The short flow runs the tests before it saves. Printed output never
+    // runs them without being told to.
+    if options && !o.tests && !(o.steps() && o.screen()?) {
         return Err("Test options require --verify-tests to execute project tests.".into());
     }
     if o.json && (o.short || o.open) {
@@ -553,12 +591,13 @@ pub(super) fn parse() -> Result<Options> {
             return Err("Select at least one positive fix number.".into());
         }
         if o.audit
-            || ((o.tui || o.plain) && !o.saved())
+            || ((o.full_screen().is_some() || o.plain) && !o.saved())
             || o.summary
             || o.profile.is_some()
             || o.json
             || o.short
             || o.tests
+            || o.no_tests
             || o.open
             || o.html
             || !o.flags.is_empty()

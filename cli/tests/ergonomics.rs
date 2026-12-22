@@ -105,7 +105,8 @@ fn command_help_needs_no_manifest_and_matches_cargo_dispatch() {
         assert_eq!(run(BIN, &["--help", cmd]), run(BIN, &["help", cmd]));
     }
     assert!(run(BIN, &["help", "tests"]).contains("doctests"));
-    assert!(run(BIN, &["help", "tui"]).contains("Read first"));
+    assert!(run(BIN, &["help", "tui"]).contains("1 Check"));
+    assert!(run(BIN, &["help", "inspector"]).contains("Read first"));
     assert!(run(BIN, &["help", "filters"]).contains("same alternative"));
     for shell in ["zsh", "bash"] {
         let script = run("cargo", &["borrowmap", "completions", shell]);
@@ -470,6 +471,12 @@ fn incompatible_or_misplaced_switches_do_not_touch_a_project() {
         vec!["--tui", "--summary"],
         vec!["--plain", "--json"],
         vec!["--json", "--tui"],
+        vec!["--inspector"],
+        vec!["--inspector", "--json"],
+        vec!["--no-tests", "--verify-tests"],
+        vec!["--no-tests", "--unit-only"],
+        vec!["--unit-only"], // Printed output runs no tests by itself.
+        vec!["show", "--no-tests"],
         vec!["--dry-run"],
         vec!["--forget"],
         vec!["--filter", "abc"],

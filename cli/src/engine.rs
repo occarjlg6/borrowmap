@@ -325,12 +325,9 @@ pub fn analyze_row(
 
 pub fn commit(root: &Path, plan: &apply::Plan, run: &runner::Run) -> Result<()> {
     if plan.needs_recheck() {
-        let limit = plan.report["invocation"]["cache_mib"]
-            .as_u64()
-            .unwrap_or(storage::DEFAULT_MIB);
-        storage::begin(root, run, limit.saturating_mul(1024 * 1024))?;
-        let result = recheck(root, plan, run);
-        let cleanup = storage::finish(root, limit.saturating_mul(1024 * 1024));
+        let tests = plan.report["invocation"]["tests"] == true;
+        let (result, cleanup) =
+            sandbox(root, plan, run, tests, false, |lab| lab.verify_plan(plan))?;
         result?;
         cleanup?;
     }
@@ -338,37 +335,244 @@ pub fn commit(root: &Path, plan: &apply::Plan, run: &runner::Run) -> Result<()> 
     apply::commit(root, plan)
 }
 
-// Two disjoint text changes may conflict semantically. Reuse the
-// authenticated selection, including its features and working directory.
-fn recheck(root: &Path, plan: &apply::Plan, run: &runner::Run) -> Result<()> {
-    let invocation = &plan.report["invocation"];
-    let opt = Options {
-        run: run.clone(),
-        cache_mib: invocation["cache_mib"].as_u64(),
-        flags: serde_json::from_value(invocation["flags"].clone()).map_err(|e| e.to_string())?,
-        tests: invocation["tests"] == true,
-        test_timeout: invocation["test_timeout"].as_u64(),
-        test_scope: args::TestScope::parse(
-            invocation["test_scope"].as_str().unwrap_or("selected"),
-        )?,
-        unit_only: invocation["unit_only"] == true,
-        audit: plan.report["audit"] == true,
-        ..Default::default()
-    };
-    let original = metadata(root, run)?;
-    let (scratch, _) = workspace::sync_project(root, &original)?;
-    let inside = scratch.join(
-        invocation["cwd"]
-            .as_str()
-            .ok_or("Missing check directory")?,
-    );
-    let meta = metadata(&inside, run)?;
-    if Path::new(meta["workspace_root"].as_str().unwrap_or_default()) != scratch {
-        return Err("Unexpected check directory".into());
+/// Why a chosen fix stayed out of a save.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Why {
+    /// It needs the same lines as an earlier choice, or does not compile
+    /// next to it. The problem is still there, so the next check offers a
+    /// fix that fits the new code.
+    Clash,
+    /// Tests fail with this fix.
+    Tests,
+    /// Tests fail with these fixes, and none of them is to blame alone.
+    Together,
+    /// The tests never got to a result.
+    Unfinished,
+}
+#[derive(Clone, Debug)]
+pub struct Held {
+    pub number: usize,
+    pub why: Why,
+    pub proof: Value,
+}
+/// What a save wrote, what it left out and what the checks said.
+#[derive(Clone, Debug, Default)]
+pub struct Receipt {
+    pub written: Vec<usize>,
+    pub files: Vec<String>,
+    pub held: Vec<Held>,
+    pub proof: Value,
+}
+
+/// Check the chosen fixes as one change, test them, and write only what
+/// holds up. Uses the same authenticated plan, workspace lock and undo
+/// record as `apply`. Nothing is written if this returns an error.
+pub fn save(
+    root: &Path,
+    id: &str,
+    numbers: &[usize],
+    tests: bool,
+    run: &runner::Run,
+) -> Result<Receipt> {
+    let _guard = workspace::lock(root)?;
+    let load = |set: &[usize]| apply::load(root, set, Some(id));
+    let mut set: Vec<usize> = vec![];
+    let mut held = vec![];
+    for &number in numbers {
+        let next = [&set[..], &[number]].concat();
+        match load(&next) {
+            Ok(_) => set = next,
+            Err(_) if !set.is_empty() && still_current(root, id) => held.push(Held {
+                number,
+                why: Why::Clash,
+                proof: Value::Null,
+            }),
+            Err(e) => return Err(e),
+        }
     }
-    let result = lab::Lab::new(root, &scratch, &inside, &meta, &opt).verify_plan(plan);
-    cache::trim_trials(root);
-    result
+    let plan = load(&set)?;
+    let tested = plan.choices().all(|f| f["tests"].is_object());
+    let mut receipt = if plan.needs_recheck() || (tests && !tested) {
+        let clean = plan.report["ok"] == true;
+        let all = set.len();
+        let (result, _) = sandbox(root, &plan, run, tests, true, |lab| {
+            settle(set, clean, |part| {
+                if part.len() < all {
+                    run.event(runner::Event::Sifting);
+                }
+                lab.prove(&load(part)?, true)
+            })
+        })?;
+        result?
+    } else {
+        // This exact edit already passed on its own during the analysis.
+        Receipt {
+            written: set,
+            proof: plan.choices().next().cloned().unwrap_or_default(),
+            ..Receipt::default()
+        }
+    };
+    receipt.held.splice(0..0, held);
+    run.checkpoint()?;
+    if !receipt.written.is_empty() {
+        let plan = load(&receipt.written)?;
+        let files: BTreeSet<_> = plan.edits().filter_map(|e| e["file"].as_str()).collect();
+        receipt.files = files.into_iter().map(str::to_owned).collect();
+        apply::commit(root, &plan)?;
+    }
+    Ok(receipt)
+}
+
+fn compiles(proof: &Value) -> bool {
+    proof["check"] == "ok" && !proof["advisory"].is_string()
+}
+fn passes(proof: &Value) -> bool {
+    compiles(proof) && !cargo_borrowmap::actions::tests_block(&proof["tests"])
+}
+
+/// Find what can be saved without asking a person to debug the selection.
+/// `clean` says that the project compiled before, so that a part of the
+/// selection can be tested alone. `prove` compiles and tests one set.
+fn settle(
+    mut set: Vec<usize>,
+    clean: bool,
+    mut prove: impl FnMut(&[usize]) -> Result<Value>,
+) -> Result<Receipt> {
+    let mut seen = BTreeMap::<Vec<usize>, Value>::new();
+    let mut prove = |part: &[usize]| -> Result<Value> {
+        if let Some(proof) = seen.get(part) {
+            return Ok(proof.clone());
+        }
+        let proof = prove(part)?;
+        seen.insert(part.to_vec(), proof.clone());
+        Ok(proof)
+    };
+    let mut held = vec![];
+    while let Some(&last) = set.last() {
+        let proof = prove(&set)?;
+        if passes(&proof) {
+            return Ok(Receipt {
+                written: set,
+                held,
+                proof,
+                ..Receipt::default()
+            });
+        }
+        let hold = |number, why| Held {
+            number,
+            why,
+            proof: proof.clone(),
+        };
+        if !compiles(&proof) {
+            // Each fix compiled alone. Keep the choices made first.
+            held.push(hold(last, Why::Clash));
+            set.pop();
+        } else if proof["tests"]["new_failures"].as_u64().unwrap_or(0) == 0 {
+            held.extend(set.drain(..).map(|n| hold(n, Why::Unfinished)));
+        } else if set.len() == 1 {
+            held.push(hold(last, Why::Tests));
+            set.pop();
+        } else if !clean {
+            // One fix alone leaves the other errors, so no test can run.
+            held.extend(set.drain(..).map(|n| hold(n, Why::Together)));
+        } else {
+            let good = sift(&set, &mut prove, &mut held)?;
+            if good.len() == set.len() {
+                held.push(hold(last, Why::Together));
+                set.pop();
+            } else {
+                set = good;
+            }
+        }
+    }
+    Ok(Receipt {
+        held,
+        ..Receipt::default()
+    })
+}
+
+/// Halve a failing set until each fix that breaks a test stands alone.
+fn sift(
+    set: &[usize],
+    prove: &mut impl FnMut(&[usize]) -> Result<Value>,
+    held: &mut Vec<Held>,
+) -> Result<Vec<usize>> {
+    let (a, b) = set.split_at(set.len() / 2);
+    let mut good = vec![];
+    for half in [a, b] {
+        let proof = prove(half)?;
+        if passes(&proof) {
+            good.extend_from_slice(half);
+        } else if let [number] = *half {
+            held.push(Held {
+                number,
+                why: Why::Tests,
+                proof,
+            });
+        } else {
+            good.extend(sift(half, prove, held)?);
+        }
+    }
+    Ok(good)
+}
+
+/// Rebuild the private copy that an analysis used, including its features
+/// and working directory, and judge a plan in it. The second result reports
+/// the cache cleanup, which must not hide a verdict.
+fn sandbox<T>(
+    root: &Path,
+    plan: &apply::Plan,
+    run: &runner::Run,
+    tests: bool,
+    widen: bool,
+    work: impl FnOnce(&mut lab::Lab) -> Result<T>,
+) -> Result<(Result<T>, Result<()>)> {
+    let invocation = &plan.report["invocation"];
+    let limit = invocation["cache_mib"]
+        .as_u64()
+        .unwrap_or(storage::DEFAULT_MIB)
+        .saturating_mul(1024 * 1024);
+    storage::begin(root, run, limit)?;
+    let result = (|| {
+        let mut opt = Options {
+            run: run.clone(),
+            cache_mib: invocation["cache_mib"].as_u64(),
+            flags: serde_json::from_value(invocation["flags"].clone())
+                .map_err(|e| e.to_string())?,
+            tests,
+            test_timeout: invocation["test_timeout"].as_u64(),
+            test_scope: args::TestScope::parse(
+                invocation["test_scope"].as_str().unwrap_or("selected"),
+            )?,
+            unit_only: invocation["unit_only"] == true,
+            audit: plan.report["audit"] == true,
+            ..Default::default()
+        };
+        let original = metadata(root, run)?;
+        let (scratch, _) = workspace::sync_project(root, &original)?;
+        let inside = scratch.join(
+            invocation["cwd"]
+                .as_str()
+                .ok_or("Missing check directory")?,
+        );
+        let meta = metadata(&inside, run)?;
+        if Path::new(meta["workspace_root"].as_str().unwrap_or_default()) != scratch {
+            return Err("Unexpected check directory".into());
+        }
+        // A fix can land in a package next to the one being checked. Its
+        // own tests count too, so do not leave them out of a save.
+        if widen
+            && opt.test_scope == args::TestScope::Selected
+            && lab::Lab::new(root, &scratch, &inside, &meta, &opt).outside(plan)
+        {
+            opt.test_scope = args::TestScope::Workspace;
+        }
+        let result = work(&mut lab::Lab::new(root, &scratch, &inside, &meta, &opt));
+        cache::trim_trials(root);
+        result
+    })();
+    let cleanup = storage::finish(root, limit).map(|_| ());
+    Ok((result, cleanup))
 }
 
 pub fn export(
@@ -396,4 +600,68 @@ pub fn export(
         cargo_borrowmap::html::render(&view.report)
     };
     apply::write_export(&root, file, html)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proof(compiles: bool, failures: u64) -> Value {
+        json!({"check": if compiles {"ok"} else {"partial"},
+            "tests": {"new_failures": failures, "incomplete": false}})
+    }
+    fn whys(receipt: &Receipt) -> Vec<(usize, Why)> {
+        receipt.held.iter().map(|h| (h.number, h.why)).collect()
+    }
+
+    #[test]
+    fn a_save_leaves_out_the_one_fix_that_breaks_a_test() {
+        let mut runs = 0;
+        let receipt = settle(vec![1, 2, 3, 4, 5], true, |set| {
+            runs += 1;
+            Ok(proof(true, set.contains(&4).into()))
+        })
+        .unwrap();
+        assert_eq!(receipt.written, [1, 2, 3, 5]);
+        assert_eq!(whys(&receipt), [(4, Why::Tests)]);
+        assert_eq!(runs, 8);
+    }
+
+    #[test]
+    fn fixes_that_only_fail_together_keep_the_earlier_choice() {
+        let receipt = settle(vec![1, 2], true, |set| {
+            Ok(proof(true, (set.len() > 1).into()))
+        })
+        .unwrap();
+        assert_eq!(receipt.written, [1]);
+        assert_eq!(whys(&receipt), [(2, Why::Together)]);
+        // The compiler can also reject a pair that compiles one by one.
+        let receipt = settle(vec![1, 2], false, |set| Ok(proof(set.len() == 1, 0))).unwrap();
+        assert_eq!(receipt.written, [1]);
+        assert_eq!(whys(&receipt), [(2, Why::Clash)]);
+    }
+
+    #[test]
+    fn a_project_that_did_not_compile_cannot_blame_a_single_fix() {
+        let mut runs = 0;
+        let receipt = settle(vec![1, 2], false, |_| {
+            runs += 1;
+            Ok(proof(true, 1))
+        })
+        .unwrap();
+        assert!(receipt.written.is_empty());
+        assert_eq!(whys(&receipt), [(1, Why::Together), (2, Why::Together)]);
+        assert_eq!(runs, 1);
+    }
+
+    #[test]
+    fn unfinished_tests_never_count_as_a_pass_or_blame_a_fix() {
+        let receipt = settle(vec![1, 2], true, |_| {
+            Ok(json!({"check":"ok","tests":{"new_failures":0,"incomplete":true}}))
+        })
+        .unwrap();
+        assert!(receipt.written.is_empty());
+        assert!(receipt.held.iter().all(|h| h.why == Why::Unfinished));
+        assert!(settle(vec![1], true, |_| Err("Stopped".into())).is_err());
+    }
 }

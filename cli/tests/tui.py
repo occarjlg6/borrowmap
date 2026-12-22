@@ -3,6 +3,7 @@
 Run with python3 cli/tests/tui.py cli/target/release/cargo-borrowmap
 The rendering tests in Rust cover spatial layout. This suite checks effects,
 raw mode, process cancellation and terminal detection using only the stdlib.
+steps() covers the default flow. The rest opens the Inspector.
 """
 import faulthandler
 import fcntl
@@ -113,6 +114,42 @@ class Session:
         written = os.write(self.master, data)
         assert written == len(data), "terminal accepted partial input"
 
+    def screen(self):
+        """What a person sees now. Ratatui only moves, styles and prints."""
+        cells, y, x = {}, 0, 0
+        text = bytes(self.data).decode(errors="ignore")
+        for part in re.finditer(r"\x1b\[([0-9;?]*)[ -/]*([@-~])|([^\x1b])", text):
+            args, command, char = part.groups()
+            if command == "H":
+                y, x = (int(n) - 1 for n in args.split(";")) if args else (0, 0)
+            elif command == "J":
+                cells.clear()
+            elif char and char >= " ":
+                cells[y, x] = char
+                x += 1
+        rows = max((y for y, _ in cells), default=0) + 1
+        return ["".join(cells.get((y, x), " ") for x in range(200)).rstrip() for y in range(rows)]
+
+    def see(self, text, timeout=60):
+        """Wait until the text is on screen, printed just now or earlier."""
+        end = time.monotonic() + timeout
+        while not any(text in row for row in self.screen()):
+            alive = self.drain(0.05) or self.proc.poll() is None
+            assert alive and time.monotonic() < end, (text, "\n".join(self.screen()))
+        self.settle(.05)
+
+    def answer(self, keys):
+        # A key right after a new screen belongs to the one before it.
+        time.sleep(.3)
+        self.send(keys)
+
+    def click(self, text):
+        time.sleep(.6)
+        rows = self.screen()
+        y = next(y for y, row in enumerate(rows) if text in row)
+        at = f"0;{rows[y].index(text) + 2};{y + 1}"
+        self.send(f"\033[<{at}M\033[<{at}m")
+
     def back(self):
         # Let the terminal consume Esc before sending another character.
         # Otherwise the pair can be decoded as an Alt chord. The footer
@@ -133,6 +170,131 @@ class Session:
         if screen:
             assert self.data.index(ALT) < self.data.index(LEAVE)
             assert b"\033[?25h" in self.data, "cursor was left hidden"
+
+
+MOUSE = b"\033[?1000h"
+
+
+def steps(base):
+    """Check, choose, save. Each part of the promise on the first screen."""
+    ENV["XDG_STATE_HOME"] = str(base / "steps state")
+    state = '''struct Ticket(&'static str);
+impl Ticket {
+    fn status(&self) -> &str { self.0 }
+    fn close(&mut self) { self.0 = "closed"; }
+}
+fn report(ticket: &mut Ticket) -> String {
+    let before = ticket.status();
+    ticket.close();
+    format!("was {before}")
+}
+fn main() { println!("{}", report(&mut Ticket("open"))); }
+#[test]
+fn remembers() {
+    if let Some(marker) = std::env::var_os("TESTED") {
+        std::fs::write(marker, "ran").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(
+            std::env::var("SLOW").map_or(0, |n| n.parse().unwrap())));
+    }
+    assert_eq!(report(&mut Ticket("open")), "was open");
+}
+'''
+    root = base / "easy steps"
+    (root / "src").mkdir(parents=True)
+    (root / "Cargo.toml").write_text(
+        '[workspace]\n[package]\nname="ticket"\nversion="0.1.0"\nedition="2021"\n'
+    )
+    main = root / "src/main.rs"
+    main.write_text(state)
+    marker = base / "tested"
+
+    with Session(root, "--offline", size=(100, 30), TESTED=str(marker)) as ui:
+        ui.see("Fix it and save")
+        ui.see("recommended")
+        assert MOUSE in ui.data and not marker.exists(), "looking must not run tests"
+        assert main.read_text() == state
+        ui.answer("\r")
+        ui.see("Saved 1 fix. Your code compiles.")
+        ui.see("1 test passes.")
+        assert marker.exists() and ".to_owned()" in main.read_text()
+        ui.answer("u")
+        ui.see("Undone. Your files are as they were.")
+        assert main.read_text() == state
+        ui.answer("q")
+        ui.done(0)
+        end = bytes(ui.data)
+        assert end.index(b"\033[?1000l") < end.index(LEAVE), "the shell kept the mouse"
+    print("PASS one Enter repairs, tests and saves, and one key takes it back")
+
+    marker.unlink()
+    with Session(root, "--offline", size=(100, 30), TESTED=str(marker)) as ui:
+        ui.see("Fix 1 of 2")
+        ui.click("Another fix")
+        ui.see("Fix 2 of 2")
+        ui.click("Fix it and save")
+        ui.see("1 test fails with this fix")
+        ui.see("remembers")
+        assert marker.exists() and main.read_text() == state, "a failing fix was written"
+        ui.answer("\r")
+        ui.see("Here is another way.")
+        ui.answer("\r")
+        ui.see("1 test passes.")
+        ui.answer("\r")
+        ui.done(0)
+        assert "Saved 1 fix in src/main.rs." in ui.data.decode().split(LEAVE.decode())[-1]
+    print("PASS a fix that breaks a test is not written, and clicks work like keys")
+
+    main.write_text(state)
+    marker.unlink()
+    with Session(root, "--offline", size=(100, 30), TESTED=str(marker), SLOW="30000") as ui:
+        ui.see("Fix it and save")
+        ui.answer("\r")
+        ui.see("T  Save without the tests")
+        end = time.monotonic() + 40
+        while not marker.exists():
+            assert time.monotonic() < end, "the test did not start"
+            ui.drain(.05)
+        ui.send("\033")
+        ui.see("Stopped. Nothing was saved.")
+        assert main.read_text() == state
+        # Another program saves the file while the card is open.
+        edited = state + "// typed in the editor\n"
+        main.write_text(edited)
+        ui.answer("\r")
+        ui.see("This is a new check.")
+        ui.see("Fix it and save")
+        assert main.read_text() == edited
+        ui.answer("?")
+        ui.see("Tests before saving: on")
+        ui.answer("i")
+        ui.see("Can apply")
+        ui.send("q")
+        ui.done(1)
+    main.write_text(state)
+    print("PASS stopping, an edit in between and the way to the Inspector keep the file safe")
+
+    marker.unlink()
+    with Session(root, "--offline", "--no-tests", size=(60, 20), TESTED=str(marker),
+                 BORROWMAP_MOUSE="0", NO_COLOR="1") as ui:
+        ui.see("Your tests will not run")
+        ui.answer("\r")
+        ui.see("Your tests did not run.")
+        assert not marker.exists() and MOUSE not in ui.data
+        assert not re.search(rb"\033\[(?:38|48);", ui.data)
+        # The code compiles now. Look for cleanups, and find none.
+        ui.answer("l")
+        ui.see("BorrowMap tried 3 small cleanups on a copy.")
+        ui.answer("q")
+        ui.done(0)
+    with Session(root, "check", "--offline") as ui:
+        ui.see("There is nothing to fix.")
+        ui.see("Look for copies")
+        ui.send("\x03")
+        ui.done(130)
+    with Session(base, "--offline") as ui:
+        ui.done(2, screen=False)
+        assert b"There is no Rust project here." in ui.data
+    print("PASS no tests on request, check only, no color, no mouse and no project")
 
 
 def main(base):
@@ -200,7 +362,7 @@ fn main() {
         assert b"Undone" in bytes(ui.data).split(LEAVE)[-1]
     print("PASS interactive check, compare, typed risk, resize, apply, undo and terminal restoration")
 
-    with Session(root, "--offline", "--tui", NO_COLOR="1", BORROWMAP_UI="plain") as ui:
+    with Session(root, "--offline", "--inspector", NO_COLOR="1", BORROWMAP_UI="plain") as ui:
         ui.wait("Can apply")
         ui.send("a")
         ui.wait("y confirm")
@@ -628,6 +790,8 @@ if __name__ == "__main__":
         check_panic()
     with tempfile.TemporaryDirectory(prefix="borrowmap-pty-") as temp:
         base = Path(temp).resolve()
+        steps(base)
+        ENV["BORROWMAP_UI"] = "inspector"
         main(base)
         marked_edits(base)
         confirmations(base)
