@@ -4,7 +4,7 @@
 
 [Current implementation and verification](docs/Production-Readiness-Review.md) · [Earlier 0.5 review](docs/Review-0.5.md) · [Try the terminal](docs/Terminal.md)
 
-Ratatui is the default on supported interactive terminals for private testing. Keep the public rollout gated on real use, native terminal testing and the safety checks below. The [CLI guide](cli/README.md) documents actual behavior. BM-020 supersedes earlier layout sketches. A checked box records a verified outcome in the private build. Remaining proposals and unchecked acceptance criteria here are work to evaluate before release.
+Ratatui is the default on supported interactive terminals for private testing. Since BM-021 it opens the three steps. The two-pane screen of BM-020 is the optional Inspector. Keep the public rollout gated on real use, native terminal testing and the safety checks below. The [CLI guide](cli/README.md) documents actual behavior. BM-020 supersedes earlier layout sketches. A checked box records a verified outcome in the private build. Remaining proposals and unchecked acceptance criteria here are work to evaluate before release.
 
 Use this file to track proposed improvements before a public release. Keep each item's ID stable as the idea evolves. Record the user impact, evidence, recommended severity, proposed change and how to verify it.
 
@@ -50,7 +50,7 @@ Once the archives and update process are reliable, assess demand for WinGet, Sco
 
 ## BM-004 · Make Ratatui the primary interactive experience
 
-**Primary in private preview · High** · [Two-pane workflow](docs/Terminal.md) · [Keys and filters](cli/README.md#review-in-the-terminal) · [Release checks](docs/Production-Readiness-Review.md). BM-020 replaces the original layout. HTML is an optional export.
+**Primary in private preview · High** · [Two-pane workflow](docs/Terminal.md) · [Keys and filters](cli/README.md#the-inspector) · [Release checks](docs/Production-Readiness-Review.md). BM-020 replaces the original layout. HTML is an optional export.
 
 ### Product decision
 
@@ -481,3 +481,24 @@ In Check and Audit, keep counts after the title, as in `Findings · 1 of 2`. If 
 
 - [x] Capture the same Audit finding with a single review-only change and the same Check diagnostic with multiple alternatives before and after. Verify reduced repetition, more visible code and no unavailable Apply hint.
 - [x] Exercise no fix, a multi-file patch, filtered results, marked edits and narrow terminals using only the keyboard. Verify evidence, comparison, preview, undo and navigation back remain reachable. Test that changing alternatives or filtering cannot apply the wrong patch.
+
+## BM-021 · Make the default flow as easy as 1, 2, 3
+
+**Implemented for private testing · High** · [Walkthrough](docs/Terminal.md) · [The three steps](cli/README.md#the-three-steps). `cargo borrowmap` now checks, asks one question per problem and saves. The Inspector, filters, comparisons, marks, watch and builds are one key away and never needed.
+
+**Original issue.** A newcomer could not tell what to do next. The first screen offered two modes and more than forty case-sensitive keys. The same change appeared in several views with labels such as **Read first** and **Manual only**. Tests were a separate feature behind a dense dialog, and running them could still end in “No tests ran”. After a clean check the app stopped and expected the user to know what an audit is.
+
+- One thing on screen, one recommended action, and `Enter` does it. Every action on a screen has a visible name and one key that works in any case. Clicks work too.
+- Say what happened to the value and what the fix does, in words that need no Rust glossary. Keep the compiler's text one step away.
+- Choose first, save once. Compile the choices together, run the tests by default and write only what passes. Name the test that fails. Find the cleanup that breaks a test without asking the user to debug the selection.
+- Take the obvious next step without a question. Look for cleanups after a clean check, check again after a partial save or when the files changed.
+- Keep the permission rules of the engine. A signature idea from an audit stays for the user to do, since a passing test cannot rule out a different method call (BM-008).
+
+### Acceptance checks
+
+- [x] Repair the first practice project by pressing `Enter` once, and undo it with one key.
+- [x] Run the same flow on serde_json: check, two small ideas, 244 tests, save and undo.
+- [x] Cover a failing test, a cleanup that breaks a test, a problem without a fix, files that change halfway, a stopped save, a broken manifest and a folder without a project. Every one of them ends on a screen that says what to do.
+- [x] Check that every button fits, works by key and by click, and stays visible from 100×30 down to 44×14.
+- [ ] Watch at least three Rust beginners repair `greeting` and one project of their own without help. Record where they stop.
+- [ ] Decide with real use which parts of the Inspector to remove. Candidates are saved views, fuzzy filters, watch, remembered confirmations and the build comparison.

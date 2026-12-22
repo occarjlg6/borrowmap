@@ -1,67 +1,84 @@
-# A first session in BorrowMap 0.5
+# A first session in BorrowMap
 
-Run `cargo borrowmap` in the same directory where you would run `cargo check`. Use a project you trust to build. The interactive terminal starts with a check. To read an existing result, use `cargo borrowmap show`. For a project that already compiles, use `cargo borrowmap audit`.
-
-**Start with the highlighted pane.** In **Findings**, the change, name and location move together. Use the arrows to choose an issue and `Enter` to inspect it. The **Inspector** opens on annotated source in Check and on a proposed change in Audit. Use `s` for source, `p` for the patch and `c` for context. With several choices, `B` and `D` select the previous and next one.
-
-**Get back to where you were.** `Esc` goes back one step. Tab switches panes. A narrow terminal shows one pane at a time. `q` leaves the main screen. Browsing changes nothing in your source.
-
-**Find a command.** Press `L` for keys or `Ctrl+P` to search for an action. `H` opens the offline manual at the topic for your selection. Use Tab for contents, `F` to search the guide and Cargo help, `Enter` to open a match, and `n` or `N` for the next or previous match. Press `b` inside the guide for a browser copy. Uppercase keys mean Shift plus the letter.
-
-**Check or Audit.** Press `x` to switch. After a clean check, **Audit working code** looks for changes worth considering. Press `T` to see test results, including tests that failed or a run that executed zero cases.
-
-[Install or upgrade](../cli/README.md#install) · [All keys](../cli/README.md#find-the-next-action) · [Use plain output](../cli/README.md#terminal-and-help) · [Read the limitations](../cli/README.md#limits-and-local-data)
-
-## Try it without touching a real project
-
-From a [clone of this repository](../README.md#try-the-private-preview) with the CLI installed and Python 3.10+ available, create the practice projects once. Choose a new directory. On Windows you can use `py -3` in place of `python3`.
+This walkthrough uses the practice projects. Nothing in it touches your own code. From a [clone of this repository](../README.md#install-and-try-it) with the CLI installed and Python 3.10+ available, create them once. On Windows you can use `py -3` in place of `python3`.
 
 ```sh
 python3 cli/tutorial.py ../borrowmap-practice
 cd ../borrowmap-practice/greeting
-cargo borrowmap --offline
+cargo borrowmap
 ```
 
-The exercise deliberately fails to compile. The program must print `logging: Ada` before `done: Ada`. Can you repair the move without allocating another string or reversing that order?
+## Fix your first error
 
-### Trace a move
+![One problem on screen. The variable user is gone after line 7, but line 8 needs it. The recommended fix lets log_name borrow the name.](step-choose.png)
 
-1. Press `s` for source. Find `log_name(user)`. That call gives away the string on line 7. The print on line 8 needs it again. Press `c` to see context, `o` for the compiler message and `Esc` to close it.
-2. Press `2` to focus the choice selector. Use the arrows to try **Use the value before moving it**. The patch explains exactly which two operations would switch places.
-3. Compare **Can apply**, **Read first**, **Manual review** (called **Review only** in plain output) and **Not offered** using the [decision guide](../cli/README.md#what-can-i-apply). Even a numbered, compiler-checked fix can be wrong for the program.
+Read the screen from top to bottom.
+
+- **What went wrong.** Line 7 gives `user` to `log_name`, which doesn't give it back. Line 8 needs it again.
+- **What to do about it.** `log_name` only prints the name, so it can look at it without taking it. The lines with `-` go away and the lines with `+` replace them.
+- **What it costs.** Nothing is listed here, because this fix is free. Press `→` to see two others. The second one makes a copy. The third one changes the order of the two messages, and the yellow line says so.
+
+Go back to the first fix with `→` and press `Enter`.
+
+![BorrowMap saved one fix. The code compiles. The screen names the changed file and offers to finish, look for copies or undo.](step-saved.png)
+
+Press `U` if you want to bring the error back and try something else. `Q` ends the session. You can also undo later with `cargo borrowmap undo`.
+
+## See what your tests are for
+
+Two fixes can both compile while only one of them does what you want. The `order` project has a test that knows the difference.
+
+```sh
+cd ../order
+cargo borrowmap
+```
+
+The recommended fix keeps a copy of the old status. To see a test at work, press `→` and take the second fix instead. It closes the ticket first and reads its status afterwards.
+
+![One test fails with this fix. Nothing has been saved yet. The first choice is to choose another fix.](step-test-fails.png)
+
+BorrowMap ran your tests on the private copy, so your file is still as it was. Press `Enter` to choose another fix. If you know that the test is wrong, you can save anyway.
+
+Your tests run before every save. Use `--no-tests` if they contact a real service or take too long, or [leave out single tests](../cli/README.md#decide-which-tests-can-run).
+
+## Clean up code that already works
+
+```sh
+cd ../audit
+cargo borrowmap
+```
+
+This project compiles. BorrowMap says so and goes on to look for copies and write access that the code doesn't need.
+
+![An idea instead of a problem. The function label makes a copy it does not need.](step-idea.png)
+
+`Enter` takes the idea. If a test fails afterwards, BorrowMap leaves out the idea that broke it and saves the rest. Some ideas are for you to do. BorrowMap shows them but doesn't write them, because a test may not notice everything they change.
+
+That was the whole tour. [All keys](../cli/README.md#the-three-steps) · [Limitations](../cli/README.md#limits-and-local-data) · [Plain output](../cli/README.md#terminal-and-help)
+
+---
+
+# The Inspector
+
+**You can stop reading here.** The rest is for large projects, careful reviews and people who want to see all the evidence. Open the Inspector with `cargo borrowmap show` for the last result or with `--inspector` for a new check.
+
+**Start with the highlighted pane.** In **Findings**, use the arrows to choose an issue and `Enter` to inspect it. The **Inspector** opens on annotated source in Check and on a proposed change in Audit. Use `s` for source, `p` for the patch and `c` for context. With several choices, `B` and `D` select the previous and next one.
+
+**Get back to where you were.** `Esc` goes back one step. Tab switches panes. A narrow terminal shows one pane at a time. `q` leaves the main screen. Browsing changes nothing in your source.
+
+**Find a command.** Press `L` for keys or `Ctrl+P` to search for an action. `H` opens the offline manual at the topic for your selection. Press `b` inside the guide for a browser copy. Uppercase keys mean Shift plus the letter. [All keys](../cli/README.md#find-the-next-action)
 
 ![In a 94-column terminal, the third choice moves the final print above log_name. Read first explains the changed output order above the diff.](review-effects.png)
 
-Here **Choice 3/4** means you are inspecting the third of four attempts. Only three have an apply number. The fourth shows why the compiler rejected it. The number and order of proposals can vary by compiler and project. Choose by description.
-
-### Make one deliberate edit
-
-Select **Let log_name borrow name as &str**. Press `p` and step through the patch with `n`. Long lines wrap by default. Use the left and right arrows to scroll sideways and `w` to restore wrapping. Lowercase `l` switches to a side-by-side view when space permits. The function will read a string slice and the caller will pass `&user`. Press `a`. Verify the files and both edits, then confirm with `y`. To leave your files alone, press `Esc` at the preview.
-
-Press `r` to recheck. If you applied the borrow, the original error is gone and a short result screen takes its place.
-
-![After the fix the screen reads No borrow or ownership errors. A list offers Audit working code first, then Check again, Watch for changes, Undo the last fix and Details.](clean-check.png)
-
-Press `q` and try the program.
-
-```sh
-cargo run --offline
-```
-
-```text
-logging: Ada
-done: Ada
-```
-
-To reverse the edit, reopen with `cargo borrowmap show` and press `u`. Check the reverse diff before confirming. You can also use `cargo borrowmap undo --dry-run` and then `cargo borrowmap undo`. There is one [recovery record](../cli/README.md#undo-an-apply) for the workspace. Save your work in version control before experimenting with further edits.
+Here **Choice 3/4** means you are inspecting the third of four attempts. Only three have an apply number. The fourth shows why the compiler rejected it. The number and order of proposals can vary by compiler and project. Choose by description, and use the [decision guide](../cli/README.md#what-can-i-apply) for the labels.
 
 ## Compare the costs
 
-Quit the first session. From `greeting` move to the three-crate project. Its `ci` profile is defined in the practice workspace. This command **runs project tests**, including repeated passes in trial copies. Use it only where the project and any services it can reach are safe to test.
+Move to the three-crate project. Its `ci` profile is defined in the practice workspace. `--verify-tests` **tests every fix during the check**, including repeated passes in trial copies. Use it only where the project and any services it can reach are safe to test.
 
 ```sh
 cd ../stockroom
-cargo borrowmap --profile ci --verify-tests --offline
+cargo borrowmap --inspector --profile ci --verify-tests --offline
 ```
 
 Press `s` and use `n` to follow the highlighted call in `checkout` to the declaration in `stock`. Select **Loosen the signature** with `2` and the arrows. The label comes from the SKU. The signature also ties its lifetime to the catalog, blocking the call that restocks it.

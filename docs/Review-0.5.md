@@ -1,6 +1,6 @@
 # BorrowMap 0.5 release decisions
 
-[Install the preview](../README.md#try-the-private-preview) · [Illustrated tour](Terminal.md) · [Full guide](../cli/README.md) · [Backlog](../todo.md)
+[Install the preview](../README.md#install-and-try-it) · [Illustrated tour](Terminal.md) · [Full guide](../cli/README.md) · [Backlog](../todo.md)
 
 ## Which interface should open?
 
