@@ -50,8 +50,8 @@ The page uses no inline scripts or `style` attributes, so it runs under the poli
 
 - Light and dark themes at 320, 390, 768, 1024, 1280 and 1440 px wide. The page never scrolls sideways; wide terminal output scrolls inside its figure and then gets a tab stop.
 - `prefers-reduced-motion: reduce` disables the lane transitions, the wire animation and the meter reveal.
-- Every Fig. 1 state, by mouse and by keyboard (arrow keys, Home, End).
-- Forced colors, and print, which uses one column and shows the meters filled.
+- Every Fig. 1 state, by mouse and by keyboard (arrow keys, Home, End). The wire label clears the wire and the boxes; below 768 px it runs along the vertical part of the wire.
+- Forced colors, where Fig. 1 keeps its outlined boxes and dashed lines, and print, which uses one column and shows the meters filled.
 - The Nu HTML Checker reports no errors. `html-validate` reports none with `prefer-native-element` and `long-title` turned off: the meter tables use ARIA table roles on purpose, and the page title runs past 70 characters.
 - axe-core reports no violations in either theme, and all text meets WCAG AA contrast.
-- Chromium and WebKit render the same layout. Firefox has not been checked.
+- Chromium, Firefox and WebKit render the same layout.

@@ -511,8 +511,20 @@
     wire.classList.toggle("is-error", !!w.error);
     wireHead.classList.toggle("is-error", !!w.error);
     wireLabel.textContent = w.label;
-    wireLabel.setAttribute("x", String((sx + end) / 2));
-    wireLabel.setAttribute("y", String(y - 6));
+    wireLabel.removeAttribute("transform");
+    var labelX = (sx + end) / 2;
+    var labelY = y - 6;
+    // On narrow screens the horizontal run is shorter than the label,
+    // so the label runs up the vertical part of the wire instead.
+    var vertical = !w.error && !!w.label && wireLabel.getComputedTextLength() + 8 > end - sx;
+    if (vertical) {
+      labelX = end - 6;
+      labelY = g.cy(5);
+      wireLabel.setAttribute("transform", "rotate(-90 " + labelX + " " + labelY + ")");
+    }
+    wireLabel.classList.toggle("is-vertical", vertical);
+    wireLabel.setAttribute("x", String(labelX));
+    wireLabel.setAttribute("y", String(labelY));
 
     window.clearTimeout(drawTimer);
     wire.style.transition = "none";

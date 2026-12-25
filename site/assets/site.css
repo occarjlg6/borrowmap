@@ -1118,6 +1118,13 @@
     font-size: 10.5px;
     fill: var(--ink-2);
   }
+  /* A rotated label crosses the row rules, so it gets a paper-colored knockout. */
+  .map-wires text.is-vertical {
+    paint-order: stroke;
+    stroke: var(--paper);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+  }
 
   .bar {
     position: absolute;
@@ -2615,8 +2622,19 @@
       forced-color-adjust: none;
       background: CanvasText;
     }
+    /* Keep the notation: a dashed line after a move, outlined boxes for shared borrows. */
+    .bar[data-kind="ghost"] {
+      background: transparent;
+      border-left-color: CanvasText;
+    }
+    .bar[data-kind="shared"],
+    .tick[data-kind="borrow"] {
+      background: Canvas;
+      border-color: CanvasText;
+    }
     .tick[data-kind="error"] {
       background: Highlight;
+      color: HighlightText;
     }
     .m-fill,
     .m-limit {
@@ -2636,6 +2654,27 @@
     }
     .m-halo {
       forced-color-adjust: none;
+      stroke: Canvas;
+    }
+    .map-wires path {
+      forced-color-adjust: none;
+      stroke: CanvasText;
+    }
+    .map-wires .head {
+      fill: CanvasText;
+      stroke: none;
+    }
+    .map-wires path.is-error {
+      stroke: Highlight;
+    }
+    .map-wires .head.is-error {
+      fill: Highlight;
+    }
+    .map-wires text {
+      forced-color-adjust: none;
+      fill: CanvasText;
+    }
+    .map-wires text.is-vertical {
       stroke: Canvas;
     }
     .tab::after {
