@@ -1,12 +1,12 @@
-# Response headers in the Cloudflare Pages and Netlify `_headers` format.
-# Other hosts need the same values in their own configuration.
+# Response headers in the `_headers` format, which Cloudflare Workers static
+# assets, Cloudflare Pages and Netlify read. Other hosts need the same values
+# in their own configuration.
 
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  X-Robots-Tag: noindex, nofollow
 
 /assets/fonts/*
   Cache-Control: public, max-age=31536000, immutable

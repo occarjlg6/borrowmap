@@ -1,0 +1,16 @@
+// The Cloudflare Worker that serves this directory at https://borrowmap.sh/.
+// It has static assets only and runs no script. Deploy from this directory
+// with `npx wrangler deploy`.
+{
+  "name": "borrowmap-website",
+  "compatibility_date": "2026-12-25",
+  "assets": {
+    "directory": ".",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "borrowmap.sh", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true }
+}
