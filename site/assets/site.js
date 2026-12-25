@@ -60,6 +60,20 @@
     });
   }
 
+  /* --------------------------------------------------------- status */
+
+  // One polite live region for confirmations that have no visible focus change.
+  var status = document.createElement("p");
+  status.className = "visually-hidden";
+  status.setAttribute("role", "status");
+  document.body.appendChild(status);
+  function announce(text) {
+    status.textContent = "";
+    window.setTimeout(function () {
+      status.textContent = text;
+    }, 50);
+  }
+
   /* ----------------------------------------------------------------- copy */
 
   function commandText(button) {
@@ -79,14 +93,13 @@
       var done = function () {
         button.textContent = "Copied";
         button.setAttribute("data-copied", "");
+        announce("Copied to the clipboard");
         window.setTimeout(function () {
           button.textContent = "Copy";
           button.removeAttribute("data-copied");
         }, 1600);
       };
-      if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(text).then(done, function () {});
-      } else {
+      var fallback = function () {
         var area = document.createElement("textarea");
         area.value = text;
         area.setAttribute("readonly", "");
@@ -96,9 +109,15 @@
         try {
           if (document.execCommand("copy")) done();
         } catch (error) {
-          /* Selection stays available for a manual copy. */
+          /* The command stays on the page for a manual copy. */
         }
         area.remove();
+        button.focus();
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else {
+        fallback();
       }
     });
   });
@@ -159,6 +178,32 @@
     });
   }
 
+  /* ------------------------------------------------ scrollable blocks */
+
+  // A block that scrolls sideways gets a tab stop, so it can be scrolled from the keyboard.
+  var scrollers = Array.prototype.slice.call(
+    document.querySelectorAll(".output, .screen, .table-wrap, .command pre, .map")
+  );
+  function markScrollers() {
+    scrollers.forEach(function (node) {
+      var scrolls = node.scrollWidth > node.clientWidth + 1;
+      if (scrolls && !node.hasAttribute("tabindex")) {
+        node.setAttribute("tabindex", "0");
+        node.setAttribute("data-scroll-stop", "");
+      } else if (!scrolls && node.hasAttribute("data-scroll-stop")) {
+        node.removeAttribute("tabindex");
+        node.removeAttribute("data-scroll-stop");
+      }
+    });
+  }
+  var scrollTimer = 0;
+  window.addEventListener("resize", function () {
+    window.clearTimeout(scrollTimer);
+    scrollTimer = window.setTimeout(markScrollers, 150);
+  });
+  markScrollers();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(markScrollers);
+
   /* ------------------------------------------- Fig. 1: ownership map */
 
   var figure = document.getElementById("fig-1");
@@ -184,7 +229,7 @@
       reading:
         "<code>log_name</code> takes <code>name: String</code> by value, so line 7 moves <code>user</code> into the call. Line 8 then borrows <code>user</code> to format it, and rustc rejects the borrow.",
       spec: [
-        ["rustc", "error[E0382] borrow of moved value: `user`", true],
+        ["rustc", "error[E0382]: borrow of moved value: `user`", true],
         ["Location", "src/main.rs:8:22"],
         ["Candidates", "4 tried · 3 numbered · 1 not offered"]
       ],
@@ -294,7 +339,7 @@
       reading:
         "Passing <code>&amp;user</code> without changing the signature gives <code>log_name</code> a <code>&amp;String</code> where it expects a <code>String</code>. The trial fails with a new error in the same function, so the candidate gets no number and appears in the report only as an attempt.",
       spec: [
-        ["rustc", "error[E0308] mismatched types", true],
+        ["rustc", "error[E0308]: mismatched types", true],
         ["Check", "partial · new error in same function"],
         ["Tier", "blocked · Not offered"],
         ["Class", "0 · borrow · no explicit copy"]

@@ -40,7 +40,7 @@ The interactive states of Fig. 1 are defined in `assets/site.js` (`STATES`). Eac
 | `index.html` | The page. Without JavaScript, Fig. 1 shows the baseline state without the move wire, and the theme follows the system setting. |
 | `assets/site.css` | Cascade layers: tokens, reset, base, layout, components, figures, sections, utilities. |
 | `assets/theme.js` | Applies a saved light or dark choice before first paint. |
-| `assets/site.js` | Theme toggle, section menu, copy buttons, scroll position, Fig. 1 states and the measurement reveal. |
+| `assets/site.js` | Theme toggle, section menu, copy buttons with a status announcement, section highlighting, tab stops for blocks that scroll sideways, Fig. 1 states and the measurement reveal. |
 | `assets/fonts/` | Instrument Sans and Fragment Mono, Latin subsets, with their SIL Open Font License 1.1 texts. |
 | `_headers` | Content Security Policy and caching for hosts that read this format. |
 
@@ -48,7 +48,10 @@ The page uses no inline scripts or `style` attributes, so it runs under the poli
 
 ## Checks before a change
 
-- Light and dark themes, at 360, 390, 768, 1024 and 1440 px wide.
+- Light and dark themes at 320, 390, 768, 1024, 1280 and 1440 px wide. The page never scrolls sideways; wide terminal output scrolls inside its figure and then gets a tab stop.
 - `prefers-reduced-motion: reduce` disables the lane transitions, the wire animation and the meter reveal.
 - Every Fig. 1 state, by mouse and by keyboard (arrow keys, Home, End).
-- No horizontal page scroll. Wide terminal output scrolls inside its figure.
+- Forced colors, and print, which uses one column and shows the meters filled.
+- The Nu HTML Checker reports no errors. `html-validate` reports none with `prefer-native-element` and `long-title` turned off: the meter tables use ARIA table roles on purpose, and the page title runs past 70 characters.
+- axe-core reports no violations in either theme, and all text meets WCAG AA contrast.
+- Chromium and WebKit render the same layout. Firefox has not been checked.

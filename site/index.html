@@ -1,10 +1,10 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BorrowMap · Compiler-checked fixes for Rust ownership and lifetime errors</title>
-<meta name="description" content="BorrowMap is a Cargo subcommand for ownership, borrowing and lifetime errors. It compiles each candidate edit in a private copy of the workspace, ranks the edits that compile by cost and keeps a one-step undo for every save.">
+<meta name="description" content="BorrowMap is a Cargo subcommand for ownership, borrowing and lifetime errors. It compiles each candidate edit in a private copy of the workspace, reports what each working edit costs and keeps a one-step undo for every save.">
 <!-- Private preview: remove this line when BorrowMap is released. -->
 <meta name="robots" content="noindex, nofollow">
 <link rel="canonical" href="https://borrowmap.sh/">
@@ -34,9 +34,9 @@
 
 <header class="masthead" id="masthead">
   <div class="page">
-    <a class="brand" href="/" aria-label="BorrowMap home">
+    <a class="brand" href="/">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="2" width="5" height="20" fill="currentColor"/><rect x="11.1" y="6.9" width="4.4" height="9.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect class="mark-signal" x="18.25" y="14.5" width="3.75" height="3.75"/></svg>
-      BorrowMap<span class="brand-version">0.5.0</span>
+      BorrowMap <span class="brand-version">0.5.0</span>
     </a>
     <button class="icon-button menu-button" type="button" aria-expanded="false" aria-controls="site-nav" id="menu-button">
       <span class="visually-hidden">Sections</span>
@@ -69,7 +69,7 @@
     <div class="hero-meta grid">
       <p class="label">Cargo subcommand</p>
       <p class="label">0.5.0 · Private preview</p>
-      <p class="label">Builds with Rust 1.89 or newer</p>
+      <p class="label">Builds with Rust&nbsp;1.89 or newer</p>
       <p class="label">No account, uploads or telemetry</p>
     </div>
 
@@ -78,7 +78,7 @@
     </div>
 
     <div class="hero-intro grid">
-      <p class="lede">BorrowMap is a Cargo subcommand for ownership, borrowing and lifetime errors. For each diagnostic, it generates candidate edits, compiles each one in a private copy of the workspace and reports what the edit costs. Your source files change only when you save. In the terminal, a save first compiles the selected edits together and runs your tests against them.</p>
+      <p class="lede">BorrowMap is a Cargo subcommand for ownership, borrowing and lifetime errors. For each diagnostic, it generates candidate edits, compiles every candidate in a private copy of the workspace and reports what each edit costs. Your source files change only when you save. In the terminal, a save first compiles the selected edits together and runs your tests against them.</p>
       <div class="hero-install">
         <p class="label">Install from a checkout</p>
         <div class="command">
@@ -87,11 +87,11 @@
 <span class="cmd"><span class="prompt">$ </span>cargo install --locked --path cli</span></code></pre>
           <button class="copy" type="button" data-copy="git clone https://github.com/occarjlg6/borrowmap.git&#10;cd borrowmap&#10;cargo install --locked --path cli">Copy</button>
         </div>
-        <p class="command-caption">The repository is private during the preview. Cargo installs <code>cargo-borrowmap</code> in <code>~/.cargo/bin</code> by default, and <code>cargo borrowmap</code> then works in any Cargo project without a new dependency.</p>
+        <p class="command-caption">The repository is private during the preview. Cargo installs <code class="nowrap">cargo-borrowmap</code> in <code>~/.cargo/bin</code> by default, and <code>cargo borrowmap</code> then works in any Cargo project without a new dependency.</p>
       </div>
     </div>
 
-    <!-- Fig. 1 -->
+    <!-- Fig.&nbsp;1 -->
     <figure class="hero-figure plate" id="fig-1" aria-labelledby="fig-1-caption">
       <div class="plate-head">
         <div class="tabs" role="tablist" aria-label="Candidate edits for E0382">
@@ -99,14 +99,14 @@
           <button class="tab" role="tab" type="button" id="tab-f1" data-state="f1" aria-selected="false" aria-controls="fig-1-panel" tabindex="-1"><span class="tab-no">1</span>Borrow as <code>&amp;str</code> <span class="tab-state">Can apply</span></button>
           <button class="tab" role="tab" type="button" id="tab-f2" data-state="f2" aria-selected="false" aria-controls="fig-1-panel" tabindex="-1"><span class="tab-no">2</span>Clone <span class="tab-state">Can apply</span></button>
           <button class="tab" role="tab" type="button" id="tab-f3" data-state="f3" aria-selected="false" aria-controls="fig-1-panel" tabindex="-1"><span class="tab-no">3</span>Reorder <span class="tab-state">Read first</span></button>
-          <button class="tab" role="tab" type="button" id="tab-a4" data-state="a4" aria-selected="false" aria-controls="fig-1-panel" tabindex="-1"><span class="tab-no">–</span>Borrow at the call <span class="tab-state">Not offered</span></button>
+          <button class="tab" role="tab" type="button" id="tab-a4" data-state="a4" aria-selected="false" aria-controls="fig-1-panel" tabindex="-1"><span class="tab-no">–</span>Borrow the value <span class="tab-state">Not offered</span></button>
         </div>
       </div>
 
-      <div class="plate-body" id="fig-1-panel" role="tabpanel" aria-labelledby="tab-base">
+      <div class="plate-body" id="fig-1-panel" role="tabpanel" aria-labelledby="tab-base" tabindex="0">
         <div class="map" id="map">
           <div class="map-file">
-            <p class="label">src/main.rs</p>
+            <p class="label"><code>src/main.rs</code></p>
             <div class="map-lane-names" aria-hidden="true">
               <span data-x="0">user</span><span data-x="1">&amp;user</span><span data-x="2">name</span>
             </div>
@@ -156,12 +156,12 @@
             <p class="verdict-reading mt-4" id="verdict-reading"><code>log_name</code> takes <code>name: String</code> by value, so line 7 moves <code>user</code> into the call. Line 8 then borrows <code>user</code> to format it, and rustc rejects the borrow.</p>
           </div>
           <dl class="spec" data-swap id="verdict-spec">
-            <dt>rustc</dt><dd class="is-error">error[E0382] borrow of moved value: `user`</dd>
+            <dt>rustc</dt><dd class="is-error">error[E0382]: borrow of moved value: `user`</dd>
             <dt>Location</dt><dd>src/main.rs:8:22</dd>
             <dt>Candidates</dt><dd>4 tried · 3 numbered · 1 not offered</dd>
           </dl>
           <div class="output" data-swap id="verdict-output">
-            <div class="output-head"><span class="label">cargo run</span><span class="label" id="verdict-output-state">does not compile</span></div>
+            <div class="output-head"><span class="label"><code>cargo run</code></span><span class="label" id="verdict-output-state">does not compile</span></div>
             <pre id="verdict-output-text"><span class="err">error[E0382]: borrow of moved value: `user`</span></pre>
           </div>
         </div>
@@ -169,7 +169,7 @@
 
       <figcaption class="figure-caption" id="fig-1-caption">
         <span class="label">Fig. 1</span>
-        <span>Candidates for E0382 in the <code>greeting</code> practice project, from the JSON report of BorrowMap 0.5.0 with rustc 1.100.1. The lanes show where <code>user</code> is initialized, borrowed, moved and dropped under each edit. The report’s trace lists six <code>cargo check</code> runs: the baseline, a probe that confirms the edited code is active, and one trial per candidate.</span>
+        <span>Candidates for E0382 in the <code>greeting</code> practice project, from the JSON report of BorrowMap&nbsp;0.5.0 with rustc&nbsp;1.100.1. The lanes show where <code>user</code> is initialized, borrowed, moved and dropped under each edit. The report’s trace lists six <code>cargo check</code> runs: the baseline, a probe that confirms the edited code is active, and one trial per candidate.</span>
       </figcaption>
     </figure>
   </section>
@@ -178,25 +178,25 @@
   <section class="codes page" aria-labelledby="codes-title">
     <div class="codes-head grid">
       <h2 id="codes-title">Diagnostics with worked exercises</h2>
-      <p>The CLI reference has a practice project for each of these compiler errors. <code>python3 cli/tutorial.py DIR</code> writes all 44 projects to a new directory.</p>
+      <p>Messages appear as rustc&nbsp;1.100 prints them, shortened and without variable names. The CLI reference has a worked exercise for each one, and <code>python3 cli/tutorial.py DIR</code> writes all 44 practice projects to a new directory.</p>
     </div>
     <ul class="code-list">
       <li><code>E0106</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-one-of-two-inputs">missing lifetime specifier</a></li>
-      <li><code>E0277</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#share-ownership-between-threads"><code>Rc</code> cannot be sent between threads</a></li>
+      <li><code>E0277</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#share-ownership-between-threads"><code>Rc&lt;String&gt;</code> cannot be sent between threads safely</a></li>
       <li><code>E0373</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-a-closure-that-owns-its-input">closure may outlive the current function</a></li>
-      <li><code>E0382</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#repair-a-moved-string">use of moved value</a></li>
-      <li><code>E0499</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#check-two-runtime-indices">two mutable borrows at a time</a></li>
-      <li><code>E0502</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#borrow-one-field-after-reading-another">mutable borrow while immutably borrowed</a></li>
-      <li><code>E0503</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#follow-an-error-into-a-macro-call">use of a mutably borrowed value</a></li>
-      <li><code>E0505</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#release-a-lock-before-consuming-its-owner">move out of a borrowed value</a></li>
-      <li><code>E0506</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#remember-a-value-before-a-write">assignment to a borrowed value</a></li>
-      <li><code>E0515</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-a-locally-built-string">reference to local data returned</a></li>
-      <li><code>E0521</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#read-a-value-before-building-a-deferred-job">borrowed data escapes the function</a></li>
-      <li><code>E0596</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#start-with-an-immutable-binding">mutable borrow of an immutable binding</a></li>
+      <li><code>E0382</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#repair-a-moved-string">borrow of moved value</a></li>
+      <li><code>E0499</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#check-two-runtime-indices">cannot borrow as mutable more than once at a time</a></li>
+      <li><code>E0502</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#borrow-one-field-after-reading-another">cannot borrow as mutable because it is also borrowed as immutable</a></li>
+      <li><code>E0503</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#follow-an-error-into-a-macro-call">cannot use because it was mutably borrowed</a></li>
+      <li><code>E0505</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#release-a-lock-before-consuming-its-owner">cannot move out because it is borrowed</a></li>
+      <li><code>E0506</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#remember-a-value-before-a-write">cannot assign because it is borrowed</a></li>
+      <li><code>E0515</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-a-locally-built-string">cannot return value referencing local variable</a></li>
+      <li><code>E0521</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#read-a-value-before-building-a-deferred-job">borrowed data escapes outside of function</a></li>
+      <li><code>E0596</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#start-with-an-immutable-binding">cannot borrow as mutable, as it is not declared as mutable</a></li>
       <li><code>E0597</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#move-the-value-into-a-trait-object">borrowed value does not live long enough</a></li>
-      <li><code>E0716</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#keep-the-owner-of-a-temporary-alive">temporary dropped while borrowed</a></li>
-      <li><code>—</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#keep-a-guard-out-of-a-suspended-future">future is not <code>Send</code> across an <code>.await</code></a></li>
-      <li><code>—</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-a-borrowed-trait-object">lifetime of a returned trait object</a></li>
+      <li><code>E0716</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#keep-the-owner-of-a-temporary-alive">temporary value dropped while borrowed</a></li>
+      <li><code>—</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#keep-a-guard-out-of-a-suspended-future">future cannot be sent between threads safely</a></li>
+      <li><code>—</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-a-borrowed-trait-object">lifetime may not live long enough</a></li>
     </ul>
   </section>
 
@@ -229,9 +229,9 @@
           </header>
           <div class="section-intro">
             <p class="lede">Run <code>cargo borrowmap</code> where you would run <code>cargo check</code>, with the same package and feature arguments. In an interactive terminal it opens a three-step interface. Pipes, redirected output and CI receive plain text.</p>
-            <aside class="aside note">
-              <span class="label">Before the save step</span>
-              Your files do not change. <code>--no-tests</code> saves without running tests. Plain text, JSON and CI run no tests unless you pass <code>--verify-tests</code>.
+            <aside class="aside note" aria-labelledby="note-save">
+              <span class="label" id="note-save">Before the save step</span>
+              Your files do not change. <code class="nowrap">--no-tests</code> saves without running tests. Plain text, JSON and CI run no tests unless you pass <code class="nowrap">--verify-tests</code>.
             </aside>
           </div>
 
@@ -251,10 +251,10 @@
               <p class="step-no" aria-hidden="true">2</p>
               <div class="step-body">
                 <h3>Choose</h3>
-                <p>Each card shows one diagnostic, the lines involved and the recommended candidate. Every candidate on a card has compiled in the copy. A note states what the edit costs, such as a copy each time the code runs, a changed signature or a different order of effects. A card without a candidate says what to change by hand.</p>
+                <p>Each card shows one diagnostic, the lines involved and the recommended candidate. Every candidate on a card has compiled in the copy. Where an edit has a cost, a note states it: a copy each time the code runs, a different order of effects or a public function whose callers may need changes. A card without a candidate says what to change by hand.</p>
               </div>
               <ul class="step-keys" aria-label="Keys">
-                <li><span class="keys"><kbd>Enter</kbd></span>Accept the recommended fix</li>
+                <li><span class="keys"><kbd>Enter</kbd></span>Accept the fix on the card</li>
                 <li><span class="keys"><kbd>←</kbd><kbd>→</kbd></span>Show another candidate</li>
                 <li><span class="keys"><kbd>S</kbd></span>Skip this diagnostic</li>
                 <li><span class="keys"><kbd>Esc</kbd></span>Return to the previous card</li>
@@ -264,7 +264,7 @@
               <p class="step-no" aria-hidden="true">3</p>
               <div class="step-body">
                 <h3>Save</h3>
-                <p>After the last card, BorrowMap compiles the selected edits together and runs your tests on the copy. If a test fails with an error fix, you can choose another fix, save anyway or quit without saving. If a cleanup breaks a test, BorrowMap identifies it, leaves it out and saves the rest.</p>
+                <p>After the last card, BorrowMap compiles the selected edits together and runs your tests on the copy. If a test fails after a fix for an error, you can choose another fix, save anyway or quit without saving. If a cleanup breaks a test, BorrowMap finds that cleanup, leaves it out and saves the rest.</p>
               </div>
               <ul class="step-keys" aria-label="Keys">
                 <li><span class="keys"><kbd>T</kbd></span>Save without waiting for the tests</li>
@@ -276,20 +276,20 @@
 
           <figure class="block" aria-labelledby="fig-2-caption">
             <div class="screen" role="img" aria-label="The Choose step in the terminal. Problem 1 of 1: user is gone after line 7, but line 8 needs it. Fix 1 of 3, recommended: let log_name borrow name instead of taking it. Tried on a copy: your code compiles. Enter fixes it and saves.">
-              <div class="screen-grid" aria-hidden="true"><div class="row"><span><span class="b">BorrowMap</span>  <span class="d">greeting</span><span class="pin">1</span></span><span><span class="d">✓ Check › </span><span class="b">2 Choose</span><span class="d"> › 3 Save</span></span></div><div class="line"> </div><div class="line"><span class="d">Problem 1 of 1</span></div><div class="line"><span class="b"><span class="c">user</span> is gone after line 7, but line 8 needs it</span><span class="pin">2</span></div><div class="line"><span class="c">log_name</span> takes it on line 7 and does not give it back.</div><div class="line"> </div><div class="line"><span class="d">src/main.rs</span></div><div class="line"><span class="d">   7 │</span> log_name(<span class="c">user</span>);               <span class="b">log_name takes it here</span><span class="pin">3</span></div><div class="line"><span class="e">   8 │</span> println!("done: {<span class="e-u">user</span>}");     <span class="e">needed again here</span></div><div class="line"> </div><div class="line"><span class="d">Fix 1 of 3 · </span><span class="b">recommended</span></div><div class="line"><span class="b">Let <span class="c">log_name</span> borrow <span class="c">name</span> instead of taking it</span><span class="pin">4</span></div><div class="line"><span class="d">   1 -</span> fn log_name(name: <span class="d">String</span>) {</div><div class="line"><span class="d">   1 </span><span class="b">+</span> fn log_name(name: <span class="b">&amp;str</span>) {</div><div class="line"><span class="d">   7 -</span>     log_name(user);</div><div class="line"><span class="d">   7 </span><span class="b">+</span>     log_name(<span class="b">&amp;</span>user);</div><div class="line"> </div><div class="line"> </div><div class="line"><span class="b">✓</span> <span class="d">Tried on a copy: your code compiles. Your tests run before it is saved.</span><span class="pin">5</span></div><div class="line"> </div><div class="line"><span class="btn">Enter  Fix it and save</span>   <span class="b">→</span> Another fix    <span class="b">S</span> Skip    <span class="b">Q</span> Quit    <span class="b">?</span> More<span class="pin">6</span></div></div>
+              <div class="screen-grid" aria-hidden="true"><div class="row"><span><span class="b">BorrowMap</span>  <span class="d">greeting</span><span class="pin">1</span></span><span><span class="d">✓ Check › </span><span class="b">2 Choose</span><span class="d"> › 3 Save</span></span></div><div class="line"> </div><div class="line"><span class="d">Problem 1 of 1</span></div><div class="line"><span class="b"><span class="c">user</span> is gone after line 7, but line 8 needs it</span><span class="pin">2</span></div><div class="line"><span class="c">log_name</span> takes it on line 7 and does not give it back.</div><div class="line"> </div><div class="line"><span class="d">src/main.rs</span></div><div class="line"><span class="d">   7 │</span> log_name(<span class="c">user</span>);             <span class="b">log_name takes it here</span><span class="pin">3</span></div><div class="line"><span class="e">   8 │</span> println!("done: {<span class="e-u">user</span>}");   <span class="e">needed again here</span></div><div class="line"> </div><div class="line"><span class="d">Fix 1 of 3 · </span><span class="b">recommended</span></div><div class="line"><span class="b">Let <span class="c">log_name</span> borrow <span class="c">name</span> instead of taking it</span><span class="pin">4</span></div><div class="line"><span class="d">   1 -</span> fn log_name(name: <span class="d">String</span>) {</div><div class="line"><span class="d">   1 </span><span class="b">+</span> fn log_name(name: <span class="b">&amp;str</span>) {</div><div class="line"><span class="d">   7 -</span>     log_name(user);</div><div class="line"><span class="d">   7 </span><span class="b">+</span>     log_name(<span class="b">&amp;</span>user);</div><div class="line"> </div><div class="line"> </div><div class="line"><span class="b">✓</span> <span class="d">Tried on a copy: your code compiles. Your tests run before it is saved.</span><span class="pin">5</span></div><div class="line"> </div><div class="line"><span class="btn">Enter  Fix it and save</span>    <span class="b">→</span>  Another fix    <span class="b">S</span>  Skip    <span class="b">Q</span>  Quit    <span class="b">?</span>  More<span class="pin">6</span></div></div>
             </div>
             <figcaption class="split mt-6">
               <ol class="screen-notes col-wide">
                 <li><span>The package and the current step.</span></li>
                 <li><span>The diagnostic, restated in terms of the lines involved.</span></li>
-                <li><span>Evidence from rustc’s labels: where the value moves and where it is needed again.</span></li>
+                <li><span>The labels from rustc’s diagnostic, restated: where the value moves and where it is needed again.</span></li>
                 <li><span>The recommended candidate and its edits by line number. <kbd>→</kbd> shows the other two.</span></li>
                 <li><span>The result of the trial in the private copy. A save runs your tests first.</span></li>
-                <li><span>Keys. <kbd>?</kbd> opens a menu with the compiler’s message, the test switch, a copy of the patch and the two-pane Inspector.</span></li>
+                <li><span>Keys. <kbd>?</kbd> opens a menu that shows rustc’s own message, copies the patch to the clipboard, turns tests before saving on or off, and opens the two-pane Inspector.</span></li>
               </ol>
               <p class="figure-caption col-side" id="fig-2-caption">
                 <span class="label">Fig. 2</span>
-                <span>The Choose step for the diagnostic in Fig. 1, re-typeset from an 88-column terminal. Colors are reduced to the page palette.</span>
+                <span>The Choose step for the diagnostic in Fig.&nbsp;1, re-typeset from an 88-column terminal. Colors are reduced to the page palette.</span>
               </p>
             </figcaption>
           </figure>
@@ -303,12 +303,12 @@
               <table class="table is-stack">
                 <thead><tr><th scope="col">Task</th><th scope="col">Command</th></tr></thead>
                 <tbody>
-                  <tr><th scope="row">Check one package with a feature</th><td><code>cargo borrowmap -p app --features metrics</code></td></tr>
-                  <tr><th scope="row">Save without running tests</th><td><code>cargo borrowmap --no-tests</code></td></tr>
+                  <tr><th scope="row">Check one package with a feature</th><td><code>cargo borrowmap <span class="nowrap">-p</span> app <span class="nowrap">--features</span> metrics</code></td></tr>
+                  <tr><th scope="row">Save without running tests</th><td><code>cargo borrowmap <span class="nowrap">--no-tests</span></code></td></tr>
                   <tr><th scope="row">Undo the last save</th><td><code>cargo borrowmap undo</code></td></tr>
-                  <tr><th scope="row">Print plain text</th><td><code>cargo borrowmap --plain</code></td></tr>
-                  <tr><th scope="row">Open the two-pane Inspector</th><td><code>cargo borrowmap --inspector</code></td></tr>
-                  <tr><th scope="row">Preview candidate 1 as a diff</th><td><code>cargo borrowmap apply --dry-run 1</code></td></tr>
+                  <tr><th scope="row">Print plain text</th><td><code>cargo borrowmap <span class="nowrap">--plain</span></code></td></tr>
+                  <tr><th scope="row">Open the two-pane Inspector</th><td><code>cargo borrowmap <span class="nowrap">--inspector</span></code></td></tr>
+                  <tr><th scope="row">Preview candidate 1 as a diff</th><td><code>cargo borrowmap apply <span class="nowrap">--dry-run</span> 1</code></td></tr>
                   <tr><th scope="row">List every command and option</th><td><code>cargo borrowmap help all</code></td></tr>
                 </tbody>
               </table>
@@ -340,7 +340,7 @@
                 <p>Runs when you start <code>cargo borrowmap</code>.</p>
               </div>
               <ol class="stages">
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Baseline</h3><p>Runs <code>cargo check --message-format=json --keep-going</code> with your arguments. An eligible locked build reuses your existing debug build. Fresh clones and workspaces with build scripts or procedural macros use a private target directory.</p><p class="module">cli/src/main.rs</p></li>
+                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Baseline</h3><p>Runs <code>cargo check <span class="nowrap">--message-format=json</span> <span class="nowrap">--keep-going</span></code> with your arguments. An eligible locked build can reuse your existing debug build. Fresh clones, Cargo configuration overrides and workspaces with build scripts or procedural macros run the baseline in the private copy.</p><p class="module">cli/src/main.rs</p></li>
                 <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Mirror</h3><p>Copies workspace sources into <code>target/borrowmap/scratch</code> and seeds eligible registry build units within a size budget. Cargo still verifies fingerprints. Every experimental edit runs on this copy.</p><p class="module">cli/src/workspace.rs<br>cli/src/cache.rs</p></li>
                 <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Read</h3><p>Keeps compiler locations, labels, structured replacements and rendered text, and separates ownership errors from other failures. A diagnostic without a usable span, or one in an external file, cannot authorize an edit.</p><p class="module">cli/src/lib.rs</p></li>
                 <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Generate</h3><p>Combines rustc’s structured suggestions with syntax-directed proposals. Rejects invalid ranges and overlapping edits, merges identical patches and budgets six trials per finding. A suggestion that exists only as prose never becomes a patch.</p><p class="module">cli/src/lab.rs</p></li>
@@ -355,7 +355,7 @@
                 <p>Runs before the first card.</p>
               </div>
               <ol class="stages">
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Rank</h3><p>Uses the typed kind of each candidate and the visibility of the edited function. Numbered local candidates come first, then numbered review candidates, then unnumbered attempts. Labels such as <code>can-apply</code> never authorize a later write on their own.</p><p class="module">cli/src/lab/rank.rs<br>cli/src/actions.rs</p></li>
+                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Rank</h3><p>Uses the typed kind of each candidate and the visibility of the edited function. Numbered local candidates come first, then numbered review candidates, then unnumbered attempts. Labels such as <code class="nowrap">can-apply</code> never authorize a later write on their own.</p><p class="module">cli/src/lab/rank.rs<br>cli/src/actions.rs</p></li>
               </ol>
             </div>
             <div class="phase">
@@ -391,7 +391,7 @@
               <text class="t" x="18" y="154">src/lib.rs</text>
               <text class="t-dim" x="18" y="200">hashed into the report</text>
               <!-- scratch -->
-              <text class="t-label" x="350" y="14">TARGET/BORROWMAP/SCRATCH</text>
+              <text class="t-label" x="350" y="14">target/borrowmap/scratch</text>
               <rect class="box-soft" x="350" y="28" width="300" height="196"/>
               <text class="t-head" x="368" y="58">Private copy</text>
               <rect class="box" x="368" y="76" width="82" height="34"/><text class="t" x="380" y="98">trial 1</text>
@@ -400,7 +400,7 @@
               <rect class="box-dash" x="368" y="120" width="266" height="34"/><text class="t-dim" x="380" y="142">up to six trials per finding</text>
               <text class="t-dim" x="368" y="200">trimmed to 256 MiB after a run</text>
               <!-- report -->
-              <text class="t-label" x="750" y="14">TARGET/BORROWMAP</text>
+              <text class="t-label" x="750" y="14">target/borrowmap</text>
               <rect class="box" x="750" y="28" width="210" height="196"/>
               <text class="t-head" x="768" y="58">Saved evidence</text>
               <text class="t" x="768" y="88">latest.json</text>
@@ -427,7 +427,7 @@
               <text class="t-dim" x="16" y="136">hashed into the report</text>
               <path class="wire" d="M60 154 V200"/><path class="arrow" d="M60 206 l-4 -7 h8 z"/>
               <text class="t-dim" x="70" y="184">mirror</text>
-              <text class="t-label" x="0" y="226">TARGET/BORROWMAP/SCRATCH</text>
+              <text class="t-label" x="0" y="226">target/borrowmap/scratch</text>
               <rect class="box-soft" x="0" y="236" width="250" height="132"/>
               <text class="t-head" x="16" y="262">Private copy</text>
               <rect class="box" x="16" y="276" width="66" height="30"/><text class="t" x="24" y="296">trial 1</text>
@@ -437,7 +437,7 @@
               <text class="t-dim" x="16" y="354">trimmed to 256 MiB after a run</text>
               <path class="wire" d="M60 368 V414"/><path class="arrow" d="M60 420 l-4 -7 h8 z"/>
               <text class="t-dim" x="70" y="398">results</text>
-              <text class="t-label" x="0" y="440">TARGET/BORROWMAP</text>
+              <text class="t-label" x="0" y="440">target/borrowmap</text>
               <rect class="box" x="0" y="450" width="250" height="100"/>
               <text class="t-head" x="16" y="476">Saved evidence</text>
               <text class="t" x="16" y="502">latest.json</text>
@@ -461,8 +461,8 @@
           </header>
           <div class="section-intro">
             <p class="lede">Each candidate has a typed kind and an edit class from 0 to 5. The class describes the transformation, not a measured runtime cost. A possible change to a public library signature is a review decision even when every known consumer compiles, so a local owned value can rank ahead of a cheaper lifetime relaxation.</p>
-            <aside class="aside note">
-              <span class="label">On <code>clone</code></span>
+            <aside class="aside note" aria-labelledby="note-ranking-clone">
+              <span class="label" id="note-ranking-clone">On <code>clone</code></span>
               A method called <code>clone</code> might copy a handle, allocate, perform work or change observable state. Only the programmer can assess those effects for an arbitrary type.
             </aside>
           </div>
@@ -472,7 +472,7 @@
               <li class="class">
                 <p class="class-no">0</p>
                 <ul class="class-ops"><li>Borrow</li><li>Project a reference</li><li>Save a small observation</li><li>Adjust binding mutability</li></ul>
-                <div class="class-picks"><span class="pick" data-tier="blocked"><b>–</b>Borrow at the call</span></div>
+                <div class="class-picks"><span class="pick" data-tier="blocked"><b>–</b>Borrow the value</span></div>
               </li>
               <li class="class">
                 <p class="class-no">1</p>
@@ -502,14 +502,14 @@
             </ol>
             <figcaption class="figure-caption" id="fig-5-caption">
               <span class="label">Fig. 5</span>
-              <span>Edit classes, with the four candidates from Fig. 1 placed by their <code>class</code> field. Candidate 3 has the lowest class of the three numbered candidates, but it reorders observable effects and needs review, so it is listed after both local candidates. A dashed outline marks a review candidate. The class 0 attempt introduced a new error and received no number.</span>
+              <span>Edit classes, with the four candidates from Fig.&nbsp;1 placed by their <code>class</code> field. Candidate 3 has the lowest class of the three numbered candidates, but it reorders observable effects and needs review, so it is listed after both local candidates. A dashed outline marks a review candidate. The class 0 attempt passes <code>&amp;user</code> without changing the signature, introduces E0308 and receives no number.</span>
             </figcaption>
           </figure>
 
           <div class="split block">
             <div class="col-a">
               <h3 class="h3">Dimensions</h3>
-              <p class="prose">Every candidate carries a <code>dimensions</code> object that describes allocation, evaluation effects, API scope, synchronization and possible panics. <code>risks</code> lists concrete caveats, such as the one attached to candidate 2: “Copy cost and behavior depend on the type. A shared handle may still alias the original.”</p>
+              <p class="prose">Every candidate carries a <code>dimensions</code> object that describes allocation, evaluation effects, API scope, synchronization and possible panics. The <code>risks</code> array lists concrete caveats, such as the one attached to candidate 2: “Copy cost and behavior depend on the type. A shared handle may still alias the original.”</p>
             </div>
             <div class="col-b table-wrap">
               <table class="table">
@@ -536,9 +536,9 @@
             <h2 id="tests-title">Test verification</h2>
           </header>
           <div class="section-intro">
-            <p class="lede">In the terminal, your tests run before every save unless you pass <code>--no-tests</code>. <code>--verify-tests</code> also runs them for each eligible candidate during the check and records the results in the report. A candidate that compiles can lose its number because of a test.</p>
-            <aside class="aside note note-warning">
-              <span class="label">No sandbox</span>
+            <p class="lede">In the terminal, your tests run before every save unless you pass <code class="nowrap">--no-tests</code>. With <code class="nowrap">--verify-tests</code>, BorrowMap also runs them for each eligible candidate during the check and records the results in the report. A candidate that compiles can lose its number because of a test.</p>
+            <aside class="aside note note-warning" aria-labelledby="note-tests-sandbox">
+              <span class="label" id="note-tests-sandbox">No sandbox</span>
               The private copy isolates source edits. It provides no network, filesystem or database sandbox, and tests can change data or contact services. Use disposable fixtures, or exclude live suites in the workspace manifest.
             </aside>
           </div>
@@ -546,7 +546,7 @@
           <div class="split block">
             <div class="col-a">
               <h3 class="h3">Two edits that compile</h3>
-              <p class="prose"><code>close_and_report</code> must close a ticket and report its old status. Both candidates for E0502 compile. The test <code>remembers_old_status</code> separates them: with <code>close()</code> moved first, the function returns <code>was closed</code>, so that candidate is withheld as review-only <code>r1</code>. <code>apply</code> does not accept a review ID.</p>
+              <p class="prose">The function <code>close_and_report</code> must close a ticket and report its old status. Both candidates for E0502 compile. The test <code>remembers_old_status</code> separates them: with <code>close()</code> moved first, the function returns <code>was closed</code>, so that candidate is withheld as review-only <code>r1</code>. The <code>apply</code> command does not accept a review ID.</p>
             </div>
             <div class="col-b table-wrap">
                 <table class="table">
@@ -560,8 +560,8 @@
           </div>
 
           <figure class="block-tight" aria-labelledby="fig-6-caption">
-              <div class="output">
-                <div class="output-head"><span class="label">cargo borrowmap --verify-tests --plain</span><span class="label">order</span></div>
+              <div class="output is-wide">
+                <div class="output-head"><span class="label"><code>cargo borrowmap <span class="nowrap">--verify-tests</span> <span class="nowrap">--plain</span></code></span><span class="label"><code>order</code></span></div>
 <pre><span class="em">Tests · selected · 300s per command · baseline and each eligible fix</span>
 
 <span class="err">error[E0502]</span> <span class="em">cannot borrow `*ticket` as mutable because it is also borrowed as immutable</span>
@@ -586,16 +586,16 @@
               </figcaption>
             </figure>
 
-          <div class="split block">
+          <div class="split block is-even-side">
             <dl class="spec col-wide">
-              <dt>Scope</dt><dd><code>selected</code> (default) keeps the requested Cargo selection. <code>affected</code> intersects it with the edited packages and their workspace dependents. <code>workspace</code> includes the other members, except exclusions.</dd>
-              <dt>Targets</dt><dd>Unit, integration and documentation tests. <code>--unit-only</code> omits integration tests and doctests, and the report records the restriction.</dd>
+              <dt>Scope</dt><dd><code><span class="nowrap">--test-scope</span> selected</code>, the default, keeps the requested Cargo selection. The <code>affected</code> scope intersects it with the edited packages and their workspace dependents, and the <code>workspace</code> scope adds the other members, except exclusions.</dd>
+              <dt>Targets</dt><dd>Unit, integration and documentation tests. With <code class="nowrap">--unit-only</code>, integration tests and doctests are omitted and the report records the restriction.</dd>
               <dt>Comparison</dt><dd>Individual libtest results are compared with the baseline. New failures, previously executed tests that are missing, timeouts and incomplete comparisons withhold the number. Earlier failures stay visible.</dd>
-              <dt>Timeout</dt><dd>300 seconds per Cargo test command by default. <code>--test-timeout</code> accepts 1 to 86400 seconds. A timeout cannot reverse external effects.</dd>
+              <dt>Timeout</dt><dd>300&nbsp;seconds per Cargo test command by default. <code class="nowrap">--test-timeout</code> accepts 1 to 86400&nbsp;seconds. A timeout cannot reverse external effects.</dd>
               <dt>Process</dt><dd>The runner owns a process group, or a job object on Windows, and drains output while it checks for cancellation.</dd>
             </dl>
             <div class="col-side">
-              <p class="label">Workspace Cargo.toml</p>
+              <p class="label">Workspace <code>Cargo.toml</code></p>
               <div class="command is-compact mt-4">
 <pre><code>[workspace.metadata.borrowmap.tests]
 exclude-packages = ["live-payments"]
@@ -616,8 +616,8 @@ exclude-targets = ["gateway/remote_db"]</code></pre>
             <p class="lede"><code>cargo borrowmap audit</code> examines a workspace that already compiles. It looks for explicit clones that can be removed and for parameters that take <code>&amp;mut</code> where <code>&amp;</code> is enough. The audit is experimental. In the terminal, it starts after a clean check.</p>
           </div>
           <figure class="block" aria-labelledby="fig-7-caption">
-              <div class="output">
-                <div class="output-head"><span class="label">cargo borrowmap audit --plain</span><span class="label">audit</span></div>
+              <div class="output is-wide">
+                <div class="output-head"><span class="label"><code>cargo borrowmap audit <span class="nowrap">--plain</span></code></span><span class="label"><code>audit</code></span></div>
 <pre><span class="em">audit[copy] Remove explicit .clone()</span>
   --> src/lib.rs:2:10
    2 › name.clone()
@@ -639,13 +639,13 @@ Audit · 2 sites examined · 2 findings · 0 unconfirmed sites · 0 other attemp
               </div>
               <figcaption class="figure-caption" id="fig-7-caption">
                 <span class="label">Fig. 7</span>
-                <span>Abridged output for the <code>audit</code> practice library. The clone removal is numbered. The signature finding has a review ID and a diff but no number.</span>
+                <span>Abridged output for the <code>audit</code> practice library, without the diffs. The clone removal is numbered. The signature finding has a review ID and no number.</span>
               </figcaption>
             </figure>
           <dl class="flags block-tight">
-            <div><dt><code>--public</code></dt><dd>Includes decisions about public API, such as relaxing a public <code>&amp;mut</code> parameter. Signature findings never receive a number.</dd></div>
-            <div><dt><code>--diff HEAD</code></dt><dd>Limits the scan to changed lines in tracked Rust files. Untracked files are excluded.</dd></div>
-            <div><dt><code>--matrix</code></dt><dd>Samples separate feature builds, for code that <code>--all-features</code> hides behind a negative condition. Matrix results are review-only.</dd></div>
+            <div><dt><code class="nowrap">--public</code></dt><dd>Adds findings that would change public API, such as relaxing a public <code>&amp;mut</code> parameter. Signature findings never receive a number.</dd></div>
+            <div><dt><code><span class="nowrap">--diff</span> HEAD</code></dt><dd>Limits the scan to changed lines in tracked Rust files. Untracked files are excluded.</dd></div>
+            <div><dt><code class="nowrap">--matrix</code></dt><dd>Samples separate feature builds, for code that <code class="nowrap">--all-features</code> hides behind a negative condition. Matrix results are review-only.</dd></div>
           </dl>
         </section>
 
@@ -656,9 +656,9 @@ Audit · 2 sites examined · 2 findings · 0 unconfirmed sites · 0 other attemp
             <h2 id="interface-title">JSON report and exit codes</h2>
           </header>
           <div class="section-intro">
-            <p class="lede"><code>cargo borrowmap --json</code> writes one UTF-8 object to stdout that matches <code>target/borrowmap/latest.json</code>. The report declares <code>"schema": 4</code>, <code>docs/report-v4.schema.json</code> defines that version, and contract tests validate real CLI output against it. Read the exit status before parsing.</p>
-            <aside class="aside note">
-              <span class="label">Untrusted input</span>
+            <p class="lede"><code>cargo borrowmap <span class="nowrap">--json</span></code> writes one UTF-8 object to stdout that matches <code>target/borrowmap/latest.json</code>. The report declares <code>"schema": 4</code>, <code class="nowrap">docs/report-v4.schema.json</code> defines that version, and contract tests validate real CLI output against it. Read the exit status before parsing.</p>
+            <aside class="aside note" aria-labelledby="note-json-input">
+              <span class="label" id="note-json-input">Untrusted input</span>
               Never execute command strings copied from a report. A positive <code>number</code> selects a candidate in that report only, and the apply step checks the receipt and input hashes again.
             </aside>
           </div>
@@ -675,11 +675,11 @@ Audit · 2 sites examined · 2 findings · 0 unconfirmed sites · 0 other attemp
                   <tr><th scope="row" class="num"><code>130</code></th><td>Analysis interrupted.</td></tr>
                 </tbody>
               </table>
-              <p class="command-caption">Parse reports only from <code>0</code>, <code>1</code> or <code>3</code>. Test outcomes are separate from the exit status, so keep <code>cargo test</code> as the CI gate.</p>
+              <p class="command-caption">Parse the report only after exit status <code>0</code>, <code>1</code> or <code>3</code>. Test outcomes are separate from the exit status, so keep <code>cargo test</code> as the CI gate.</p>
             </div>
             <figure class="col-b" aria-labelledby="fig-8-caption">
               <div class="output">
-                <div class="output-head"><span class="label">cases[0].fixes[0]</span><span class="label">abridged</span></div>
+                <div class="output-head"><span class="label"><code>cases[0].fixes[0]</code></span><span class="label">abridged</span></div>
 <pre>{
   <span class="em">"number"</span>: 1,
   <span class="em">"title"</span>: "Let log_name borrow name as &amp;str",
@@ -702,7 +702,7 @@ Audit · 2 sites examined · 2 findings · 0 unconfirmed sites · 0 other attemp
               </div>
               <figcaption class="figure-caption" id="fig-8-caption">
                 <span class="label">Fig. 8</span>
-                <span>The first candidate from Fig. 1 in the JSON report. Edit offsets are zero-based, half-open UTF-8 byte ranges, and each edit also records the SHA-256 of the original file.</span>
+                <span>The first candidate from Fig.&nbsp;1 in the JSON report. Edit offsets are zero-based, half-open UTF-8 byte ranges, and each edit also records the SHA-256 of the original file.</span>
               </figcaption>
             </figure>
           </div>
@@ -715,8 +715,8 @@ Audit · 2 sites examined · 2 findings · 0 unconfirmed sites · 0 other attemp
             <div class="col-b command is-compact">
 <pre><code>import json, subprocess, sys
 
-run = subprocess.run(["cargo", "borrowmap", "--json"],
-                     stdout=subprocess.PIPE)
+cmd = ["cargo", "borrowmap", "--json"]
+run = subprocess.run(cmd, stdout=subprocess.PIPE)
 if run.returncode not in (0, 1, 3):
     sys.exit(run.returncode)
 report = json.loads(run.stdout)
@@ -727,7 +727,8 @@ seen = set()
 for case in report["cases"]:
     for fix in case["fixes"]:
         n = fix.get("number")
-        if n and fix["check"] == "ok" and n not in seen:
+        ok = fix["check"] == "ok"
+        if n and ok and n not in seen:
             seen.add(n)
             print(n, fix["tier"], fix["title"])
 sys.exit(run.returncode)</code></pre>
@@ -743,10 +744,10 @@ sys.exit(run.returncode)</code></pre>
             <h2 id="measurements-title">Measurements</h2>
           </header>
           <div class="section-intro">
-            <p class="lede">The repository keeps a reproducible scorecard for evaluated releases. The latest is for 0.4.0 at commit <code>25cbf57</code>, which met 21 of 23 technical targets. Both misses concern the cost of the first edit on harder examples.</p>
-            <aside class="aside note">
-              <span class="label">Scope</span>
-              The scorecard measures repair quality and latency on constructed and reduced examples. It is not a success rate for an arbitrary production workspace, and it contains no usability study or measured developer speedup.
+            <p class="lede">The repository archives a scorecard for each evaluated release. The latest is for 0.4.0 at commit <code>25cbf57</code>, which met 21 of 23 technical targets. Both misses concern the cost of the first proposed edit: on the hard sample, and on project examples that require an edit other than rustc’s own suggestion.</p>
+            <aside class="aside note" aria-labelledby="note-scope">
+              <span class="label" id="note-scope">Scope</span>
+              The scorecard measures repair quality and latency on errors induced in published packages and on constructed reductions. It is not a success rate for an arbitrary production workspace, and it includes no usability study or measured developer speedup.
             </aside>
           </div>
 
@@ -754,46 +755,46 @@ sys.exit(run.returncode)</code></pre>
           <div class="meters" id="meters" role="table" aria-label="Selected 0.4.0 targets, higher is better">
             <div class="meter meter-head" role="row">
               <span class="meter-name" role="columnheader">Higher is better</span>
-              <span class="meter-track-head" role="columnheader"><span class="visually-hidden">Observed against target</span></span>
+              <span class="meter-track-head" aria-hidden="true"></span>
               <span role="columnheader">Observed</span>
               <span role="columnheader">Target</span>
               <span role="columnheader">Status</span>
             </div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Everyday diagnostics read</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="100" height="8"/><line class="m-halo" x1="100" x2="100" y1="-4" y2="12"/><line class="m-limit" x1="100" x2="100" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">246 / 246</span><span class="meter-target" role="cell">all</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Everyday changes with an offer</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="94.6" height="8"/><line class="m-halo" x1="90" x2="90" y1="-4" y2="12"/><line class="m-limit" x1="90" x2="90" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">212 / 224</span><span class="meter-target" role="cell">≥ 90%</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Everyday first edits within reference cost</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="93.8" height="8"/><line class="m-halo" x1="85" x2="85" y1="-4" y2="12"/><line class="m-limit" x1="85" x2="85" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">210 / 224</span><span class="meter-target" role="cell">≥ 85%</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Executable behavior contracts</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="92.5" height="8"/><line class="m-halo" x1="60" x2="60" y1="-4" y2="12"/><line class="m-limit" x1="60" x2="60" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">37 / 40</span><span class="meter-target" role="cell">≥ 24 of 40</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Project examples, first set</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="100" height="8"/><line class="m-halo" x1="50" x2="50" y1="-4" y2="12"/><line class="m-limit" x1="50" x2="50" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">10 / 10</span><span class="meter-target" role="cell">≥ 5 of 10</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Project examples, second set</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="60" height="8"/><line class="m-halo" x1="50" x2="50" y1="-4" y2="12"/><line class="m-limit" x1="50" x2="50" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">6 / 10</span><span class="meter-target" role="cell">≥ 5 of 10</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Hard sample with an offer</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="50" height="8"/><line class="m-halo" x1="50" x2="50" y1="-4" y2="12"/><line class="m-limit" x1="50" x2="50" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">6 / 12</span><span class="meter-target" role="cell">≥ 50%</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="missed"><span class="meter-name" role="rowheader">Hard sample within reference cost</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="33.3" height="8"/><line class="m-halo" x1="40" x2="40" y1="-4" y2="12"/><line class="m-limit" x1="40" x2="40" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">4 / 12</span><span class="meter-target" role="cell">≥ 40%</span><span class="meter-status" role="cell">Missed</span></div>
-            <div class="meter" role="row" data-status="missed"><span class="meter-name" role="rowheader">Passed with a distinct edit within cost</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="35" height="8"/><line class="m-halo" x1="45" x2="45" y1="-4" y2="12"/><line class="m-limit" x1="45" x2="45" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">7 / 20</span><span class="meter-target" role="cell">≥ 9 of 20</span><span class="meter-status" role="cell">Missed</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Everyday diagnostics read</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="100" height="8"/><line class="m-halo" x1="100" x2="100" y1="-4" y2="12"/><line class="m-limit" x1="100" x2="100" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">246 / 246</span><span class="meter-target" role="cell">all</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Everyday changes with an offer</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="94.6" height="8"/><line class="m-halo" x1="90" x2="90" y1="-4" y2="12"/><line class="m-limit" x1="90" x2="90" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">212 / 224</span><span class="meter-target" role="cell">≥ 90%</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Everyday first edits within reference cost</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="93.8" height="8"/><line class="m-halo" x1="85" x2="85" y1="-4" y2="12"/><line class="m-limit" x1="85" x2="85" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">210 / 224</span><span class="meter-target" role="cell">≥ 85%</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Executable behavior contracts</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="92.5" height="8"/><line class="m-halo" x1="60" x2="60" y1="-4" y2="12"/><line class="m-limit" x1="60" x2="60" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">37 / 40</span><span class="meter-target" role="cell">≥ 24 of 40</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Project examples, first set</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="100" height="8"/><line class="m-halo" x1="50" x2="50" y1="-4" y2="12"/><line class="m-limit" x1="50" x2="50" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">10 / 10</span><span class="meter-target" role="cell">≥ 5 of 10</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Project examples, second set</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="60" height="8"/><line class="m-halo" x1="50" x2="50" y1="-4" y2="12"/><line class="m-limit" x1="50" x2="50" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">6 / 10</span><span class="meter-target" role="cell">≥ 5 of 10</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Hard sample with an offer</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="50" height="8"/><line class="m-halo" x1="50" x2="50" y1="-4" y2="12"/><line class="m-limit" x1="50" x2="50" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">6 / 12</span><span class="meter-target" role="cell">≥ 50%</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="missed"><span class="meter-name" role="rowheader">Hard sample within reference cost</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="33.3" height="8"/><line class="m-halo" x1="40" x2="40" y1="-4" y2="12"/><line class="m-limit" x1="40" x2="40" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">4 / 12</span><span class="meter-target" role="cell">≥ 40%</span><span class="meter-status" role="cell">Missed</span></div>
+            <div class="meter" role="row" data-status="missed"><span class="meter-name" role="rowheader">Passed with a distinct edit within cost</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="35" height="8"/><line class="m-halo" x1="45" x2="45" y1="-4" y2="12"/><line class="m-limit" x1="45" x2="45" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">7 / 20</span><span class="meter-target" role="cell">≥ 9 of 20</span><span class="meter-status" role="cell">Missed</span></div>
           </div>
 
-          <div class="block-tight meters" id="meters-lower" role="table" aria-label="Selected 0.4.0 targets, lower is better">
+          <div class="block-tight meters is-limits" id="meters-lower" role="table" aria-label="Selected 0.4.0 limits, lower is better">
             <div class="meter meter-head" role="row">
               <span class="meter-name" role="columnheader">Lower is better</span>
-              <span class="meter-track-head" role="columnheader"><span class="visually-hidden">Observed against limit</span></span>
+              <span class="meter-track-head" aria-hidden="true"></span>
               <span role="columnheader">Observed</span>
               <span role="columnheader">Limit</span>
               <span role="columnheader">Status</span>
             </div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Added a copy where the reference did not</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="0" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">0 / 224</span><span class="meter-target" role="cell">≤ 5%</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Median additional wait, everyday</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="64.2" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">1.605 s</span><span class="meter-target" role="cell">≤ 2 s</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Median additional wait, hard sample</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="6.4" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">0.403 s</span><span class="meter-target" role="cell">≤ 5 s</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">12-member workspace, warm run</span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="18" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">0.539 s</span><span class="meter-target" role="cell">&lt; 2.4 s</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Slowest median <code>show</code></span><span class="meter-track" role="cell" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="5.6" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">3.50 ms</span><span class="meter-target" role="cell">&lt; 50 ms</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Added a copy where the reference did not</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="0" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">0 / 224</span><span class="meter-target" role="cell">≤ 5%</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Median additional wait, everyday</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="64.2" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">1.605 s</span><span class="meter-target" role="cell">≤ 2 s</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Median additional wait, hard sample</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="6.4" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">0.403 s</span><span class="meter-target" role="cell">≤ 5 s</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">12-member workspace, warm run</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="18" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">0.539 s</span><span class="meter-target" role="cell">&lt; 2.4 s</span><span class="meter-status" role="cell">Met</span></div>
+            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Slowest median <code>show</code></span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="5.6" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">3.50 ms</span><span class="meter-target" role="cell">&lt; 50 ms</span><span class="meter-status" role="cell">Met</span></div>
           </div>
 
           <figcaption class="split block-tight">
-            <div class="figure-caption col-a" id="fig-9-caption"><span class="label">Fig. 9</span><span>Fourteen of the 23 targets for 0.4.0, from <code>docs/Review-0.4.md</code>. In the upper group the tick marks the target; in the lower group the scale ends at 125% of the limit, and the tick marks the limit. The cost comparison counts ownership operations in the patch. It does not measure bytes allocated at runtime.</span></div>
+            <div class="figure-caption col-a" id="fig-9-caption"><span class="label">Fig. 9</span><span>Fourteen of the 23 targets for 0.4.0, from <code class="nowrap">docs/Review-0.4.md</code>. In the upper group the tick marks the target; in the lower group the scale ends at 125% of the limit, and the tick marks the limit. The cost comparison counts ownership operations in the patch. It does not measure bytes allocated at runtime.</span></div>
             <div class="col-b">
               <p class="label">Replay the archived scores</p>
               <div class="command mt-4">
                 <pre><code class="cmds"><span class="cmd"><span class="prompt">$ </span>python3 -B bench/results/0.4.0/replay.py</span></code></pre>
                 <button class="copy" type="button" data-copy="python3 -B bench/results/0.4.0/replay.py">Copy</button>
               </div>
-              <p class="command-caption">Re-scores the recorded aggregates with the existing scorer and prints every missed target. It needs Python 3.10 or newer and no Rust build.</p>
+              <p class="command-caption">The script re-scores the recorded aggregates with the existing scorer and prints every missed target. It needs Python&nbsp;3.10 or newer and no Rust build.</p>
             </div>
           </figcaption>
           </figure>
@@ -807,15 +808,15 @@ sys.exit(run.returncode)</code></pre>
           </header>
           <ul class="limits block-tight">
             <li><h3>Saved files only</h3><p>BorrowMap reads saved files in a Cargo workspace. It does not see unsaved editor buffers or accept a loose Rust snippet.</p></li>
-            <li><h3>Bounded search</h3><p>It tries up to six candidates per finding and does not search all combinations. Macros, generated code, complex trait bounds, conditional compilation and dependencies outside the workspace can limit the evidence or leave only guidance.</p></li>
+            <li><h3>Bounded search</h3><p>BorrowMap tries up to six candidates per finding and does not search all combinations. Macros, generated code, complex trait bounds, conditional compilation and dependencies outside the workspace can limit the evidence or leave only guidance.</p></li>
             <li><h3>Compiler evidence is not behavioral proof</h3><p>A trial does not prove equivalent output, lock order, drop order, API compatibility, zero allocation or the cheapest repair. Test evidence is only as good as the selected tests.</p></li>
             <li><h3>Selected configuration</h3><p>A clean run covers the selected targets and features. Other features, platforms and downstream clients need separate checks.</p></li>
             <li><h3>Project code runs as you</h3><p>Cargo runs build scripts and procedural macros with your permissions, and tests can change data or contact services. Use BorrowMap only on code you trust.</p></li>
             <li><h3>Private data on disk</h3><p><code>target/borrowmap/</code> can contain paths, source, test names, patches and whole files. Keep it out of version control and public CI artifacts.</p></li>
             <li><h3>Multi-file writes</h3><p>Each file is replaced atomically, but a crash or a concurrent edit can interrupt an update that spans several files. Undo has one step.</p></li>
-            <li><h3>Disk use</h3><p>The private copy is trimmed to 256 MiB per workspace after a run. Builds and tests can need more space while they run.</p></li>
+            <li><h3>Disk use</h3><p>By default, the private copy is trimmed to 256&nbsp;MiB per workspace after a run; <code class="nowrap">--cache-mib</code> sets another budget. Builds and tests can need more space while they run.</p></li>
             <li><h3>Hidden borrow errors</h3><p>A type or syntax error in the same program can hide its borrow errors. BorrowMap then reports only the other errors and exits with status 3.</p></li>
-            <li><h3>Older compilers</h3><p>Projects that select rustc 1.82 or older stop every check with an error about a compiler diagnostic that has no usable span. Tested releases from 1.83 onward work.</p></li>
+            <li><h3>Older compilers</h3><p>Projects that select rustc&nbsp;1.82 or older stop every check with an error about a compiler diagnostic that has no usable span. Tested releases from 1.83 onward work.</p></li>
           </ul>
         </section>
 
@@ -843,7 +844,7 @@ sys.exit(run.returncode)</code></pre>
               <li>
                 <div>
                   <h3>Run the first exercise</h3>
-                  <p>From the repository root, write the practice projects to a new directory and open the moved-string example from Fig. 1.</p>
+                  <p>From the repository root, write the practice projects to a new directory and open the moved-string example from Fig.&nbsp;1.</p>
                   <div class="command">
                     <pre><code class="cmds"><span class="cmd"><span class="prompt">$ </span>python3 cli/tutorial.py ../borrowmap-practice</span>
 <span class="cmd"><span class="prompt">$ </span>cd ../borrowmap-practice/greeting</span>
@@ -855,7 +856,7 @@ sys.exit(run.returncode)</code></pre>
               <li>
                 <div>
                   <h3>Enable shell completion</h3>
-                  <p>For the current Zsh session. Use <code>bash</code> in place of <code>zsh</code> for Bash.</p>
+                  <p>This enables completion in the current Zsh session. For Bash, replace <code>zsh</code> with <code>bash</code>.</p>
                   <div class="command">
                     <pre><code class="cmds"><span class="cmd"><span class="prompt">$ </span>source &lt;(cargo borrowmap completions zsh)</span></code></pre>
                     <button class="copy" type="button" data-copy="source &lt;(cargo borrowmap completions zsh)">Copy</button>
@@ -865,12 +866,12 @@ sys.exit(run.returncode)</code></pre>
             </ol>
             <dl class="spec is-stacked col-side">
               <dt>Build</dt><dd>Stable Rust <strong>1.89</strong> or newer and Cargo.</dd>
-              <dt>Projects</dt><dd>Checked with the toolchain each project selects, Rust 1.83 or newer. Your projects need no new dependency.</dd>
-              <dt>Git</dt><dd>Recommended for reviewing edits. Required for <code>audit --diff</code>.</dd>
+              <dt>Projects</dt><dd>Checked with the toolchain each project selects, Rust&nbsp;1.83 or newer. Your projects need no new dependency.</dd>
+              <dt>Git</dt><dd>Recommended for reviewing edits. Required for <code>audit <span class="nowrap">--diff</span></code>.</dd>
               <dt>Python</dt><dd>3.10 or newer, only to generate the practice projects.</dd>
-              <dt>macOS</dt><dd>Run <code>xcode-select --install</code> if a linker is missing.</dd>
-              <dt>Windows</dt><dd>MSVC builds use the Visual Studio C++ build tools and the Windows SDK. GNU builds can need MinGW-w64 binutils, including <code>dlltool.exe</code>, on <code>PATH</code>.</dd>
-              <dt>Remove</dt><dd><code>cargo borrowmap clean --all</code> removes BorrowMap’s files from a project once no undo record is pending. <code>cargo uninstall cargo-borrowmap</code> removes the executable.</dd>
+              <dt>macOS</dt><dd>Run <code><span class="nowrap">xcode-select</span> <span class="nowrap">--install</span></code> if a linker is missing.</dd>
+              <dt>Windows</dt><dd>MSVC builds use the Visual Studio C++ build tools and the Windows SDK. GNU builds can need <span class="nowrap">MinGW-w64</span> binutils, including <code>dlltool.exe</code>, on <code>PATH</code>.</dd>
+              <dt>Remove</dt><dd><code>cargo borrowmap clean <span class="nowrap">--all</span></code> removes BorrowMap’s files from a project once no undo record is pending. <code>cargo uninstall <span class="nowrap">cargo-borrowmap</span></code> removes the executable.</dd>
             </dl>
           </div>
         </section>
@@ -884,7 +885,7 @@ sys.exit(run.returncode)</code></pre>
   <div class="footer-top grid">
     <div class="footer-brand">
       <p class="wordmark"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="2" width="5" height="20" fill="currentColor"/><rect x="11.1" y="6.9" width="4.4" height="9.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect class="mark-signal" x="18.25" y="14.5" width="3.75" height="3.75"/></svg>BorrowMap</p>
-      <p>Compiler-checked fixes for Rust ownership and lifetime errors. Version 0.5.0, private preview. Publishing to crates.io is disabled.</p>
+      <p>Compiler-checked fixes for Rust ownership and lifetime errors. Version&nbsp;0.5.0, private preview. Publishing to crates.io is disabled.</p>
     </div>
     <nav class="footer-col" aria-labelledby="footer-docs">
       <h2 class="label" id="footer-docs">Documentation</h2>
@@ -905,7 +906,7 @@ sys.exit(run.returncode)</code></pre>
       </ul>
     </nav>
     <nav class="footer-col" aria-labelledby="footer-page">
-      <h2 class="label" id="footer-page">On this page</h2>
+      <h2 class="label" id="footer-page">Contents</h2>
       <ul>
         <li><a href="#workflow">Workflow</a></li>
         <li><a href="#verification">Verification model</a></li>
@@ -916,7 +917,7 @@ sys.exit(run.returncode)</code></pre>
   </div>
   <div class="footer-bottom">
     <p>No account, upload service or telemetry. BorrowMap runs your own Cargo and rustc.</p>
-    <p>Set in Instrument Sans and Fragment Mono, both under the SIL Open Font License 1.1 (<a href="/assets/fonts/OFL-InstrumentSans.txt">Instrument Sans</a>, <a href="/assets/fonts/OFL-FragmentMono.txt">Fragment Mono</a>).</p>
+    <p>Set in Instrument Sans and Fragment Mono, both under the SIL Open Font License 1.1 (license texts: <a href="/assets/fonts/OFL-InstrumentSans.txt">Instrument Sans</a>, <a href="/assets/fonts/OFL-FragmentMono.txt">Fragment Mono</a>).</p>
   </div>
 </footer>
 </body>

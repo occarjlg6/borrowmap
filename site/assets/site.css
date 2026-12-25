@@ -63,6 +63,7 @@
     --signal: #ff4f1a;
     --signal-ink: #b5330a;
     --signal-wash: rgb(255 79 26 / 0.12);
+    --focus: #b5330a;
     --invert-paper: #121211;
     --invert-ink: #f2f1ec;
 
@@ -143,6 +144,7 @@
       --signal: #ff5a26;
       --signal-ink: #ff7a50;
       --signal-wash: rgb(255 90 38 / 0.16);
+      --focus: #ff5a26;
       --invert-paper: #edebe5;
       --invert-ink: #0e0e0d;
     }
@@ -160,6 +162,7 @@
     --signal: #ff5a26;
     --signal-ink: #ff7a50;
     --signal-wash: rgb(255 90 38 / 0.16);
+    --focus: #ff5a26;
     --invert-paper: #edebe5;
     --invert-ink: #0e0e0d;
     color-scheme: dark;
@@ -280,7 +283,7 @@
     text-decoration-color: currentColor;
   }
   :focus-visible {
-    outline: 2px solid var(--signal);
+    outline: 2px solid var(--focus);
     outline-offset: 3px;
     border-radius: 1px;
   }
@@ -433,12 +436,12 @@
     display: none;
   }
 
-  @media (max-width: 63.99rem) {
+  @media (max-width: 71.99rem) {
     .nav .nav-wide {
       display: none;
     }
   }
-  @media (max-width: 47.99rem) {
+  @media (max-width: 63.99rem) {
     .masthead .page {
       gap: var(--s-4);
     }
@@ -470,6 +473,8 @@
       font-size: var(--text-md);
       border-top: var(--hairline) solid var(--rule-soft);
     }
+  }
+  @media (max-width: 47.99rem) {
     .masthead .button {
       display: none;
     }
@@ -539,7 +544,7 @@
     grid-template-columns: subgrid;
     min-width: 0;
   }
-  @media (max-width: 71.99rem) {
+  @media (max-width: 84.99rem) {
     .rail {
       display: none;
     }
@@ -601,9 +606,6 @@
     user-select: none;
     -webkit-user-select: none;
   }
-  .command .comment {
-    color: var(--ink-3);
-  }
   .copy {
     flex: none;
     margin: var(--s-3) var(--s-3) 0 0;
@@ -645,6 +647,13 @@
     line-height: 1.62;
     color: var(--ink-2);
     min-width: max-content;
+  }
+  /* Full-width terminal output scales down a little before it scrolls. */
+  .output.is-wide {
+    container-type: inline-size;
+  }
+  .output.is-wide pre {
+    font-size: clamp(0.8125rem, 1.44cqi, 0.875rem);
   }
   .output .em {
     color: var(--ink);
@@ -799,6 +808,88 @@
     color: var(--ink);
     padding-top: 0.12rem;
   }
+
+  /* Shell commands wrap with a hanging indent instead of scrolling under the copy button. */
+  .command code.cmds {
+    display: block;
+    white-space: normal;
+  }
+  .command .cmd {
+    display: block;
+    padding-left: 2ch;
+    text-indent: -2ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  @media (min-width: 48rem) {
+    :not(pre) > code {
+      white-space: nowrap;
+    }
+  }
+  .pick code,
+  .table thead code {
+    background: none;
+    padding: 0;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* A spec sheet for a narrow column: term above description. */
+  .spec.is-stacked {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spec.is-stacked dt {
+    padding-bottom: 0;
+  }
+  .spec.is-stacked dd {
+    border-top: 0;
+    padding-top: var(--s-2);
+  }
+
+  @media (max-width: 47.99rem) {
+    /* Commands: the copy button takes its own row so a line can use the full width. */
+    .command {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .command .copy {
+      grid-row: 1;
+      justify-self: end;
+      margin: var(--s-2) var(--s-2) 0 0;
+    }
+    .command pre {
+      padding: 0 var(--s-4) var(--s-4);
+    }
+    .command.is-compact pre {
+      padding: 0 var(--s-4) var(--s-3);
+    }
+
+    /* Two-column tables become one record per row. */
+    .table.is-stack thead {
+      display: none;
+    }
+    .table.is-stack tr {
+      display: grid;
+      gap: var(--s-2);
+      padding-block: var(--s-3);
+      border-bottom: var(--hairline) solid var(--rule);
+    }
+    .table.is-stack th,
+    .table.is-stack td {
+      padding: 0;
+      border: 0;
+    }
+    .table.is-stack td code {
+      white-space: normal;
+    }
+
+    .meter-target,
+    .meter-value {
+      white-space: nowrap;
+    }
+  }
 }
 
 /* ---------------------------------------------------------------- figures */
@@ -895,6 +986,7 @@
     grid-template-columns: max-content var(--map-lanes, calc(var(--lane) * 3 + 0.75rem)) minmax(0, 1fr);
     column-gap: var(--s-5);
     align-items: start;
+    --map-lanes: calc(var(--lane) * 3 + 1rem);
   }
   .map-file {
     grid-column: 1 / -1;
@@ -915,6 +1007,7 @@
     color: var(--ink-3);
     white-space: nowrap;
     transition: opacity var(--dur-2) linear;
+    left: calc(var(--lane) * var(--x, 0) + var(--lane) / 2);
   }
   .map-lane-names span:empty {
     opacity: 0;
@@ -926,6 +1019,7 @@
     font-family: var(--font-mono);
     font-size: var(--text-code);
     min-width: 29ch;
+    width: calc(2.25ch + 1.5ch + 35ch);
   }
   .map-line {
     position: absolute;
@@ -950,9 +1044,6 @@
   .map-line .mk {
     color: var(--ink);
     text-align: center;
-  }
-  .map-line.is-muted .src {
-    color: var(--ink-3);
   }
   .map-line .ins {
     background: var(--ink);
@@ -1180,6 +1271,9 @@
   .verdict .output pre {
     padding: var(--s-3) var(--s-4);
     font-size: var(--text-xs);
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
   }
   .verdict .output-head {
     padding: var(--s-2) var(--s-4);
@@ -1236,9 +1330,6 @@
     color: var(--paper);
     padding-inline: 0.5ch;
     margin-left: -0.5ch;
-  }
-  .screen .callout {
-    position: relative;
   }
   .screen .pin {
     display: inline-grid;
@@ -1406,7 +1497,7 @@
     }
   }
 
-  /* Fig. 4: edit classes */
+  /* Fig. 5: edit classes */
   .classes {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1480,11 +1571,6 @@
     background: none;
     color: var(--ink-3);
   }
-  .classes-scale {
-    display: flex;
-    justify-content: space-between;
-    margin-top: var(--s-3);
-  }
   @media (max-width: 63.99rem) {
     .classes {
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1532,7 +1618,7 @@
     }
   }
 
-  /* Fig. 5: storage schematic */
+  /* Fig. 4: storage schematic. The wide drawing would set its text below 9 px on tablets. */
   .schematic svg {
     width: 100%;
     height: auto;
@@ -1545,7 +1631,7 @@
     display: none;
     max-width: 22rem;
   }
-  @media (max-width: 47.99rem) {
+  @media (max-width: 63.99rem) {
     .schematic .wide {
       display: none;
     }
@@ -1572,11 +1658,6 @@
     fill: none;
     stroke: var(--ink);
     stroke-width: 1.25;
-  }
-  .schematic .wire-soft {
-    fill: none;
-    stroke: var(--ink-3);
-    stroke-width: 1;
   }
   .schematic .arrow {
     fill: var(--ink);
@@ -1721,7 +1802,8 @@
       row-gap: var(--s-2);
     }
     .meter-name {
-      grid-column: 1 / -1;
+      grid-column: 1 / span 2;
+      grid-row: 1;
     }
     .meter-track {
       grid-column: 1;
@@ -1737,14 +1819,224 @@
       content: "Target ";
       color: var(--ink-3);
     }
+    .meters.is-limits .meter-target::before {
+      content: "Limit ";
+    }
     .meter-status {
       grid-column: 1 / -1;
       grid-row: 1;
       justify-self: end;
     }
-    .meter-name {
-      grid-row: 1;
-      grid-column: 1 / span 2;
+  }
+
+  /* Data-attribute geometry */
+  .mark-signal {
+    fill: var(--signal);
+  }
+
+  [data-x="0"] { --x: 0; }
+  [data-x="1"] { --x: 1; }
+  [data-x="2"] { --x: 2; }
+  [data-a="1"] { --a: 1; }
+  [data-a="2"] { --a: 2; }
+  [data-a="3"] { --a: 3; }
+  [data-a="4"] { --a: 4; }
+  [data-a="5"] { --a: 5; }
+  [data-a="6"] { --a: 6; }
+  [data-a="7"] { --a: 7; }
+  [data-a="8"] { --a: 8; }
+  [data-a="9"] { --a: 9; }
+  [data-b="1"] { --b: 1; }
+  [data-b="2"] { --b: 2; }
+  [data-b="3"] { --b: 3; }
+  [data-b="4"] { --b: 4; }
+  [data-b="5"] { --b: 5; }
+  [data-b="6"] { --b: 6; }
+  [data-b="7"] { --b: 7; }
+  [data-b="8"] { --b: 8; }
+  [data-b="9"] { --b: 9; }
+  [data-pos="0"] { --pos: 0; }
+  [data-pos="1"] { --pos: 1; }
+  [data-pos="2"] { --pos: 2; }
+  [data-pos="3"] { --pos: 3; }
+  [data-pos="4"] { --pos: 4; }
+  [data-pos="5"] { --pos: 5; }
+  [data-pos="6"] { --pos: 6; }
+  [data-pos="7"] { --pos: 7; }
+  [data-pos="8"] { --pos: 8; }
+  .map-rows i[data-r="0"] { --r: 0; }
+  .map-rows i[data-r="1"] { --r: 1; }
+  .map-rows i[data-r="2"] { --r: 2; }
+  .map-rows i[data-r="3"] { --r: 3; }
+  .map-rows i[data-r="4"] { --r: 4; }
+  .map-rows i[data-r="5"] { --r: 5; }
+  .map-rows i[data-r="6"] { --r: 6; }
+  .map-rows i[data-r="7"] { --r: 7; }
+  .map-rows i[data-r="8"] { --r: 8; }
+
+  /* A bar spans from the middle of row a to the middle of row b. */
+  .lane-probe {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: var(--lane);
+    height: 0;
+    visibility: hidden;
+  }
+  .bar[data-kind="own"],
+  .bar[data-kind="ghost"],
+  .bar[data-kind="shared"] {
+    transition: top var(--dur-3) var(--ease-in-out), height var(--dur-3) var(--ease-in-out),
+      opacity var(--dur-2) linear, width var(--dur-2) var(--ease-out),
+      background-color var(--dur-2) linear;
+  }
+  .verdict .output-head .is-error {
+    color: var(--signal-ink);
+  }
+  html:not(.js) .tab:not([aria-selected="true"]) {
+    display: none;
+  }
+
+  /* Figures inside documentation sections share the section grid. */
+  .section > figure {
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+  .section > figure > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  /* Fig. 2 rows */
+  .screen-grid .line,
+  .screen-grid .row {
+    min-height: 1.65em;
+  }
+
+  /* Fig. 4 */
+  .schematic .save-label {
+    fill: var(--paper);
+  }
+
+  /* Inline code inside labels and compact UI keeps its case and drops the chip. */
+  .label code,
+  .spec dt code,
+  .tab code,
+  .map-notes code,
+  .flags dt code {
+    text-transform: none;
+    letter-spacing: 0;
+    background: none;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+  .map-notes code {
+    color: var(--ink);
+  }
+
+  /* Fig. 1: row rules run under lanes and notes as well as code. */
+  .map-lanes,
+  .map-notes {
+    background-image: repeating-linear-gradient(to bottom, var(--rule-soft) 0 1px, transparent 1px var(--row));
+    background-size: 100% calc(var(--row) * 8);
+    background-position: 0 var(--row);
+    background-repeat: no-repeat;
+  }
+  .verdict-kicker .is-error {
+    color: var(--signal-ink);
+  }
+
+  /* Command blocks that hold configuration or code, not one command. */
+  .command.is-compact pre {
+    font-size: 0.75rem;
+    padding: var(--s-3) var(--s-4);
+  }
+
+  /* Flags listed under a full-width figure */
+  .flags {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: var(--gutter);
+    border-top: var(--hairline) solid var(--rule);
+  }
+  .flags > div {
+    padding-top: var(--s-4);
+  }
+  .flags dt {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    color: var(--ink);
+  }
+  .flags dd {
+    margin-top: var(--s-2);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    color: var(--ink-2);
+  }
+  @media (max-width: 47.99rem) {
+    .flags {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--s-2);
+    }
+  }
+
+  /* Fig. 2 notes: a pin and one text box per item */
+  .screen-notes li > span {
+    min-width: 0;
+  }
+  .step-keys kbd {
+    font-size: 0.8em;
+  }
+
+  @media (max-width: 47.99rem) {
+    :root {
+      --lane: 1.5rem;
+    }
+    .map {
+      column-gap: var(--s-3);
+      overflow-x: auto;
+    }
+    .map-code {
+      font-size: 0.6875rem;
+      width: calc(2ch + 1ch + 35ch);
+    }
+    .map-line {
+      grid-template-columns: 2ch 1ch auto;
+    }
+  }
+
+  @media (max-width: 47.99rem) {
+    :root {
+      --lane: clamp(1.5rem, 7.2vw, 1.75rem);
+    }
+    .map {
+      --map-lanes: calc(var(--lane) * 3 + 0.25rem);
+      column-gap: 0.5rem;
+    }
+    .map-code {
+      font-size: clamp(0.5625rem, 2.65vw, 0.6875rem);
+    }
+    .map-file {
+      align-items: end;
+    }
+    .map-lane-names {
+      height: 2.6rem;
+    }
+    .map-lane-names span {
+      top: auto;
+      bottom: 0;
+      writing-mode: vertical-rl;
+      transform: translateX(-50%) rotate(180deg);
+    }
+    .plate-head {
+      mask-image: linear-gradient(to right, #000 82%, transparent);
+    }
+  }
+
+  @media (max-width: 47.99rem) {
+    .meter {
+      grid-template-columns: minmax(0, 1fr) auto auto;
     }
   }
 }
@@ -1797,13 +2089,15 @@
   .hero-figure {
     margin-top: clamp(4rem, 2rem + 6vw, 8rem);
   }
-  @media (max-width: 63.99rem) {
+  @media (max-width: 79.99rem) {
     .hero-meta p {
       grid-column: span 6;
     }
     .hero-meta p:nth-child(2n) {
       text-align: right;
     }
+  }
+  @media (max-width: 63.99rem) {
     .hero h1 {
       grid-column: 1 / -1;
     }
@@ -1957,6 +2251,12 @@
   .split > .col-side {
     grid-column: 8 / -1;
   }
+  .split.is-even-side > .col-wide {
+    grid-column: 1 / span 6;
+  }
+  .split.is-even-side > .col-side {
+    grid-column: 7 / -1;
+  }
   .h3 {
     font-size: var(--text-h3);
     line-height: 1.2;
@@ -1974,7 +2274,9 @@
     .split > .col-a,
     .split > .col-b,
     .split > .col-wide,
-    .split > .col-side {
+    .split > .col-side,
+    .split.is-even-side > .col-wide,
+    .split.is-even-side > .col-side {
       grid-column: 1 / -1;
     }
     .section-intro .aside {
@@ -2249,6 +2551,28 @@
     color: var(--ink-2);
     max-width: 34rem;
   }
+
+  @media (max-width: 47.99rem) {
+    .install-steps > li {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--s-3);
+    }
+  }
+
+  .lost .is-error {
+    color: var(--signal-ink);
+  }
+  .lost-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-5);
+  }
+  .lost-links .text-link {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
 }
 
 /* -------------------------------------------------------------- utilities */
@@ -2303,6 +2627,21 @@
     .meter[data-status="missed"] .m-fill {
       fill: Highlight;
     }
+    .m-bg {
+      forced-color-adjust: none;
+      fill: Canvas;
+      stroke: GrayText;
+      stroke-width: 1;
+      vector-effect: non-scaling-stroke;
+    }
+    .m-halo {
+      forced-color-adjust: none;
+      stroke: Canvas;
+    }
+    .tab::after {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
   }
   @media print {
     .masthead,
@@ -2314,349 +2653,69 @@
     .section {
       padding-top: var(--s-7);
     }
-  }
-}
-
-/* --------------------------------------------- data-attribute geometry */
-
-@layer figures {
-  .mark-signal {
-    fill: var(--signal);
-  }
-
-  [data-x="0"] { --x: 0; }
-  [data-x="1"] { --x: 1; }
-  [data-x="2"] { --x: 2; }
-  [data-a="1"] { --a: 1; }
-  [data-a="2"] { --a: 2; }
-  [data-a="3"] { --a: 3; }
-  [data-a="4"] { --a: 4; }
-  [data-a="5"] { --a: 5; }
-  [data-a="6"] { --a: 6; }
-  [data-a="7"] { --a: 7; }
-  [data-a="8"] { --a: 8; }
-  [data-a="9"] { --a: 9; }
-  [data-b="1"] { --b: 1; }
-  [data-b="2"] { --b: 2; }
-  [data-b="3"] { --b: 3; }
-  [data-b="4"] { --b: 4; }
-  [data-b="5"] { --b: 5; }
-  [data-b="6"] { --b: 6; }
-  [data-b="7"] { --b: 7; }
-  [data-b="8"] { --b: 8; }
-  [data-b="9"] { --b: 9; }
-  [data-pos="0"] { --pos: 0; }
-  [data-pos="1"] { --pos: 1; }
-  [data-pos="2"] { --pos: 2; }
-  [data-pos="3"] { --pos: 3; }
-  [data-pos="4"] { --pos: 4; }
-  [data-pos="5"] { --pos: 5; }
-  [data-pos="6"] { --pos: 6; }
-  [data-pos="7"] { --pos: 7; }
-  [data-pos="8"] { --pos: 8; }
-  .map-rows i[data-r="0"] { --r: 0; }
-  .map-rows i[data-r="1"] { --r: 1; }
-  .map-rows i[data-r="2"] { --r: 2; }
-  .map-rows i[data-r="3"] { --r: 3; }
-  .map-rows i[data-r="4"] { --r: 4; }
-  .map-rows i[data-r="5"] { --r: 5; }
-  .map-rows i[data-r="6"] { --r: 6; }
-  .map-rows i[data-r="7"] { --r: 7; }
-  .map-rows i[data-r="8"] { --r: 8; }
-
-  /* A bar spans from the middle of row a to the middle of row b. */
-  .map {
-    --map-lanes: calc(var(--lane) * 3 + 1rem);
-  }
-  .map-code {
-    width: calc(2.25ch + 1.5ch + 35ch);
-  }
-  .map-lane-names span {
-    left: calc(var(--lane) * var(--x, 0) + var(--lane) / 2);
-  }
-  .lane-probe {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: var(--lane);
-    height: 0;
-    visibility: hidden;
-  }
-  .bar[data-kind="own"],
-  .bar[data-kind="ghost"],
-  .bar[data-kind="shared"] {
-    transition: top var(--dur-3) var(--ease-in-out), height var(--dur-3) var(--ease-in-out),
-      opacity var(--dur-2) linear, width var(--dur-2) var(--ease-out),
-      background-color var(--dur-2) linear;
-  }
-  .verdict .output-head .is-error {
-    color: var(--signal-ink);
-  }
-  .verdict .output pre {
-    white-space: pre;
-  }
-  html:not(.js) .tab:not([aria-selected="true"]) {
-    display: none;
-  }
-
-  /* Figures inside documentation sections share the section grid. */
-  .section > figure {
-    display: grid;
-    grid-template-columns: subgrid;
-  }
-  .section > figure > * {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-
-  /* Fig. 2 rows */
-  .screen-grid .line,
-  .screen-grid .row {
-    min-height: 1.65em;
-  }
-
-  /* Fig. 4 */
-  .schematic .save-label {
-    fill: var(--paper);
-  }
-
-  /* Inline code inside labels and compact UI keeps its case and drops the chip. */
-  .label code,
-  .spec dt code,
-  .tab code,
-  .map-notes code,
-  .flags dt code {
-    text-transform: none;
-    letter-spacing: 0;
-    background: none;
-    padding: 0;
-    font-size: inherit;
-    color: inherit;
-  }
-  .map-notes code {
-    color: var(--ink);
-  }
-
-  /* Fig. 1: row rules run under lanes and notes as well as code. */
-  .map-lanes,
-  .map-notes {
-    background-image: repeating-linear-gradient(to bottom, var(--rule-soft) 0 1px, transparent 1px var(--row));
-    background-size: 100% calc(var(--row) * 8);
-    background-position: 0 var(--row);
-    background-repeat: no-repeat;
-  }
-  .verdict-kicker .is-error {
-    color: var(--signal-ink);
-  }
-
-  /* Command blocks that hold configuration or code, not one command. */
-  .command.is-compact pre {
-    font-size: 0.75rem;
-    padding: var(--s-3) var(--s-4);
-  }
-
-  /* Flags listed under a full-width figure */
-  .flags {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: var(--gutter);
-    border-top: var(--hairline) solid var(--rule);
-  }
-  .flags > div {
-    padding-top: var(--s-4);
-  }
-  .flags dt {
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    color: var(--ink);
-  }
-  .flags dd {
-    margin-top: var(--s-2);
-    font-size: var(--text-sm);
-    line-height: 1.5;
-    color: var(--ink-2);
-  }
-  @media (max-width: 47.99rem) {
-    .flags {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: var(--s-2);
+    /* Chrome can overlap grid items that break across pages, so print one column. */
+    .doc .grid,
+    .doc-body,
+    .section,
+    .section-head,
+    .section-intro,
+    .section > figure,
+    .split,
+    .definition {
+      display: block;
     }
-  }
-
-  /* Fig. 2 notes: a pin and one text box per item */
-  .screen-notes li > span {
-    min-width: 0;
-  }
-  .step-keys kbd {
-    font-size: 0.8em;
-  }
-
-  @media (max-width: 47.99rem) {
-    :root {
-      --lane: 1.5rem;
+    .section-head h2 {
+      margin-top: var(--s-2);
     }
-    .map {
-      column-gap: var(--s-3);
-      overflow-x: auto;
+    .section-intro > * + *,
+    .split > * + *,
+    .section > figure > * + *,
+    .definition > * + * {
+      margin-top: var(--s-6);
     }
-    .map-code {
-      font-size: 0.6875rem;
-      width: calc(2ch + 1ch + 35ch);
-    }
-    .map-line {
-      grid-template-columns: 2ch 1ch auto;
-    }
-  }
-}
-
-@layer components {
-  /* Shell commands wrap with a hanging indent instead of scrolling under the copy button. */
-  .command code.cmds {
-    display: block;
-    white-space: normal;
-  }
-  .command .cmd {
-    display: block;
-    padding-left: 2ch;
-    text-indent: -2ch;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  @media (min-width: 48rem) {
-    :not(pre) > code {
-      white-space: nowrap;
-    }
-  }
-  .pick code,
-  .table thead code {
-    background: none;
-    padding: 0;
-    text-transform: none;
-    letter-spacing: 0;
-    font-size: inherit;
-    color: inherit;
-  }
-}
-
-@layer components {
-  /* A spec sheet for a narrow column: term above description. */
-  .spec.is-stacked {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .spec.is-stacked dt {
-    padding-bottom: 0;
-  }
-  .spec.is-stacked dd {
-    border-top: 0;
-    padding-top: var(--s-2);
-  }
-}
-
-@layer components {
-  @media (max-width: 47.99rem) {
-    /* Commands: the copy button takes its own row so a line can use the full width. */
-    .command {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .command .copy {
-      grid-row: 1;
-      justify-self: end;
-      margin: var(--s-2) var(--s-2) 0 0;
-    }
-    .command pre {
-      padding: 0 var(--s-4) var(--s-4);
-    }
-    .command.is-compact pre {
-      padding: 0 var(--s-4) var(--s-3);
-    }
-
-    /* Two-column tables become one record per row. */
-    .table.is-stack thead {
-      display: none;
-    }
-    .table.is-stack tr {
-      display: grid;
-      gap: var(--s-2);
-      padding-block: var(--s-3);
-      border-bottom: var(--hairline) solid var(--rule);
-    }
-    .table.is-stack th,
-    .table.is-stack td {
-      padding: 0;
-      border: 0;
-    }
-    .table.is-stack td code {
-      white-space: normal;
-    }
-
-    .meter-target,
-    .meter-value {
-      white-space: nowrap;
-    }
-  }
-}
-
-@layer figures {
-  @media (max-width: 47.99rem) {
-    :root {
-      --lane: clamp(1.5rem, 7.2vw, 1.75rem);
-    }
-    .map {
-      --map-lanes: calc(var(--lane) * 3 + 0.25rem);
-      column-gap: 0.5rem;
-    }
-    .map-code {
-      font-size: clamp(0.5625rem, 2.65vw, 0.6875rem);
-    }
-    .map-file {
-      align-items: end;
-    }
-    .map-lane-names {
-      height: 2.6rem;
-    }
-    .map-lane-names span {
-      top: auto;
-      bottom: 0;
-      writing-mode: vertical-rl;
-      transform: translateX(-50%) rotate(180deg);
-    }
-    .plate-head {
-      mask-image: linear-gradient(to right, #000 82%, transparent);
-    }
-  }
-}
-
-@layer sections {
-  @media (max-width: 47.99rem) {
+    .map,
+    .output,
+    .screen,
+    .verdict,
+    .schematic svg,
+    .stage,
+    .step,
+    .class,
+    .meter,
+    .table tr,
+    .limits li,
     .install-steps > li {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: var(--s-3);
+      break-inside: avoid;
     }
-  }
-}
-
-@layer figures {
-  @media (max-width: 47.99rem) {
-    .meter {
-      grid-template-columns: minmax(0, 1fr) auto auto;
+    h2,
+    h3,
+    .section-head {
+      break-after: avoid;
     }
-  }
-}
-
-@layer sections {
-  .lost .is-error {
-    color: var(--signal-ink);
-  }
-  .lost-links {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-5);
-  }
-  .lost-links .text-link {
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.2em;
+    .meters .m-fill {
+      transform: none !important;
+      transition: none !important;
+    }
+    .output,
+    .screen,
+    .table-wrap,
+    .plate-head {
+      overflow: visible !important;
+    }
+    .output pre,
+    .screen-grid {
+      white-space: pre-wrap;
+      min-width: 0;
+    }
+    a[href^="http"]::after {
+      content: " (" attr(href) ")";
+      font-size: 0.8em;
+      color: var(--ink-3);
+      overflow-wrap: anywhere;
+    }
+    .footer a[href^="http"]::after,
+    .code-list a::after {
+      content: none;
+    }
   }
 }
