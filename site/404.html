@@ -5,29 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Page not found · BorrowMap</title>
 <meta name="robots" content="noindex">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f2f1ec" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e0e0d" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ecedee">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
-<link rel="preload" href="/assets/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
-<script src="/assets/theme.js"></script>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/vt323.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=2">
 </head>
 <body>
-<header class="masthead">
-  <div class="page">
-    <a class="brand" href="/">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="2" width="5" height="20" fill="currentColor"/><rect x="11.1" y="6.9" width="4.4" height="9.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect class="mark-signal" x="18.25" y="14.5" width="3.75" height="3.75"/></svg>
-      BorrowMap <span class="brand-version">0.5.0</span>
-    </a>
+<main class="lost">
+  <div class="device">
+    <span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span>
+    <div class="dev-bar">
+      <a class="brand" href="/"><span class="brand-led" aria-hidden="true"></span>borrowmap</a>
+      <span class="label">HTTP 404</span>
+    </div>
+    <div class="screen">
+      <div class="lcdbox">
+        <div class="lcd">
+          <h1 class="ln"><span class="r">404</span> · Page not found</h1>
+          <p class="ln"> </p>
+          <p class="ln">No page exists at this address.</p>
+        </div>
+      </div>
+    </div>
+    <p class="actions"><a class="btn btn-dark" href="/">Go to the home page</a></p>
   </div>
-</header>
-<main class="lost page">
-  <p class="label"><span class="is-error">error[404]</span>: no page at this path</p>
-  <h1 class="mt-5">Page not found</h1>
-  <p>The address does not match a page on this site. The documentation for every command and option is in the CLI reference.</p>
-  <p class="lost-links"><a class="button" href="/">Home</a> <a class="text-link" href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md">CLI reference</a></p>
 </main>
 </body>
 </html>

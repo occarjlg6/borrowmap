@@ -3,919 +3,598 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BorrowMap · Compiler-checked fixes for Rust ownership and lifetime errors</title>
-<meta name="description" content="BorrowMap is a Cargo subcommand for ownership, borrowing and lifetime errors. It compiles each candidate edit in a private copy of the workspace, reports what each working edit costs and keeps a one-step undo for every save.">
+<title>BorrowMap · Compiler-checked fixes for Rust ownership and borrowing errors</title>
+<meta name="description" content="BorrowMap is a Cargo subcommand for Rust ownership, borrowing and lifetime errors. It compiles every candidate edit in a private copy of your project, shows what each working edit costs and runs your tests before it saves.">
 <link rel="canonical" href="https://borrowmap.sh/">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f2f1ec" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e0e0d" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ecedee">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://borrowmap.sh/">
 <meta property="og:title" content="BorrowMap">
-<meta property="og:description" content="Compiler-checked fixes for Rust ownership and lifetime errors.">
-<meta property="og:image" content="https://borrowmap.sh/og.png">
+<meta property="og:description" content="Compiler-checked fixes for Rust ownership and borrowing errors.">
+<meta property="og:image" content="https://borrowmap.sh/og.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="BorrowMap: compiler-checked fixes for Rust ownership and lifetime errors.">
+<meta property="og:image:alt" content="The BorrowMap device showing fix 1 of 3 for a borrow of a moved value.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preload" href="/assets/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/assets/fonts/fragment-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
-<script src="/assets/theme.js"></script>
-<script src="/assets/site.js" defer></script>
+<link rel="preload" href="/assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/vt323.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/space-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=2">
+<script src="/assets/site.js?v=2" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="masthead" id="masthead">
-  <div class="page">
-    <a class="brand" href="/">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="2" width="5" height="20" fill="currentColor"/><rect x="11.1" y="6.9" width="4.4" height="9.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect class="mark-signal" x="18.25" y="14.5" width="3.75" height="3.75"/></svg>
-      BorrowMap <span class="brand-version">0.5.0</span>
-    </a>
-    <button class="icon-button menu-button" type="button" aria-expanded="false" aria-controls="site-nav" id="menu-button">
-      <span class="visually-hidden">Sections</span>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h12M2 8h12M2 11.5h12" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>
-    </button>
-    <nav class="nav" id="site-nav" aria-label="Sections">
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="/"><span class="brand-led" aria-hidden="true"></span>borrowmap</a>
+    <nav class="nav" aria-label="Sections">
       <ul>
-        <li><a href="#workflow">Workflow</a></li>
+        <li><a href="#candidates">Candidates</a></li>
         <li><a href="#verification">Verification</a></li>
-        <li class="nav-wide"><a href="#ranking">Ranking</a></li>
-        <li class="nav-wide"><a href="#tests">Tests</a></li>
-        <li><a href="#interface">JSON</a></li>
-        <li><a href="#measurements">Measurements</a></li>
-        <li><a href="#installation">Installation</a></li>
+        <li><a href="#specifications">Specifications</a></li>
+        <li><a href="#diagnostics">Diagnostics</a></li>
+        <li><a href="#report">JSON report</a></li>
+        <li><a href="#install">Install</a></li>
       </ul>
     </nav>
-    <div class="masthead-actions">
-      <button class="icon-button" type="button" id="theme-button" aria-label="Use dark theme">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 2.5h5.5v11H8z" fill="currentColor"/></svg>
-      </button>
-      <a class="button" href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md">Documentation</a>
-    </div>
   </div>
 </header>
 
 <main id="main">
 
-  <!-- Overview -->
-  <section class="hero page" aria-labelledby="title">
-    <div class="hero-meta grid">
-      <p class="label">Cargo subcommand</p>
-      <p class="label">0.5.0 · Private preview</p>
-      <p class="label">Builds with Rust&nbsp;1.89 or newer</p>
-      <p class="label">No account, uploads or telemetry</p>
+<section class="hero" aria-labelledby="title">
+  <div class="wrap hero-grid">
+
+    <div class="hero-intro">
+      <p class="kicker">Version 0.5.0 · private preview</p>
+      <h1 class="wordmark" id="title">borrowmap</h1>
+      <p class="lede">BorrowMap is a Cargo subcommand for Rust ownership and borrowing errors. It compiles candidate fixes in a private copy of your project and writes the fix you choose. The keys on the device replay a recorded session.</p>
+      <p class="actions">
+        <a class="btn btn-dark" href="#install">Install</a>
+        <a class="btn" href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md">CLI reference <span class="ext" aria-hidden="true">↗</span></a>
+      </p>
     </div>
 
-    <div class="grid">
-      <h1 id="title">Compiler-checked fixes for Rust ownership and lifetime errors.</h1>
-    </div>
-
-    <div class="hero-intro grid">
-      <p class="lede">BorrowMap is a Cargo subcommand for ownership, borrowing and lifetime errors. For each diagnostic, it generates candidate edits, compiles every candidate in a private copy of the workspace and reports what each edit costs. Your source files change only when you save. In the terminal, a save first compiles the selected edits together and runs your tests against them.</p>
-      <div class="hero-install">
-        <p class="label">Install from a checkout</p>
-        <div class="command">
-          <pre><code class="cmds"><span class="cmd"><span class="prompt">$ </span>git clone https://github.com/<wbr>occarjlg6/<wbr>borrowmap.git</span>
-<span class="cmd"><span class="prompt">$ </span>cd borrowmap</span>
-<span class="cmd"><span class="prompt">$ </span>cargo install --locked --path cli</span></code></pre>
-          <button class="copy" type="button" data-copy="git clone https://github.com/occarjlg6/borrowmap.git&#10;cd borrowmap&#10;cargo install --locked --path cli">Copy</button>
-        </div>
-        <p class="command-caption">The repository is private during the preview. Cargo installs <code class="nowrap">cargo-borrowmap</code> in <code>~/.cargo/bin</code> by default, and <code>cargo borrowmap</code> then works in any Cargo project without a new dependency.</p>
-      </div>
-    </div>
-
-    <!-- Fig.&nbsp;1 -->
-    <figure class="hero-figure plate" id="fig-1" aria-labelledby="fig-1-caption">
-      <div class="plate-head">
-        <div class="tabs" role="tablist" aria-label="Candidate edits for E0382">
-          <button class="tab" role="tab" type="button" id="tab-base" data-state="base" aria-selected="true" aria-controls="fig-1-panel">Baseline <span class="tab-state is-error">E0382</span></button>
-          <button class="tab" role="tab" type="button" id="tab-f1" data-state="f1" aria-selected="false" aria-controls="fig-1-panel" tabindex="-1"><span class="tab-no">1</span>Borrow as <code>&amp;str</code> <span class="tab-state">Can apply</span></button>
-          <button class="tab" role="tab" type="button" id="tab-f2" data-state="f2" aria-selected="false" aria-controls="fig-1-panel" tabindex="-1"><span class="tab-no">2</span>Clone <span class="tab-state">Can apply</span></button>
-          <button class="tab" role="tab" type="button" id="tab-f3" data-state="f3" aria-selected="false" aria-controls="fig-1-panel" tabindex="-1"><span class="tab-no">3</span>Reorder <span class="tab-state">Read first</span></button>
-          <button class="tab" role="tab" type="button" id="tab-a4" data-state="a4" aria-selected="false" aria-controls="fig-1-panel" tabindex="-1"><span class="tab-no">–</span>Borrow the value <span class="tab-state">Not offered</span></button>
-        </div>
-      </div>
-
-      <div class="plate-body" id="fig-1-panel" role="tabpanel" aria-labelledby="tab-base" tabindex="0">
-        <div class="map" id="map">
-          <div class="map-file">
-            <p class="label"><code>src/main.rs</code></p>
-            <div class="map-lane-names" aria-hidden="true">
-              <span data-x="0">user</span><span data-x="1">&amp;user</span><span data-x="2">name</span>
-            </div>
-            <p class="label map-notes-head">Notes</p>
-          </div>
-
-          <div class="map-code" id="map-code">
-            <div class="map-rows" aria-hidden="true"><i data-r="0"></i><i data-r="1"></i><i data-r="2"></i><i data-r="3"></i><i data-r="4"></i><i data-r="5"></i><i data-r="6"></i><i data-r="7"></i><i data-r="8"></i></div>
-            <div class="map-line" data-line="1" data-pos="0"><span class="ln">1</span><span class="mk"></span><span class="src">fn log_name(name: String) {</span></div>
-            <div class="map-line" data-line="2" data-pos="1"><span class="ln">2</span><span class="mk"></span><span class="src">    println!("logging: {name}");</span></div>
-            <div class="map-line" data-line="3" data-pos="2"><span class="ln">3</span><span class="mk"></span><span class="src">}</span></div>
-            <div class="map-line" data-line="4" data-pos="3"><span class="ln">4</span><span class="mk"></span><span class="src"></span></div>
-            <div class="map-line" data-line="5" data-pos="4"><span class="ln">5</span><span class="mk"></span><span class="src">fn main() {</span></div>
-            <div class="map-line" data-line="6" data-pos="5"><span class="ln">6</span><span class="mk"></span><span class="src">    let user = String::from("Ada");</span></div>
-            <div class="map-line" data-line="7" data-pos="6"><span class="ln">7</span><span class="mk"></span><span class="src">    log_name(<span class="use">user</span>);</span></div>
-            <div class="map-line" data-line="8" data-pos="7"><span class="ln">8</span><span class="mk"></span><span class="src">    println!("done: {<span class="use-err">user</span>}");</span></div>
-            <div class="map-line" data-line="9" data-pos="8"><span class="ln">9</span><span class="mk"></span><span class="src">}</span></div>
-          </div>
-
-          <div class="map-lanes" id="map-lanes" aria-hidden="true">
-            <i class="lane-probe"></i>
-            <div class="bar" id="bar-user" data-kind="own" data-x="0" data-a="6" data-b="7"></div>
-            <div class="bar" id="bar-ghost" data-kind="ghost" data-x="0" data-a="7" data-b="9"></div>
-            <div class="bar" id="bar-name" data-kind="own" data-x="2" data-a="1" data-b="3"></div>
-            <div class="tick" id="tick-init" data-kind="init" data-x="0" data-a="6"></div>
-            <div class="tick" id="tick-b7" data-kind="borrow" data-x="1" data-a="7" hidden></div>
-            <div class="tick" id="tick-b8" data-kind="borrow" data-x="1" data-a="8" hidden></div>
-            <div class="tick" id="tick-drop-user" data-kind="drop" data-x="0" data-a="9" hidden></div>
-            <div class="tick" id="tick-drop-name" data-kind="drop" data-x="2" data-a="3"></div>
-            <div class="tick" id="tick-err" data-kind="error" data-x="1" data-a="8"></div>
-            <svg class="map-wires" id="map-wires"><path id="wire"/><path class="head" id="wire-head"/><text id="wire-label" text-anchor="middle"></text></svg>
-          </div>
-
-          <div class="map-notes" id="map-notes" aria-hidden="true">
-            <p class="map-note" data-pos="0">takes <code>name</code> by value</p>
-            <p class="map-note" data-pos="2"><code>name</code> dropped</p>
-            <p class="map-note" data-pos="5"><code>user</code> has type <code>String</code> · no Copy</p>
-            <p class="map-note" data-pos="6">value moved here</p>
-            <p class="map-note is-error" data-pos="7">value borrowed here after move</p>
-          </div>
-        </div>
-
-        <div class="verdict" id="verdict" aria-live="polite">
-          <div data-swap>
-            <p class="label verdict-kicker" id="verdict-kicker">Baseline · <span class="is-error">E0382</span></p>
-            <p class="verdict-title mt-4" id="verdict-title">Borrow of moved value</p>
-            <p class="verdict-reading mt-4" id="verdict-reading"><code>log_name</code> takes <code>name: String</code> by value, so line 7 moves <code>user</code> into the call. Line 8 then borrows <code>user</code> to format it, and rustc rejects the borrow.</p>
-          </div>
-          <dl class="spec" data-swap id="verdict-spec">
-            <dt>rustc</dt><dd class="is-error">error[E0382]: borrow of moved value: `user`</dd>
-            <dt>Location</dt><dd>src/main.rs:8:22</dd>
-            <dt>Candidates</dt><dd>4 tried · 3 numbered · 1 not offered</dd>
-          </dl>
-          <div class="output" data-swap id="verdict-output">
-            <div class="output-head"><span class="label"><code>cargo run</code></span><span class="label" id="verdict-output-state">does not compile</span></div>
-            <pre id="verdict-output-text"><span class="err">error[E0382]: borrow of moved value: `user`</span></pre>
-          </div>
-        </div>
-      </div>
-
-      <figcaption class="figure-caption" id="fig-1-caption">
-        <span class="label">Fig. 1</span>
-        <span>Candidates for E0382 in the <code>greeting</code> practice project, from the JSON report of BorrowMap&nbsp;0.5.0 with rustc&nbsp;1.100.1. The lanes show where <code>user</code> is initialized, borrowed, moved and dropped under each edit. The report’s trace lists six <code>cargo check</code> runs: the baseline, a probe that confirms the edited code is active, and one trial per candidate.</span>
-      </figcaption>
-    </figure>
-  </section>
-
-  <!-- Diagnostic index -->
-  <section class="codes page" aria-labelledby="codes-title">
-    <div class="codes-head grid">
-      <h2 id="codes-title">Diagnostics with worked exercises</h2>
-      <p>Messages appear as rustc&nbsp;1.100 prints them, shortened and without variable names. The CLI reference has a worked exercise for each one, and <code>python3 cli/tutorial.py DIR</code> writes all 44 practice projects to a new directory.</p>
-    </div>
-    <ul class="code-list">
-      <li><code>E0106</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-one-of-two-inputs">missing lifetime specifier</a></li>
-      <li><code>E0277</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#share-ownership-between-threads"><code>Rc&lt;String&gt;</code> cannot be sent between threads safely</a></li>
-      <li><code>E0373</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-a-closure-that-owns-its-input">closure may outlive the current function</a></li>
-      <li><code>E0382</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#repair-a-moved-string">borrow of moved value</a></li>
-      <li><code>E0499</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#check-two-runtime-indices">cannot borrow as mutable more than once at a time</a></li>
-      <li><code>E0502</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#borrow-one-field-after-reading-another">cannot borrow as mutable because it is also borrowed as immutable</a></li>
-      <li><code>E0503</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#follow-an-error-into-a-macro-call">cannot use because it was mutably borrowed</a></li>
-      <li><code>E0505</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#release-a-lock-before-consuming-its-owner">cannot move out because it is borrowed</a></li>
-      <li><code>E0506</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#remember-a-value-before-a-write">cannot assign because it is borrowed</a></li>
-      <li><code>E0515</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-a-locally-built-string">cannot return value referencing local variable</a></li>
-      <li><code>E0521</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#read-a-value-before-building-a-deferred-job">borrowed data escapes outside of function</a></li>
-      <li><code>E0596</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#start-with-an-immutable-binding">cannot borrow as mutable, as it is not declared as mutable</a></li>
-      <li><code>E0597</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#move-the-value-into-a-trait-object">borrowed value does not live long enough</a></li>
-      <li><code>E0716</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#keep-the-owner-of-a-temporary-alive">temporary value dropped while borrowed</a></li>
-      <li><code>—</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#keep-a-guard-out-of-a-suspended-future">future cannot be sent between threads safely</a></li>
-      <li><code>—</code><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#return-a-borrowed-trait-object">lifetime may not live long enough</a></li>
-    </ul>
-  </section>
-
-  <div class="doc page">
-    <div class="grid">
-      <nav class="rail" aria-label="On this page">
-        <div class="rail-inner">
-          <p class="rail-title">On this page</p>
-          <ol>
-            <li><a href="#workflow"><span>01</span>Workflow</a></li>
-            <li><a href="#verification"><span>02</span>Verification model</a></li>
-            <li><a href="#ranking"><span>03</span>Ranking and cost</a></li>
-            <li><a href="#tests"><span>04</span>Test verification</a></li>
-            <li><a href="#audit"><span>05</span>Auditing a clean build</a></li>
-            <li><a href="#interface"><span>06</span>JSON report</a></li>
-            <li><a href="#measurements"><span>07</span>Measurements</a></li>
-            <li><a href="#limitations"><span>08</span>Limitations</a></li>
-            <li><a href="#installation"><span>09</span>Installation</a></li>
-          </ol>
-        </div>
-      </nav>
-
-      <div class="doc-body">
-
-        <!-- 01 Workflow -->
-        <section class="section" id="workflow" aria-labelledby="workflow-title">
-          <header class="section-head">
-            <p class="label">01</p>
-            <h2 id="workflow-title">Workflow</h2>
-          </header>
-          <div class="section-intro">
-            <p class="lede">Run <code>cargo borrowmap</code> where you would run <code>cargo check</code>, with the same package and feature arguments. In an interactive terminal it opens a three-step interface. Pipes, redirected output and CI receive plain text.</p>
-            <aside class="aside note" aria-labelledby="note-save">
-              <span class="label" id="note-save">Before the save step</span>
-              Your files do not change. <code class="nowrap">--no-tests</code> saves without running tests. Plain text, JSON and CI run no tests unless you pass <code class="nowrap">--verify-tests</code>.
-            </aside>
-          </div>
-
-          <ol class="steps block">
-            <li class="step">
-              <p class="step-no" aria-hidden="true">1</p>
-              <div class="step-body">
-                <h3>Check</h3>
-                <p>BorrowMap runs <code>cargo check</code> with your compiler and options, then compiles candidate edits in a private copy under <code>target/borrowmap</code>. If the build is clean, it continues with an audit for removable clones and unnecessary <code>&amp;mut</code> parameters. <code>cargo borrowmap check</code> skips the audit.</p>
-              </div>
-              <ul class="step-keys" aria-label="Keys">
-                <li><span class="keys"><kbd>Esc</kbd></span>Stop the check</li>
-                <li><span class="keys"><kbd>Enter</kbd></span>End the audit and show what it found</li>
-              </ul>
-            </li>
-            <li class="step">
-              <p class="step-no" aria-hidden="true">2</p>
-              <div class="step-body">
-                <h3>Choose</h3>
-                <p>Each card shows one diagnostic, the lines involved and the recommended candidate. Every candidate on a card has compiled in the copy. Where an edit has a cost, a note states it: a copy each time the code runs, a different order of effects or a public function whose callers may need changes. A card without a candidate says what to change by hand.</p>
-              </div>
-              <ul class="step-keys" aria-label="Keys">
-                <li><span class="keys"><kbd>Enter</kbd></span>Accept the fix on the card</li>
-                <li><span class="keys"><kbd>←</kbd><kbd>→</kbd></span>Show another candidate</li>
-                <li><span class="keys"><kbd>S</kbd></span>Skip this diagnostic</li>
-                <li><span class="keys"><kbd>Esc</kbd></span>Return to the previous card</li>
-              </ul>
-            </li>
-            <li class="step">
-              <p class="step-no" aria-hidden="true">3</p>
-              <div class="step-body">
-                <h3>Save</h3>
-                <p>After the last card, BorrowMap compiles the selected edits together and runs your tests on the copy. If a test fails after a fix for an error, you can choose another fix, save anyway or quit without saving. If a cleanup breaks a test, BorrowMap finds that cleanup, leaves it out and saves the rest.</p>
-              </div>
-              <ul class="step-keys" aria-label="Keys">
-                <li><span class="keys"><kbd>T</kbd></span>Save without waiting for the tests</li>
-                <li><span class="keys"><kbd>U</kbd></span>Undo the last save</li>
-                <li><span class="keys"><kbd>Q</kbd></span>Quit</li>
-              </ul>
-            </li>
-          </ol>
-
-          <figure class="block" aria-labelledby="fig-2-caption">
-            <div class="screen" role="img" aria-label="The Choose step in the terminal. Problem 1 of 1: user is gone after line 7, but line 8 needs it. Fix 1 of 3, recommended: let log_name borrow name instead of taking it. Tried on a copy: your code compiles. Enter fixes it and saves.">
-              <div class="screen-grid" aria-hidden="true"><div class="row"><span><span class="b">BorrowMap</span>  <span class="d">greeting</span><span class="pin">1</span></span><span><span class="d">✓ Check › </span><span class="b">2 Choose</span><span class="d"> › 3 Save</span></span></div><div class="line"> </div><div class="line"><span class="d">Problem 1 of 1</span></div><div class="line"><span class="b"><span class="c">user</span> is gone after line 7, but line 8 needs it</span><span class="pin">2</span></div><div class="line"><span class="c">log_name</span> takes it on line 7 and does not give it back.</div><div class="line"> </div><div class="line"><span class="d">src/main.rs</span></div><div class="line"><span class="d">   7 │</span> log_name(<span class="c">user</span>);             <span class="b">log_name takes it here</span><span class="pin">3</span></div><div class="line"><span class="e">   8 │</span> println!("done: {<span class="e-u">user</span>}");   <span class="e">needed again here</span></div><div class="line"> </div><div class="line"><span class="d">Fix 1 of 3 · </span><span class="b">recommended</span></div><div class="line"><span class="b">Let <span class="c">log_name</span> borrow <span class="c">name</span> instead of taking it</span><span class="pin">4</span></div><div class="line"><span class="d">   1 -</span> fn log_name(name: <span class="d">String</span>) {</div><div class="line"><span class="d">   1 </span><span class="b">+</span> fn log_name(name: <span class="b">&amp;str</span>) {</div><div class="line"><span class="d">   7 -</span>     log_name(user);</div><div class="line"><span class="d">   7 </span><span class="b">+</span>     log_name(<span class="b">&amp;</span>user);</div><div class="line"> </div><div class="line"> </div><div class="line"><span class="b">✓</span> <span class="d">Tried on a copy: your code compiles. Your tests run before it is saved.</span><span class="pin">5</span></div><div class="line"> </div><div class="line"><span class="btn">Enter  Fix it and save</span>    <span class="b">→</span>  Another fix    <span class="b">S</span>  Skip    <span class="b">Q</span>  Quit    <span class="b">?</span>  More<span class="pin">6</span></div></div>
-            </div>
-            <figcaption class="split mt-6">
-              <ol class="screen-notes col-wide">
-                <li><span>The package and the current step.</span></li>
-                <li><span>The diagnostic, restated in terms of the lines involved.</span></li>
-                <li><span>The labels from rustc’s diagnostic, restated: where the value moves and where it is needed again.</span></li>
-                <li><span>The recommended candidate and its edits by line number. <kbd>→</kbd> shows the other two.</span></li>
-                <li><span>The result of the trial in the private copy. A save runs your tests first.</span></li>
-                <li><span>Keys. <kbd>?</kbd> opens a menu that shows rustc’s own message, copies the patch to the clipboard, turns tests before saving on or off, and opens the two-pane Inspector.</span></li>
-              </ol>
-              <p class="figure-caption col-side" id="fig-2-caption">
-                <span class="label">Fig. 2</span>
-                <span>The Choose step for the diagnostic in Fig.&nbsp;1, re-typeset from an 88-column terminal. Colors are reduced to the page palette.</span>
-              </p>
-            </figcaption>
-          </figure>
-
-          <div class="split block">
-            <div class="col-a">
-              <h3 class="h3">Commands</h3>
-              <p class="prose">The interactive steps and the direct commands share one report, one receipt and one undo record. A number in a report selects that candidate in that report only.</p>
-            </div>
-            <div class="col-b table-wrap">
-              <table class="table is-stack">
-                <thead><tr><th scope="col">Task</th><th scope="col">Command</th></tr></thead>
-                <tbody>
-                  <tr><th scope="row">Check one package with a feature</th><td><code>cargo borrowmap <span class="nowrap">-p</span> app <span class="nowrap">--features</span> metrics</code></td></tr>
-                  <tr><th scope="row">Save without running tests</th><td><code>cargo borrowmap <span class="nowrap">--no-tests</span></code></td></tr>
-                  <tr><th scope="row">Undo the last save</th><td><code>cargo borrowmap undo</code></td></tr>
-                  <tr><th scope="row">Print plain text</th><td><code>cargo borrowmap <span class="nowrap">--plain</span></code></td></tr>
-                  <tr><th scope="row">Open the two-pane Inspector</th><td><code>cargo borrowmap <span class="nowrap">--inspector</span></code></td></tr>
-                  <tr><th scope="row">Preview candidate 1 as a diff</th><td><code>cargo borrowmap apply <span class="nowrap">--dry-run</span> 1</code></td></tr>
-                  <tr><th scope="row">List every command and option</th><td><code>cargo borrowmap help all</code></td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 02 Verification -->
-        <section class="section" id="verification" aria-labelledby="verification-title">
-          <header class="section-head">
-            <p class="label">02</p>
-            <h2 id="verification-title">Verification model</h2>
-          </header>
-
-          <div class="definition">
-            <blockquote>
-              <p>A successful check means that the targeted diagnostic disappeared and that no unexplained new error appeared in the checked scope.</p>
-            </blockquote>
-            <div class="prose">
-              <p>Other baseline errors can remain. When several edits share a trial, the result is evidence for the group; only an individual run measures one edit alone. No compiler result guarantees preserved behavior, performance or compatibility with users outside the workspace.</p>
-            </div>
-            <p class="source note"><span class="label">Specification</span><a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/Protocol.md">docs/Protocol.md</a> defines each stage below and links to its implementation.</p>
-          </div>
-
-          <figure class="pipeline block" aria-labelledby="fig-3-caption">
-            <div class="phase">
-              <div class="phase-name">
-                <p class="label">Check</p>
-                <p>Runs when you start <code>cargo borrowmap</code>.</p>
-              </div>
-              <ol class="stages">
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Baseline</h3><p>Runs <code>cargo check <span class="nowrap">--message-format=json</span> <span class="nowrap">--keep-going</span></code> with your arguments. An eligible locked build can reuse your existing debug build. Fresh clones, Cargo configuration overrides and workspaces with build scripts or procedural macros run the baseline in the private copy.</p><p class="module">cli/src/main.rs</p></li>
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Mirror</h3><p>Copies workspace sources into <code>target/borrowmap/scratch</code> and seeds eligible registry build units within a size budget. Cargo still verifies fingerprints. Every experimental edit runs on this copy.</p><p class="module">cli/src/workspace.rs<br>cli/src/cache.rs</p></li>
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Read</h3><p>Keeps compiler locations, labels, structured replacements and rendered text, and separates ownership errors from other failures. A diagnostic without a usable span, or one in an external file, cannot authorize an edit.</p><p class="module">cli/src/lib.rs</p></li>
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Generate</h3><p>Combines rustc’s structured suggestions with syntax-directed proposals. Rejects invalid ranges and overlapping edits, merges identical patches and budgets six trials per finding. A suggestion that exists only as prose never becomes a patch.</p><p class="module">cli/src/lab.rs</p></li>
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Probe</h3><p>Confirms that the edited code is active in this build. When the diagnostic span cannot be reused, the probe inserts a unique unknown macro and looks for the expected error at the translated byte offset. Conditional or ambiguous sites can remain unverified.</p><p class="module">cli/src/lab/proof.rs</p></li>
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Trial</h3><p>Compiles candidates in the copy. Up to 32 independent body edits in different functions share one check. Signature changes, async functions and opaque return types run separately. Diagnostics are matched by package, message, code, file, translated offset and multiplicity.</p><p class="module">cli/src/lab.rs</p></li>
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Dependents</h3><p>Follows edited packages to their transitive workspace consumers and compiles them. Gated edits and feature-sensitive API changes are also compiled with default features for the affected members.</p><p class="module">cli/src/lab/scope.rs<br>cli/src/lab/config.rs</p></li>
-              </ol>
-            </div>
-            <div class="phase">
-              <div class="phase-name">
-                <p class="label">Choose</p>
-                <p>Runs before the first card.</p>
-              </div>
-              <ol class="stages">
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Rank</h3><p>Uses the typed kind of each candidate and the visibility of the edited function. Numbered local candidates come first, then numbered review candidates, then unnumbered attempts. Labels such as <code class="nowrap">can-apply</code> never authorize a later write on their own.</p><p class="module">cli/src/lab/rank.rs<br>cli/src/actions.rs</p></li>
-              </ol>
-            </div>
-            <div class="phase">
-              <div class="phase-name">
-                <p class="label">Save</p>
-                <p>Runs after the last card.</p>
-              </div>
-              <ol class="stages">
-                <li class="stage"><i class="stage-node" aria-hidden="true"></i><h3>Combine and test</h3><p>Compiles all chosen edits as one change in the copy and runs your tests on it. If the original code compiled, a failing test is compared with a run on that code. Parts of a failing selection run alone to find the edit responsible.</p><p class="module">cli/src/engine.rs<br>cli/src/lab/testing.rs</p></li>
-                <li class="stage" data-writes><i class="stage-node" aria-hidden="true"></i><h3>Write</h3><p>Checks the analysis receipt, the report ID and the SHA-256 of every recorded input. Writes only the edits that passed, as one staged change. Each file is replaced atomically.</p><p class="module">cli/src/apply.rs</p></li>
-                <li class="stage" data-writes><i class="stage-node" aria-hidden="true"></i><h3>Record undo</h3><p>Stores the last-apply record and the forward patch. <code>cargo borrowmap undo</code> reverses the save when every changed region still matches exactly, and refuses on any conflict.</p><p class="module">cli/src/apply/recovery.rs</p></li>
-              </ol>
-            </div>
-            <figcaption class="split mt-5">
-              <span class="pipeline-legend col-wide">
-                <span><i aria-hidden="true"></i>Runs in the private copy or reads saved data</span>
-                <span><i class="fill" aria-hidden="true"></i>Writes to your workspace</span>
-              </span>
-              <span class="figure-caption col-side" id="fig-3-caption"><span class="label">Fig. 3</span><span>Stages of one run, grouped by the step in which they happen.</span></span>
-            </figcaption>
-          </figure>
-
-          <figure class="schematic block" aria-labelledby="fig-4-caption">
-            <svg class="wide" viewBox="0 0 960 300" role="img" aria-labelledby="fig-4-title">
-              <title id="fig-4-title">The workspace sources are mirrored into target/borrowmap/scratch, where every trial build runs. The report and receipt are saved under target/borrowmap. Only the save step writes back to the sources.</title>
-              <!-- workspace -->
-              <text class="t-label" x="0" y="14">WORKSPACE</text>
-              <rect class="box" x="0" y="28" width="250" height="196"/>
-              <text class="t-head" x="18" y="58">Your sources</text>
-              <text class="t" x="18" y="88">Cargo.toml</text>
-              <text class="t" x="18" y="110">Cargo.lock</text>
-              <text class="t" x="18" y="132">src/main.rs</text>
-              <text class="t" x="18" y="154">src/lib.rs</text>
-              <text class="t-dim" x="18" y="200">hashed into the report</text>
-              <!-- scratch -->
-              <text class="t-label" x="350" y="14">target/borrowmap/scratch</text>
-              <rect class="box-soft" x="350" y="28" width="300" height="196"/>
-              <text class="t-head" x="368" y="58">Private copy</text>
-              <rect class="box" x="368" y="76" width="82" height="34"/><text class="t" x="380" y="98">trial 1</text>
-              <rect class="box" x="460" y="76" width="82" height="34"/><text class="t" x="472" y="98">trial 2</text>
-              <rect class="box" x="552" y="76" width="82" height="34"/><text class="t" x="564" y="98">trial 3</text>
-              <rect class="box-dash" x="368" y="120" width="266" height="34"/><text class="t-dim" x="380" y="142">up to six trials per finding</text>
-              <text class="t-dim" x="368" y="200">trimmed to 256 MiB after a run</text>
-              <!-- report -->
-              <text class="t-label" x="750" y="14">target/borrowmap</text>
-              <rect class="box" x="750" y="28" width="210" height="196"/>
-              <text class="t-head" x="768" y="58">Saved evidence</text>
-              <text class="t" x="768" y="88">latest.json</text>
-              <text class="t" x="768" y="110">last-apply.json</text>
-              <text class="t" x="768" y="132">last-apply.patch</text>
-              <text class="t-dim" x="768" y="200">read by show and undo</text>
-              <!-- wires -->
-              <path class="wire" d="M250 93 H344"/><path class="arrow" d="M350 93 l-7 -4 v8 z"/>
-              <text class="t-dim" x="268" y="84">mirror</text>
-              <path class="wire" d="M650 93 H744"/><path class="arrow" d="M750 93 l-7 -4 v8 z"/>
-              <text class="t-dim" x="668" y="84">results</text>
-              <path class="wire" d="M855 224 V272 H125 V230"/><path class="arrow" d="M125 224 l-4 7 h8 z"/>
-              <rect class="fill-ink" x="436" y="264" width="88" height="16"/>
-              <text class="t save-label" x="480" y="276" text-anchor="middle">save</text>
-              <text class="t-dim" x="540" y="292">checks receipt and input hashes, then writes</text>
-            </svg>
-            <svg class="tall" viewBox="0 0 320 560" role="img" aria-labelledby="fig-4-title-tall">
-              <title id="fig-4-title-tall">The workspace sources are mirrored into target/borrowmap/scratch, where every trial build runs. The report and receipt are saved under target/borrowmap. Only the save step writes back to the sources.</title>
-              <text class="t-label" x="0" y="14">WORKSPACE</text>
-              <rect class="box" x="0" y="26" width="250" height="128"/>
-              <text class="t-head" x="16" y="54">Your sources</text>
-              <text class="t" x="16" y="80">Cargo.toml · Cargo.lock</text>
-              <text class="t" x="16" y="102">src/main.rs</text>
-              <text class="t-dim" x="16" y="136">hashed into the report</text>
-              <path class="wire" d="M60 154 V200"/><path class="arrow" d="M60 206 l-4 -7 h8 z"/>
-              <text class="t-dim" x="70" y="184">mirror</text>
-              <text class="t-label" x="0" y="226">target/borrowmap/scratch</text>
-              <rect class="box-soft" x="0" y="236" width="250" height="132"/>
-              <text class="t-head" x="16" y="262">Private copy</text>
-              <rect class="box" x="16" y="276" width="66" height="30"/><text class="t" x="24" y="296">trial 1</text>
-              <rect class="box" x="90" y="276" width="66" height="30"/><text class="t" x="98" y="296">trial 2</text>
-              <rect class="box" x="164" y="276" width="66" height="30"/><text class="t" x="172" y="296">trial 3</text>
-              <text class="t-dim" x="16" y="334">up to six trials per finding</text>
-              <text class="t-dim" x="16" y="354">trimmed to 256 MiB after a run</text>
-              <path class="wire" d="M60 368 V414"/><path class="arrow" d="M60 420 l-4 -7 h8 z"/>
-              <text class="t-dim" x="70" y="398">results</text>
-              <text class="t-label" x="0" y="440">target/borrowmap</text>
-              <rect class="box" x="0" y="450" width="250" height="100"/>
-              <text class="t-head" x="16" y="476">Saved evidence</text>
-              <text class="t" x="16" y="502">latest.json</text>
-              <text class="t" x="16" y="524">last-apply.json · .patch</text>
-              <path class="wire" d="M250 500 H290 V90 H256"/><path class="arrow" d="M250 90 l7 -4 v8 z"/>
-              <rect class="fill-ink" x="262" y="282" width="56" height="16"/>
-              <text class="t save-label" x="290" y="294" text-anchor="middle">save</text>
-            </svg>
-            <figcaption class="figure-caption" id="fig-4-caption">
-              <span class="label">Fig. 4</span>
-              <span>Where a run reads and writes. The private copy isolates source edits; it does not sandbox build scripts, procedural macros or tests. <code>cargo borrowmap clean</code> removes the copy and keeps the report and the undo record.</span>
-            </figcaption>
-          </figure>
-        </section>
-
-        <!-- 03 Ranking -->
-        <section class="section" id="ranking" aria-labelledby="ranking-title">
-          <header class="section-head">
-            <p class="label">03</p>
-            <h2 id="ranking-title">Ranking and cost</h2>
-          </header>
-          <div class="section-intro">
-            <p class="lede">Each candidate has a typed kind and an edit class from 0 to 5. The class describes the transformation, not a measured runtime cost. A possible change to a public library signature is a review decision even when every known consumer compiles, so a local owned value can rank ahead of a cheaper lifetime relaxation.</p>
-            <aside class="aside note" aria-labelledby="note-ranking-clone">
-              <span class="label" id="note-ranking-clone">On <code>clone</code></span>
-              A method called <code>clone</code> might copy a handle, allocate, perform work or change observable state. Only the programmer can assess those effects for an arbitrary type.
-            </aside>
-          </div>
-
-          <figure class="block" aria-labelledby="fig-5-caption">
-            <ol class="classes">
-              <li class="class">
-                <p class="class-no">0</p>
-                <ul class="class-ops"><li>Borrow</li><li>Project a reference</li><li>Save a small observation</li><li>Adjust binding mutability</li></ul>
-                <div class="class-picks"><span class="pick" data-tier="blocked"><b>–</b>Borrow the value</span></div>
-              </li>
-              <li class="class">
-                <p class="class-no">1</p>
-                <ul class="class-ops"><li>Shorten a scope</li><li>Change ordering</li><li>Move a capture</li></ul>
-                <div class="class-picks"><span class="pick" data-tier="review"><b>3</b>Reorder</span></div>
-              </li>
-              <li class="class">
-                <p class="class-no">2</p>
-                <ul class="class-ops"><li>Change a signature</li><li>Access one field</li><li>Review an unclassified compiler edit</li></ul>
-                <div class="class-picks"><span class="pick" data-tier="local"><b>1</b>Borrow as <code>&amp;str</code></span></div>
-              </li>
-              <li class="class">
-                <p class="class-no">3</p>
-                <ul class="class-ops"><li>Take a value</li><li>Save an input</li><li>Split or filter a collection</li></ul>
-                <div class="class-picks"></div>
-              </li>
-              <li class="class">
-                <p class="class-no">4</p>
-                <ul class="class-ops"><li>Clone or create owned data</li></ul>
-                <div class="class-picks"><span class="pick" data-tier="local"><b>2</b>Clone</span></div>
-              </li>
-              <li class="class">
-                <p class="class-no">5</p>
-                <ul class="class-ops"><li>Introduce shared ownership or scoped work</li></ul>
-                <div class="class-picks"></div>
-              </li>
-            </ol>
-            <figcaption class="figure-caption" id="fig-5-caption">
-              <span class="label">Fig. 5</span>
-              <span>Edit classes, with the four candidates from Fig.&nbsp;1 placed by their <code>class</code> field. Candidate 3 has the lowest class of the three numbered candidates, but it reorders observable effects and needs review, so it is listed after both local candidates. A dashed outline marks a review candidate. The class 0 attempt passes <code>&amp;user</code> without changing the signature, introduces E0308 and receives no number.</span>
-            </figcaption>
-          </figure>
-
-          <div class="split block">
-            <div class="col-a">
-              <h3 class="h3">Dimensions</h3>
-              <p class="prose">Every candidate carries a <code>dimensions</code> object that describes allocation, evaluation effects, API scope, synchronization and possible panics. The <code>risks</code> array lists concrete caveats, such as the one attached to candidate 2: “Copy cost and behavior depend on the type. A shared handle may still alias the original.”</p>
-            </div>
-            <div class="col-b table-wrap">
-              <table class="table">
-                <caption class="visually-hidden">Dimensions of the three numbered candidates for E0382 in greeting</caption>
-                <thead><tr><th scope="col">Field</th><th scope="col">1 · Borrow as <code>&amp;str</code></th><th scope="col">2 · Clone</th><th scope="col">3 · Reorder</th></tr></thead>
-                <tbody>
-                  <tr><th scope="row"><code>allocation</code></th><td>No explicit copy</td><td>May allocate</td><td>No explicit copy</td></tr>
-                  <tr><th scope="row"><code>api</code></th><td>Internal signature</td><td>No signature change</td><td>No signature change</td></tr>
-                  <tr><th scope="row"><code>effects</code></th><td>No reorder</td><td>Copies a value</td><td>Order of effects changes</td></tr>
-                  <tr><th scope="row"><code>panic</code></th><td>No added check</td><td>No added check</td><td>No added check</td></tr>
-                  <tr><th scope="row"><code>synchronization</code></th><td>Unchanged</td><td>Unchanged</td><td>Unchanged</td></tr>
-                  <tr><th scope="row"><code>tier</code></th><td>local</td><td>local</td><td>review</td></tr>
-                  <tr><th scope="row"><code>permission</code></th><td>can-apply</td><td>can-apply</td><td>read-first</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- 04 Tests -->
-        <section class="section" id="tests" aria-labelledby="tests-title">
-          <header class="section-head">
-            <p class="label">04</p>
-            <h2 id="tests-title">Test verification</h2>
-          </header>
-          <div class="section-intro">
-            <p class="lede">In the terminal, your tests run before every save unless you pass <code class="nowrap">--no-tests</code>. With <code class="nowrap">--verify-tests</code>, BorrowMap also runs them for each eligible candidate during the check and records the results in the report. A candidate that compiles can lose its number because of a test.</p>
-            <aside class="aside note note-warning" aria-labelledby="note-tests-sandbox">
-              <span class="label" id="note-tests-sandbox">No sandbox</span>
-              The private copy isolates source edits. It provides no network, filesystem or database sandbox, and tests can change data or contact services. Use disposable fixtures, or exclude live suites in the workspace manifest.
-            </aside>
-          </div>
-
-          <div class="split block">
-            <div class="col-a">
-              <h3 class="h3">Two edits that compile</h3>
-              <p class="prose">The function <code>close_and_report</code> must close a ticket and report its old status. Both candidates for E0502 compile. The test <code>remembers_old_status</code> separates them: with <code>close()</code> moved first, the function returns <code>was closed</code>, so that candidate is withheld as review-only <code>r1</code>. The <code>apply</code> command does not accept a review ID.</p>
-            </div>
-            <div class="col-b table-wrap">
-                <table class="table">
-                  <thead><tr><th scope="col">Candidate</th><th scope="col">rustc</th><th scope="col">Test</th><th scope="col">Result</th></tr></thead>
-                  <tbody>
-                    <tr><th scope="row">Own the result</th><td>ok</td><td>passes</td><td>Number 1</td></tr>
-                    <tr><th scope="row">Move the operation first</th><td>ok</td><td>fails</td><td>Review only, <code>r1</code></td></tr>
-                  </tbody>
-                </table>
-            </div>
-          </div>
-
-          <figure class="block-tight" aria-labelledby="fig-6-caption">
-              <div class="output is-wide">
-                <div class="output-head"><span class="label"><code>cargo borrowmap <span class="nowrap">--verify-tests</span> <span class="nowrap">--plain</span></code></span><span class="label"><code>order</code></span></div>
-<pre><span class="em">Tests · selected · 300s per command · baseline and each eligible fix</span>
-
-<span class="err">error[E0502]</span> <span class="em">cannot borrow `*ticket` as mutable because it is also borrowed as immutable</span>
-  --> src/main.rs:17:5
-  16 │ let before = ticket.status();   immutable borrow occurs here
-  17 › ticket.close();   mutable borrow occurs here
-  18 │ format!("was {before}")   immutable borrow later used here
-  ↳ status ties its result to `self`.
-
-    <span class="em">1  Own the result · Can apply</span>
-       owned copy · may allocate · rustc ok · order tested only after the edit
-   <span class="em">r1  Move the operation first · Review only</span>
-       order of effects changes · rustc ok · <span class="err">1 failed with this edit</span> · no matching baseline
-    Failed after edit (no baseline) unit · order · src/main.rs · remembers_old_status
-
-     <span class="del">-    let before = ticket.status();</span>
-     <span class="add">+    let before = ticket.status().to_owned();</span></pre>
-              </div>
-              <figcaption class="figure-caption" id="fig-6-caption">
-                <span class="label">Fig. 6</span>
-                <span>Abridged output for the <code>order</code> practice project. The baseline has no test results because the original program does not compile, so the passing run counts as evidence for the edited program only.</span>
-              </figcaption>
-            </figure>
-
-          <div class="split block is-even-side">
-            <dl class="spec col-wide">
-              <dt>Scope</dt><dd><code><span class="nowrap">--test-scope</span> selected</code>, the default, keeps the requested Cargo selection. The <code>affected</code> scope intersects it with the edited packages and their workspace dependents, and the <code>workspace</code> scope adds the other members, except exclusions.</dd>
-              <dt>Targets</dt><dd>Unit, integration and documentation tests. With <code class="nowrap">--unit-only</code>, integration tests and doctests are omitted and the report records the restriction.</dd>
-              <dt>Comparison</dt><dd>Individual libtest results are compared with the baseline. New failures, previously executed tests that are missing, timeouts and incomplete comparisons withhold the number. Earlier failures stay visible.</dd>
-              <dt>Timeout</dt><dd>300&nbsp;seconds per Cargo test command by default. <code class="nowrap">--test-timeout</code> accepts 1 to 86400&nbsp;seconds. A timeout cannot reverse external effects.</dd>
-              <dt>Process</dt><dd>The runner owns a process group, or a job object on Windows, and drains output while it checks for cancellation.</dd>
-            </dl>
-            <div class="col-side">
-              <p class="label">Workspace <code>Cargo.toml</code></p>
-              <div class="command is-compact mt-4">
-<pre><code>[workspace.metadata.borrowmap.tests]
-exclude-packages = ["live-payments"]
-exclude-targets = ["gateway/remote_db"]</code></pre>
-              </div>
-              <p class="command-caption">Cargo has no negative selector for one test binary, so an excluded target normally excludes its whole package. Unknown names stop verification.</p>
-            </div>
-          </div>
-        </section>
-
-        <!-- 05 Audit -->
-        <section class="section" id="audit" aria-labelledby="audit-title">
-          <header class="section-head">
-            <p class="label">05</p>
-            <h2 id="audit-title">Auditing a clean build</h2>
-          </header>
-          <div class="section-intro">
-            <p class="lede"><code>cargo borrowmap audit</code> examines a workspace that already compiles. It looks for explicit clones that can be removed and for parameters that take <code>&amp;mut</code> where <code>&amp;</code> is enough. The audit is experimental. In the terminal, it starts after a clean check.</p>
-          </div>
-          <figure class="block" aria-labelledby="fig-7-caption">
-              <div class="output is-wide">
-                <div class="output-head"><span class="label"><code>cargo borrowmap audit <span class="nowrap">--plain</span></code></span><span class="label"><code>audit</code></span></div>
-<pre><span class="em">audit[copy] Remove explicit .clone()</span>
-  --> src/lib.rs:2:10
-   2 › name.clone()
-
-    <span class="em">1  Remove explicit .clone() · Can apply</span>
-       remove explicit clone · rustc ok
-       ↳ Clone may have side effects. Check ownership and destruction timing.
-
-<span class="em">audit[private signature] width · Borrow the argument without mut</span>
-  --> src/lib.rs:5:17
-   5 › fn width(text: &amp;mut String) -> usize {
-
-   <span class="em">r1  width · Borrow the argument without mut · Review only</span>
-       signature change · rustc ok
-       Private signature. A different method may be called, or unsafe code may require exclusive access.
-       Review callers by hand.
-
-Audit · 2 sites examined · 2 findings · 0 unconfirmed sites · 0 other attempts</pre>
-              </div>
-              <figcaption class="figure-caption" id="fig-7-caption">
-                <span class="label">Fig. 7</span>
-                <span>Abridged output for the <code>audit</code> practice library, without the diffs. The clone removal is numbered. The signature finding has a review ID and no number.</span>
-              </figcaption>
-            </figure>
-          <dl class="flags block-tight">
-            <div><dt><code class="nowrap">--public</code></dt><dd>Adds findings that would change public API, such as relaxing a public <code>&amp;mut</code> parameter. Signature findings never receive a number.</dd></div>
-            <div><dt><code><span class="nowrap">--diff</span> HEAD</code></dt><dd>Limits the scan to changed lines in tracked Rust files. Untracked files are excluded.</dd></div>
-            <div><dt><code class="nowrap">--matrix</code></dt><dd>Samples separate feature builds, for code that <code class="nowrap">--all-features</code> hides behind a negative condition. Matrix results are review-only.</dd></div>
-          </dl>
-        </section>
-
-        <!-- 06 Interface -->
-        <section class="section" id="interface" aria-labelledby="interface-title">
-          <header class="section-head">
-            <p class="label">06</p>
-            <h2 id="interface-title">JSON report and exit codes</h2>
-          </header>
-          <div class="section-intro">
-            <p class="lede"><code>cargo borrowmap <span class="nowrap">--json</span></code> writes one UTF-8 object to stdout that matches <code>target/borrowmap/latest.json</code>. The report declares <code>"schema": 4</code>, <code class="nowrap">docs/report-v4.schema.json</code> defines that version, and contract tests validate real CLI output against it. Read the exit status before parsing.</p>
-            <aside class="aside note" aria-labelledby="note-json-input">
-              <span class="label" id="note-json-input">Untrusted input</span>
-              Never execute command strings copied from a report. A positive <code>number</code> selects a candidate in that report only, and the apply step checks the receipt and input hashes again.
-            </aside>
-          </div>
-
-          <div class="split block">
-            <div class="col-a table-wrap">
-              <table class="table">
-                <thead><tr><th scope="col" class="num">Exit</th><th scope="col">Meaning</th></tr></thead>
-                <tbody>
-                  <tr><th scope="row" class="num"><code>0</code></th><td>The original compiler check passed. Audit findings or failing tests can still exist.</td></tr>
-                  <tr><th scope="row" class="num"><code>1</code></th><td>Ownership findings, possibly alongside other errors.</td></tr>
-                  <tr><th scope="row" class="num"><code>2</code></th><td>Tool error, or a partial feature comparison. Other errors may produce no JSON.</td></tr>
-                  <tr><th scope="row" class="num"><code>3</code></th><td>Only other compiler errors were observed.</td></tr>
-                  <tr><th scope="row" class="num"><code>130</code></th><td>Analysis interrupted.</td></tr>
-                </tbody>
-              </table>
-              <p class="command-caption">Parse the report only after exit status <code>0</code>, <code>1</code> or <code>3</code>. Test outcomes are separate from the exit status, so keep <code>cargo test</code> as the CI gate.</p>
-            </div>
-            <figure class="col-b" aria-labelledby="fig-8-caption">
-              <div class="output">
-                <div class="output-head"><span class="label"><code>cases[0].fixes[0]</code></span><span class="label">abridged</span></div>
-<pre>{
-  <span class="em">"number"</span>: 1,
-  <span class="em">"title"</span>: "Let log_name borrow name as &amp;str",
-  <span class="em">"check"</span>: "ok",
-  <span class="em">"tier"</span>: "local",
-  <span class="em">"permission"</span>: "can-apply",
-  <span class="em">"class"</span>: 2,
-  <span class="em">"cost"</span>: "signature change",
-  <span class="em">"verified_solo"</span>: true,
-  <span class="em">"tests_verdict"</span>: "not-requested",
-  <span class="em">"edits"</span>: [
-    { "file": "src/main.rs", "line": 1, "col": 19,
-      "start": 18, "end": 24,
-      "before": "String", "replacement": "&amp;str" },
-    { "file": "src/main.rs", "line": 7, "col": 14,
-      "start": 125, "end": 125,
-      "before": "", "replacement": "&amp;" }
-  ]
-}</pre>
-              </div>
-              <figcaption class="figure-caption" id="fig-8-caption">
-                <span class="label">Fig. 8</span>
-                <span>The first candidate from Fig.&nbsp;1 in the JSON report. Edit offsets are zero-based, half-open UTF-8 byte ranges, and each edit also records the SHA-256 of the original file.</span>
-              </figcaption>
-            </figure>
-          </div>
-
-          <div class="split block">
-            <div class="col-a">
-              <h3 class="h3">A read-only consumer</h3>
-              <p class="prose">This script lists each applicable candidate once and never requests an edit. The supported integration surface is the CLI and its versioned JSON, not the Rust modules.</p>
-            </div>
-            <div class="col-b command is-compact">
-<pre><code>import json, subprocess, sys
-
-cmd = ["cargo", "borrowmap", "--json"]
-run = subprocess.run(cmd, stdout=subprocess.PIPE)
-if run.returncode not in (0, 1, 3):
-    sys.exit(run.returncode)
-report = json.loads(run.stdout)
-if report.get("schema") != 4:
-    sys.exit("unsupported report schema")
-
-seen = set()
-for case in report["cases"]:
-    for fix in case["fixes"]:
-        n = fix.get("number")
-        ok = fix["check"] == "ok"
-        if n and ok and n not in seen:
-            seen.add(n)
-            print(n, fix["tier"], fix["title"])
-sys.exit(run.returncode)</code></pre>
-              <button class="copy" type="button" data-copy-from="previous">Copy</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- 07 Measurements -->
-        <section class="section" id="measurements" aria-labelledby="measurements-title">
-          <header class="section-head">
-            <p class="label">07</p>
-            <h2 id="measurements-title">Measurements</h2>
-          </header>
-          <div class="section-intro">
-            <p class="lede">The repository archives a scorecard for each evaluated release. The latest is for 0.4.0 at commit <code>25cbf57</code>, which met 21 of 23 technical targets. Both misses concern the cost of the first proposed edit: on the hard sample, and on project examples that require an edit other than rustc’s own suggestion.</p>
-            <aside class="aside note" aria-labelledby="note-scope">
-              <span class="label" id="note-scope">Scope</span>
-              The scorecard measures repair quality and latency on errors induced in published packages and on constructed reductions. It is not a success rate for an arbitrary production workspace, and it includes no usability study or measured developer speedup.
-            </aside>
-          </div>
-
-          <figure class="block" aria-labelledby="fig-9-caption">
-          <div class="meters" id="meters" role="table" aria-label="Selected 0.4.0 targets, higher is better">
-            <div class="meter meter-head" role="row">
-              <span class="meter-name" role="columnheader">Higher is better</span>
-              <span class="meter-track-head" aria-hidden="true"></span>
-              <span role="columnheader">Observed</span>
-              <span role="columnheader">Target</span>
-              <span role="columnheader">Status</span>
-            </div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Everyday diagnostics read</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="100" height="8"/><line class="m-halo" x1="100" x2="100" y1="-4" y2="12"/><line class="m-limit" x1="100" x2="100" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">246 / 246</span><span class="meter-target" role="cell">all</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Everyday changes with an offer</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="94.6" height="8"/><line class="m-halo" x1="90" x2="90" y1="-4" y2="12"/><line class="m-limit" x1="90" x2="90" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">212 / 224</span><span class="meter-target" role="cell">≥ 90%</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Everyday first edits within reference cost</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="93.8" height="8"/><line class="m-halo" x1="85" x2="85" y1="-4" y2="12"/><line class="m-limit" x1="85" x2="85" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">210 / 224</span><span class="meter-target" role="cell">≥ 85%</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Executable behavior contracts</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="92.5" height="8"/><line class="m-halo" x1="60" x2="60" y1="-4" y2="12"/><line class="m-limit" x1="60" x2="60" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">37 / 40</span><span class="meter-target" role="cell">≥ 24 of 40</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Project examples, first set</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="100" height="8"/><line class="m-halo" x1="50" x2="50" y1="-4" y2="12"/><line class="m-limit" x1="50" x2="50" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">10 / 10</span><span class="meter-target" role="cell">≥ 5 of 10</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Project examples, second set</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="60" height="8"/><line class="m-halo" x1="50" x2="50" y1="-4" y2="12"/><line class="m-limit" x1="50" x2="50" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">6 / 10</span><span class="meter-target" role="cell">≥ 5 of 10</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Hard sample with an offer</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="50" height="8"/><line class="m-halo" x1="50" x2="50" y1="-4" y2="12"/><line class="m-limit" x1="50" x2="50" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">6 / 12</span><span class="meter-target" role="cell">≥ 50%</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="missed"><span class="meter-name" role="rowheader">Hard sample within reference cost</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="33.3" height="8"/><line class="m-halo" x1="40" x2="40" y1="-4" y2="12"/><line class="m-limit" x1="40" x2="40" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">4 / 12</span><span class="meter-target" role="cell">≥ 40%</span><span class="meter-status" role="cell">Missed</span></div>
-            <div class="meter" role="row" data-status="missed"><span class="meter-name" role="rowheader">Passed with a distinct edit within cost</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="35" height="8"/><line class="m-halo" x1="45" x2="45" y1="-4" y2="12"/><line class="m-limit" x1="45" x2="45" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">7 / 20</span><span class="meter-target" role="cell">≥ 9 of 20</span><span class="meter-status" role="cell">Missed</span></div>
-          </div>
-
-          <div class="block-tight meters is-limits" id="meters-lower" role="table" aria-label="Selected 0.4.0 limits, lower is better">
-            <div class="meter meter-head" role="row">
-              <span class="meter-name" role="columnheader">Lower is better</span>
-              <span class="meter-track-head" aria-hidden="true"></span>
-              <span role="columnheader">Observed</span>
-              <span role="columnheader">Limit</span>
-              <span role="columnheader">Status</span>
-            </div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Added a copy where the reference did not</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="0" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">0 / 224</span><span class="meter-target" role="cell">≤ 5%</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Median additional wait, everyday</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="64.2" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">1.605 s</span><span class="meter-target" role="cell">≤ 2 s</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Median additional wait, hard sample</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="6.4" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">0.403 s</span><span class="meter-target" role="cell">≤ 5 s</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">12-member workspace, warm run</span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="18" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">0.539 s</span><span class="meter-target" role="cell">&lt; 2.4 s</span><span class="meter-status" role="cell">Met</span></div>
-            <div class="meter" role="row" data-status="met"><span class="meter-name" role="rowheader">Slowest median <code>show</code></span><span class="meter-track" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect class="m-bg" width="100" height="8"/><rect class="m-fill" width="5.6" height="8"/><line class="m-halo" x1="80" x2="80" y1="-4" y2="12"/><line class="m-limit" x1="80" x2="80" y1="-4" y2="12"/></svg></span><span class="meter-value" role="cell">3.50 ms</span><span class="meter-target" role="cell">&lt; 50 ms</span><span class="meter-status" role="cell">Met</span></div>
-          </div>
-
-          <figcaption class="split block-tight">
-            <div class="figure-caption col-a" id="fig-9-caption"><span class="label">Fig. 9</span><span>Fourteen of the 23 targets for 0.4.0, from <code class="nowrap">docs/Review-0.4.md</code>. In the upper group the tick marks the target; in the lower group the scale ends at 125% of the limit, and the tick marks the limit. The cost comparison counts ownership operations in the patch. It does not measure bytes allocated at runtime.</span></div>
-            <div class="col-b">
-              <p class="label">Replay the archived scores</p>
-              <div class="command mt-4">
-                <pre><code class="cmds"><span class="cmd"><span class="prompt">$ </span>python3 -B bench/results/0.4.0/replay.py</span></code></pre>
-                <button class="copy" type="button" data-copy="python3 -B bench/results/0.4.0/replay.py">Copy</button>
-              </div>
-              <p class="command-caption">The script re-scores the recorded aggregates with the existing scorer and prints every missed target. It needs Python&nbsp;3.10 or newer and no Rust build.</p>
-            </div>
-          </figcaption>
-          </figure>
-        </section>
-
-        <!-- 08 Limitations -->
-        <section class="section" id="limitations" aria-labelledby="limitations-title">
-          <header class="section-head">
-            <p class="label">08</p>
-            <h2 id="limitations-title">Limitations</h2>
-          </header>
-          <ul class="limits block-tight">
-            <li><h3>Saved files only</h3><p>BorrowMap reads saved files in a Cargo workspace. It does not see unsaved editor buffers or accept a loose Rust snippet.</p></li>
-            <li><h3>Bounded search</h3><p>BorrowMap tries up to six candidates per finding and does not search all combinations. Macros, generated code, complex trait bounds, conditional compilation and dependencies outside the workspace can limit the evidence or leave only guidance.</p></li>
-            <li><h3>Compiler evidence is not behavioral proof</h3><p>A trial does not prove equivalent output, lock order, drop order, API compatibility, zero allocation or the cheapest repair. Test evidence is only as good as the selected tests.</p></li>
-            <li><h3>Selected configuration</h3><p>A clean run covers the selected targets and features. Other features, platforms and downstream clients need separate checks.</p></li>
-            <li><h3>Project code runs as you</h3><p>Cargo runs build scripts and procedural macros with your permissions, and tests can change data or contact services. Use BorrowMap only on code you trust.</p></li>
-            <li><h3>Private data on disk</h3><p><code>target/borrowmap/</code> can contain paths, source, test names, patches and whole files. Keep it out of version control and public CI artifacts.</p></li>
-            <li><h3>Multi-file writes</h3><p>Each file is replaced atomically, but a crash or a concurrent edit can interrupt an update that spans several files. Undo has one step.</p></li>
-            <li><h3>Disk use</h3><p>By default, the private copy is trimmed to 256&nbsp;MiB per workspace after a run; <code class="nowrap">--cache-mib</code> sets another budget. Builds and tests can need more space while they run.</p></li>
-            <li><h3>Hidden borrow errors</h3><p>A type or syntax error in the same program can hide its borrow errors. BorrowMap then reports only the other errors and exits with status 3.</p></li>
-            <li><h3>Older compilers</h3><p>Projects that select rustc&nbsp;1.82 or older stop every check with an error about a compiler diagnostic that has no usable span. Tested releases from 1.83 onward work.</p></li>
+    <figure class="device hero-device" data-device aria-label="BorrowMap terminal UI replay">
+      <span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span>
+      <div class="dev-bar">
+        <span class="label">cargo-borrowmap 0.5.0</span>
+        <div class="dev-leds">
+          <span class="mk" aria-hidden="true">2</span>
+          <ul class="leds" aria-label="Steps">
+            <li class="led-item"><span class="led is-done" data-led></span><span class="label">Check</span><span class="vh" data-led-text>: done</span></li>
+            <li class="led-item"><span class="led is-on" data-led></span><span class="label">Choose</span><span class="vh" data-led-text>: current</span></li>
+            <li class="led-item"><span class="led" data-led></span><span class="label">Save</span><span class="vh" data-led-text>: not started</span></li>
           </ul>
-        </section>
-
-        <!-- 09 Installation -->
-        <section class="section" id="installation" aria-labelledby="installation-title">
-          <header class="section-head">
-            <p class="label">09</p>
-            <h2 id="installation-title">Installation</h2>
-          </header>
-          <div class="split block-tight">
-            <ol class="install-steps col-wide">
-              <li>
-                <div>
-                  <h3>Clone and install</h3>
-                  <p>Requires access to the private repository.</p>
-                  <div class="command">
-                    <pre><code class="cmds"><span class="cmd"><span class="prompt">$ </span>git clone https://github.com/<wbr>occarjlg6/<wbr>borrowmap.git</span>
-<span class="cmd"><span class="prompt">$ </span>cd borrowmap</span>
-<span class="cmd"><span class="prompt">$ </span>cargo install --locked --path cli</span>
-<span class="cmd"><span class="prompt">$ </span>cargo borrowmap --version</span></code></pre>
-                    <button class="copy" type="button" data-copy="git clone https://github.com/occarjlg6/borrowmap.git&#10;cd borrowmap&#10;cargo install --locked --path cli&#10;cargo borrowmap --version">Copy</button>
-                  </div>
-                </div>
-              </li>
-              <li>
-                <div>
-                  <h3>Run the first exercise</h3>
-                  <p>From the repository root, write the practice projects to a new directory and open the moved-string example from Fig.&nbsp;1.</p>
-                  <div class="command">
-                    <pre><code class="cmds"><span class="cmd"><span class="prompt">$ </span>python3 cli/tutorial.py ../borrowmap-practice</span>
-<span class="cmd"><span class="prompt">$ </span>cd ../borrowmap-practice/greeting</span>
-<span class="cmd"><span class="prompt">$ </span>cargo borrowmap</span></code></pre>
-                    <button class="copy" type="button" data-copy="python3 cli/tutorial.py ../borrowmap-practice&#10;cd ../borrowmap-practice/greeting&#10;cargo borrowmap">Copy</button>
-                  </div>
-                </div>
-              </li>
-              <li>
-                <div>
-                  <h3>Enable shell completion</h3>
-                  <p>This enables completion in the current Zsh session. For Bash, replace <code>zsh</code> with <code>bash</code>.</p>
-                  <div class="command">
-                    <pre><code class="cmds"><span class="cmd"><span class="prompt">$ </span>source &lt;(cargo borrowmap completions zsh)</span></code></pre>
-                    <button class="copy" type="button" data-copy="source &lt;(cargo borrowmap completions zsh)">Copy</button>
-                  </div>
-                </div>
-              </li>
-            </ol>
-            <dl class="spec is-stacked col-side">
-              <dt>Build</dt><dd>Stable Rust <strong>1.89</strong> or newer and Cargo.</dd>
-              <dt>Projects</dt><dd>Checked with the toolchain each project selects, Rust&nbsp;1.83 or newer. Your projects need no new dependency.</dd>
-              <dt>Git</dt><dd>Recommended for reviewing edits. Required for <code>audit <span class="nowrap">--diff</span></code>.</dd>
-              <dt>Python</dt><dd>3.10 or newer, only to generate the practice projects.</dd>
-              <dt>macOS</dt><dd>Run <code><span class="nowrap">xcode-select</span> <span class="nowrap">--install</span></code> if a linker is missing.</dd>
-              <dt>Windows</dt><dd>MSVC builds use the Visual Studio C++ build tools and the Windows SDK. GNU builds can need <span class="nowrap">MinGW-w64</span> binutils, including <code>dlltool.exe</code>, on <code>PATH</code>.</dd>
-              <dt>Remove</dt><dd><code>cargo borrowmap clean <span class="nowrap">--all</span></code> removes BorrowMap’s files from a project once no undo record is pending. <code>cargo uninstall <span class="nowrap">cargo-borrowmap</span></code> removes the executable.</dd>
-            </dl>
+        </div>
+      </div>
+      <div class="screen">
+        <span class="mk mk-signal mk-abs" aria-hidden="true">1</span>
+        <div class="lcdbox">
+          <div class="lcd" data-lcd aria-hidden="true">
+<div class="ln"><span class="d">Problem 1 of 1</span></div>
+<div class="ln"><span class="o">user</span> is gone after line 7, but line 8</div>
+<div class="ln">needs it</div>
+<div class="ln">Fix 1 of 3 · <span class="g">recommended</span></div>
+<div class="ln">Let <span class="o">log_name</span> borrow <span class="o">name</span> instead of</div>
+<div class="ln">taking it</div>
+<div class="ln"><span class="d">1 </span><span class="r">- fn log_name(name: String) {</span></div>
+<div class="ln"><span class="d">1 </span><span class="g">+ fn log_name(name: &amp;str) {</span></div>
+<div class="ln"><span class="d">7 </span><span class="r">-     log_name(user);</span></div>
+<div class="ln"><span class="d">7 </span><span class="g">+     log_name(&amp;user);</span></div>
+<div class="ln"> </div>
+<div class="ln"><span class="g">✓ </span>Tried on a copy: your code compiles.</div>
           </div>
-        </section>
+        </div>
+        <p class="vh" aria-live="off" data-status>Fix 1 of 3, recommended: Let log_name borrow name instead of taking it. Tried on a copy: your code compiles.</p>
+      </div>
+      <div class="keys" role="group" aria-label="Keys">
+        <div class="kcell"><button class="key key-run" type="button" data-key="run" aria-keyshortcuts="R" aria-label="RUN: run cargo borrowmap" disabled>RUN</button><span class="kl" aria-hidden="true">run</span><span class="mk mk-abs" aria-hidden="true">3</span></div>
+        <div class="kcell"><button class="key" type="button" data-key="next" aria-keyshortcuts="ArrowRight" aria-label="→: next fix" disabled>→</button><span class="kl" aria-hidden="true">next fix</span><span class="mk mk-abs" aria-hidden="true">4</span></div>
+        <div class="kcell"><button class="key" type="button" data-key="s" aria-keyshortcuts="S" aria-label="S: skip" disabled>S</button><span class="kl" aria-hidden="true">skip</span><span class="mk mk-abs" aria-hidden="true">5</span></div>
+        <div class="kcell"><button class="key" type="button" data-key="u" aria-keyshortcuts="U" aria-label="U: undo the last save" disabled>U</button><span class="kl" aria-hidden="true">undo</span></div>
+        <div class="kcell"><button class="key" type="button" data-key="q" aria-keyshortcuts="Q" aria-label="Q: quit" disabled>Q</button><span class="kl" aria-hidden="true">quit</span></div>
+        <div class="kcell"><button class="key" type="button" data-key="c" aria-keyshortcuts="C" aria-label="C: check again" disabled>C</button><span class="kl" aria-hidden="true">check</span></div>
+        <div class="kcell kcell-wide"><button class="key key-enter" type="button" data-key="enter" aria-label="Enter: fix it and save" disabled>ENTER</button><span class="kl" aria-hidden="true">fix it and save</span><span class="mk mk-abs" aria-hidden="true">6</span></div>
+      </div>
+      <div class="dev-foot">
+        <svg class="grille" viewBox="0 0 132 22" aria-hidden="true"><defs><pattern id="grille" width="11" height="11" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.1" fill="currentColor"/></pattern></defs><rect width="132" height="22" fill="url(#grille)"/></svg>
+        <span class="label">Session: greeting · rustc 1.100.1</span>
+      </div>
+    </figure>
 
+    <div class="hero-legend">
+      <ol class="legend">
+        <li><span class="mk mk-signal" aria-hidden="true">1</span><span><strong>Display.</strong> The terminal UI’s screens, rewrapped to 38 columns. Every line is text from a recorded session on the greeting practice project.</span></li>
+        <li><span class="mk" aria-hidden="true">2</span><span><strong>Step lights.</strong> Check, Choose and Save, from the header of the terminal UI. A blinking light marks a step that is running.</span></li>
+        <li><span class="mk" aria-hidden="true">3</span><span><strong>RUN.</strong> Runs <code>cargo borrowmap</code> in the project.</span></li>
+        <li><span class="mk" aria-hidden="true">4</span><span><strong>→</strong> Shows the next fix that compiled on the copy.</span></li>
+        <li><span class="mk" aria-hidden="true">5</span><span><strong>S, U, Q, C.</strong> Skip the problem, undo the last save, quit, check again.</span></li>
+        <li><span class="mk" aria-hidden="true">6</span><span><strong>ENTER.</strong> Saves the fix on the display: BorrowMap compiles it on a copy, runs your tests and then writes your files.</span></li>
+      </ol>
+      <p class="legend-note js-only">When a key on the device has focus, <kbd>R</kbd>, <kbd>→</kbd>, <kbd>S</kbd>, <kbd>U</kbd>, <kbd>Q</kbd> and <kbd>C</kbd> work as shortcuts.</p>
+    </div>
+
+  </div>
+</section>
+
+<section class="sec" id="candidates" aria-labelledby="candidates-title">
+  <div class="wrap">
+    <header class="sec-head">
+      <p class="kicker">01 · Trial bench</p>
+      <h2 id="candidates-title">Four candidates for one error</h2>
+      <p>rustc rejects line 8 of the greeting practice project with E0382, because line 7 moves <code>user</code> into <code>log_name</code>. BorrowMap tried four candidate edits, each compiled in a private copy. Pick the edit you would save, then compare your choice with BorrowMap’s.</p>
+    </header>
+
+    <div class="bench" data-bench>
+      <div class="bench-pick">
+        <p class="label" id="pick-label">Which edit would you save?</p>
+        <div class="pick" role="radiogroup" aria-labelledby="pick-label" data-pick>
+          <button type="button" class="opt" role="radio" aria-checked="false" data-cand="A" disabled><span class="opt-n" aria-hidden="true">A</span><span class="opt-t">Borrow the value</span><span class="opt-s">Adds <code>&amp;</code> on line 7</span></button>
+          <button type="button" class="opt" role="radio" aria-checked="false" data-cand="B" disabled><span class="opt-n" aria-hidden="true">B</span><span class="opt-t">Clone the moved value</span><span class="opt-s">Adds <code>.clone()</code> on line 7</span></button>
+          <button type="button" class="opt" role="radio" aria-checked="false" data-cand="C" disabled><span class="opt-n" aria-hidden="true">C</span><span class="opt-t">Use the value before moving it</span><span class="opt-s">Swaps lines 7 and 8</span></button>
+          <button type="button" class="opt" role="radio" aria-checked="false" data-cand="D" disabled><span class="opt-n" aria-hidden="true">D</span><span class="opt-t">Let log_name borrow name as &amp;str</span><span class="opt-s">Changes lines 1 and 7</span></button>
+        </div>
+      </div>
+
+      <figure class="device bench-dev" aria-label="Trial bench">
+        <span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span>
+        <div class="dev-bar">
+          <span class="label"><code>src/main.rs</code> · <span data-bench-title>before</span></span>
+          <button class="key js-only" type="button" data-bench-reset disabled>Before</button>
+        </div>
+        <div class="screen">
+          <div class="lcdbox">
+            <div class="lcd" data-bench-lcd aria-hidden="true">
+<div class="ln"><span class="d">1  </span>fn log_name(name: String) {</div>
+<div class="ln"><span class="d">2  </span>    println!("logging: {name}");</div>
+<div class="ln"><span class="d">3  </span>}</div>
+<div class="ln"><span class="d">4  </span></div>
+<div class="ln"><span class="d">5  </span>fn main() {</div>
+<div class="ln"><span class="d">6  </span>    let user = String::from("Ada");</div>
+<div class="ln"><span class="d">7  </span>    log_name(user);</div>
+<div class="ln"><span class="r">8! </span>    println!("done: {user}");</div>
+<div class="ln"><span class="d">9  </span>}</div>
+<div class="ln"> </div>
+<div class="ln"><span class="d">$ </span>cargo check</div>
+<div class="ln"><span class="r">error[E0382]</span>: borrow of moved value:</div>
+<div class="ln">`user`</div>
+<div class="ln"><span class="d"> --&gt; src/main.rs:8:22</span></div>
+            </div>
+          </div>
+          <p class="vh" data-bench-status>Before any edit, cargo check fails with error E0382, borrow of moved value user, at src/main.rs line 8.</p>
+        </div>
+        <dl class="readouts">
+          <div class="readout"><dt class="label">cargo check</dt><dd data-r="check"><span class="led is-bad"></span>error E0382</dd></div>
+          <div class="readout"><dt class="label">Time</dt><dd data-r="time">308 ms, baseline</dd></div>
+          <div class="readout"><dt class="label">Cost</dt><dd data-r="cost">–</dd></div>
+          <div class="readout"><dt class="label">Edit class</dt><dd data-r="class">–</dd></div>
+          <div class="readout"><dt class="label">Permission</dt><dd data-r="perm">–</dd></div>
+          <div class="readout"><dt class="label">BorrowMap</dt><dd data-r="num">4 tried, 3 numbered</dd></div>
+        </dl>
+      </figure>
+
+      <div class="bench-info">
+        <div class="bench-score js-only">
+          <p class="label">Trials</p>
+          <ul class="score-leds" aria-label="Candidates tried">
+            <li class="led-item"><span class="led" data-score="A"></span>A<span class="vh" data-score-text="A">: not tried</span></li>
+            <li class="led-item"><span class="led" data-score="B"></span>B<span class="vh" data-score-text="B">: not tried</span></li>
+            <li class="led-item"><span class="led" data-score="C"></span>C<span class="vh" data-score-text="C">: not tried</span></li>
+            <li class="led-item"><span class="led" data-score="D"></span>D<span class="vh" data-score-text="D">: not tried</span></li>
+          </ul>
+          <p class="bench-verdict" aria-live="polite" data-verdict>Tried 0 of 4.</p>
+          <p class="label">Risk notes from the report</p>
+          <p class="risk" data-risk>The report’s risk notes for a candidate appear here after its trial.</p>
+        </div>
+        <div class="no-js">
+        <table class="nojs-table">
+          <caption class="vh">Trial results for the four candidates</caption>
+          <thead><tr><th scope="col">Candidate</th><th scope="col">cargo check</th><th scope="col">BorrowMap</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">A · Borrow the value</th><td>error E0308</td><td>No number</td></tr>
+            <tr><th scope="row">B · Clone the moved value</th><td>ok</td><td>Number 2</td></tr>
+            <tr><th scope="row">C · Use the value before moving it</th><td>ok</td><td>Number 3, read first</td></tr>
+            <tr><th scope="row">D · Let log_name borrow name as &amp;str</th><td>ok</td><td>Number 1, recommended</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <p class="bench-note">Edit classes run from 0 to 5 and describe the transformation, not a measured runtime cost. Program output comes from <code>cargo run</code> on each edited copy and was recorded for this page.</p>
       </div>
     </div>
   </div>
+</section>
+
+<section class="sec" id="verification" aria-labelledby="verification-title">
+  <div class="wrap">
+    <header class="sec-head">
+      <p class="kicker">02 · Sequencer</p>
+      <h2 id="verification-title">Six cargo check runs in 631 ms</h2>
+      <p>Every candidate is compiled before BorrowMap shows it. For the error on the trial bench, the JSON report traces six <code>cargo check</code> runs: the baseline, a probe that confirms the edited code is active, and one trial per candidate.</p>
+    </header>
+
+    <figure class="device seq" data-seq aria-labelledby="seq-cap">
+      <span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span>
+      <div class="seq-top">
+        <button class="key key-run js-only" type="button" data-seq-play disabled>PLAY</button>
+        <div class="seq-clock" aria-hidden="true"><div class="lcd" data-seq-clock><div class="ln">0631 MS</div></div></div>
+        <span class="label js-only">Playback runs four times slower than recorded</span>
+      </div>
+      <ol class="seq-rows">
+        <li class="seq-row is-bad" data-seq-row data-start="0" data-ms="308">
+          <span class="seq-name"><span class="label">Baseline</span>The code as written, with E0382</span>
+          <svg class="seq-track" viewBox="0 0 631 18" preserveAspectRatio="none" aria-hidden="true"><rect class="slot" x="0.5" y="0.5" width="307" height="17"/><rect class="fill" x="0" y="0" width="308" height="18"/></svg>
+          <span class="seq-ms">308 ms</span><span class="seq-res"><span class="led is-bad"></span>error</span>
+        </li>
+        <li class="seq-row is-bad" data-seq-row data-start="308" data-ms="72">
+          <span class="seq-name"><span class="label">Probe</span>Unknown macros at the edited sites</span>
+          <svg class="seq-track" viewBox="0 0 631 18" preserveAspectRatio="none" aria-hidden="true"><rect class="slot" x="308.5" y="0.5" width="71" height="17"/><rect class="fill" x="308" y="0" width="72" height="18"/></svg>
+          <span class="seq-ms">72 ms</span><span class="seq-res"><span class="led is-bad"></span>error</span>
+        </li>
+        <li class="seq-row is-bad" data-seq-row data-start="380" data-ms="107">
+          <span class="seq-name"><span class="label">Trial · A</span>Borrow the value</span>
+          <svg class="seq-track" viewBox="0 0 631 18" preserveAspectRatio="none" aria-hidden="true"><rect class="slot" x="380.5" y="0.5" width="106" height="17"/><rect class="fill" x="380" y="0" width="107" height="18"/></svg>
+          <span class="seq-ms">107 ms</span><span class="seq-res"><span class="led is-bad"></span>error</span>
+        </li>
+        <li class="seq-row" data-seq-row data-start="487" data-ms="50">
+          <span class="seq-name"><span class="label">Trial · D</span>Let log_name borrow name as &amp;str</span>
+          <svg class="seq-track" viewBox="0 0 631 18" preserveAspectRatio="none" aria-hidden="true"><rect class="slot" x="487.5" y="0.5" width="49" height="17"/><rect class="fill" x="487" y="0" width="50" height="18"/></svg>
+          <span class="seq-ms">50 ms</span><span class="seq-res"><span class="led is-ok"></span>ok</span>
+        </li>
+        <li class="seq-row" data-seq-row data-start="537" data-ms="49">
+          <span class="seq-name"><span class="label">Trial · B</span>Clone the moved value</span>
+          <svg class="seq-track" viewBox="0 0 631 18" preserveAspectRatio="none" aria-hidden="true"><rect class="slot" x="537.5" y="0.5" width="48" height="17"/><rect class="fill" x="537" y="0" width="49" height="18"/></svg>
+          <span class="seq-ms">49 ms</span><span class="seq-res"><span class="led is-ok"></span>ok</span>
+        </li>
+        <li class="seq-row" data-seq-row data-start="586" data-ms="45">
+          <span class="seq-name"><span class="label">Trial · C</span>Use the value before moving it</span>
+          <svg class="seq-track" viewBox="0 0 631 18" preserveAspectRatio="none" aria-hidden="true"><rect class="slot" x="586.5" y="0.5" width="44" height="17"/><rect class="fill" x="586" y="0" width="45" height="18"/></svg>
+          <span class="seq-ms">45 ms</span><span class="seq-res"><span class="led is-ok"></span>ok</span>
+        </li>
+      </ol>
+      <div class="seq-axis" aria-hidden="true"><div class="seq-ticks"><span>0</span><span>100</span><span>200</span><span>300</span><span>400</span><span>500</span><span>600 ms</span></div></div>
+      <figcaption class="seq-note" id="seq-cap">Durations from the report’s trace, with rustc 1.100.1. Bars are drawn end to end in trace order. The baseline fails because of E0382. The probe fails by design: it inserts a unique unknown macro at each edited site and looks for rustc’s error at the expected offset.</figcaption>
+    </figure>
+
+    <div class="stages">
+      <section class="stage-group g-check" aria-labelledby="st-check">
+        <h3 class="label" id="st-check"><span class="led is-done" aria-hidden="true"></span>Check</h3>
+        <p class="stage-when">Runs when you start <code>cargo borrowmap</code>.</p>
+        <ol class="stage-list">
+          <li class="stage"><h4><span class="n" aria-hidden="true">01</span>Baseline</h4><p>Runs <code>cargo check --message-format=json --keep-going</code> with your arguments.</p></li>
+          <li class="stage"><h4><span class="n" aria-hidden="true">02</span>Mirror</h4><p>Copies the workspace sources into <code>target/borrowmap/scratch</code>. Every experimental edit runs on this copy.</p></li>
+          <li class="stage"><h4><span class="n" aria-hidden="true">03</span>Generate</h4><p>Combines rustc’s structured suggestions with syntax-directed proposals and budgets six trials per finding.</p></li>
+          <li class="stage"><h4><span class="n" aria-hidden="true">04</span>Probe</h4><p>Confirms that the edited code is active in this build.</p></li>
+          <li class="stage"><h4><span class="n" aria-hidden="true">05</span>Trial</h4><p>Compiles candidates in the copy. Up to 32 independent body edits in different functions share one check.</p></li>
+          <li class="stage"><h4><span class="n" aria-hidden="true">06</span>Dependents</h4><p>Follows edited packages to their transitive workspace consumers and compiles them.</p></li>
+        </ol>
+      </section>
+      <section class="stage-group g-choose" aria-labelledby="st-choose">
+        <h3 class="label" id="st-choose"><span class="led is-on" aria-hidden="true"></span>Choose</h3>
+        <p class="stage-when">Runs before the first problem card.</p>
+        <ol class="stage-list">
+          <li class="stage"><h4><span class="n" aria-hidden="true">07</span>Rank</h4><p>Uses the typed kind of each candidate and the visibility of the edited function.</p></li>
+        </ol>
+      </section>
+      <section class="stage-group g-save" aria-labelledby="st-save">
+        <h3 class="label" id="st-save"><span class="led" aria-hidden="true"></span>Save</h3>
+        <p class="stage-when">Runs after the last problem card.</p>
+        <ol class="stage-list">
+          <li class="stage"><h4><span class="n" aria-hidden="true">08</span>Combine and test</h4><p>Compiles all chosen edits as one change in the copy and runs your tests on it.</p></li>
+          <li class="stage"><h4><span class="n" aria-hidden="true">09</span>Write</h4><p>Checks the analysis receipt, the report ID and the SHA-256 of every recorded input, then replaces each file atomically.</p></li>
+          <li class="stage"><h4><span class="n" aria-hidden="true">10</span>Record undo</h4><p>Stores the forward patch. <code>cargo borrowmap undo</code> reverses the save when every changed region still matches exactly.</p></li>
+        </ol>
+      </section>
+    </div>
+
+    <div class="claim">
+      <p>A passing trial means that the targeted diagnostic disappeared and that no unexplained new error appeared in the checked scope.</p>
+      <p>Other baseline errors can remain. No compiler result guarantees preserved behavior, performance or compatibility outside the workspace, so the terminal UI runs your tests before every save. The scorecard for 0.4.0 met 21 of 23 technical targets; both misses concern the cost of the first proposed edit. <a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/Review-0.4.md">Read the 0.4 review</a>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="specifications" aria-labelledby="specifications-title">
+  <div class="wrap">
+    <div class="band-head">
+      <h2 id="specifications-title">Specifications</h2>
+      <span class="label">cargo-borrowmap 0.5.0</span>
+    </div>
+    <dl class="specs">
+      <div class="spec"><dt class="label">Invocation</dt><dd>Run <code>cargo borrowmap</code> where you would run <code>cargo check</code>, with the same package and feature arguments.</dd></div>
+      <div class="spec"><dt class="label">Input</dt><dd>A Cargo workspace on Rust 1.83 or newer, checked with the toolchain it selects.</dd></div>
+      <div class="spec"><dt class="label">Diagnostics</dt><dd>rustc’s JSON output from <code>cargo check --message-format=json --keep-going</code>.</dd></div>
+      <div class="spec"><dt class="label">Candidates</dt><dd>From rustc’s suggestions and BorrowMap’s rules, up to six per finding. Each one is compiled in a private copy before you see it.</dd></div>
+      <div class="spec"><dt class="label">Save</dt><dd>Your tests run before every save in the terminal UI. <code>--no-tests</code> leaves them out.</dd></div>
+      <div class="spec"><dt class="label">Undo</dt><dd>Reverses the last save: <kbd>U</kbd> in the terminal UI, or <code>cargo borrowmap undo</code>.</dd></div>
+      <div class="spec"><dt class="label">Output</dt><dd>Terminal UI in an interactive terminal, plain text for pipes and CI, the <code>--json</code> report (schema 4) and the <code>--inspector</code> view.</dd></div>
+      <div class="spec"><dt class="label">Data</dt><dd>No account, upload service or telemetry. BorrowMap runs your own Cargo and rustc.</dd></div>
+      <div class="spec"><dt class="label">Build</dt><dd>Stable Rust 1.89 or newer and Cargo.</dd></div>
+      <div class="spec"><dt class="label">Status</dt><dd>Version 0.5.0, private preview. Publishing to crates.io is disabled.</dd></div>
+    </dl>
+
+    <section aria-labelledby="limits-title">
+    <div class="band-head">
+      <h3 class="h2" id="limits-title">Limits</h3>
+      <span class="label">Read before the first run</span>
+    </div>
+    <dl class="specs">
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Files</dt><dd>BorrowMap reads saved files in a Cargo workspace. It does not see unsaved editor buffers or accept a loose Rust snippet.</dd></div>
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Search</dt><dd>Up to six candidates per finding, without searching combinations. Macros, generated code and conditional compilation can leave only guidance.</dd></div>
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Evidence</dt><dd>A trial does not prove equal output, drop order, API compatibility or the cheapest repair. Test evidence is only as good as the selected tests.</dd></div>
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Configuration</dt><dd>A clean run covers the selected targets and features. Other features, platforms and downstream clients need separate checks.</dd></div>
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Trust</dt><dd>Build scripts, procedural macros and tests run with your permissions. Use BorrowMap only on code you trust.</dd></div>
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Local data</dt><dd><code>target/borrowmap/</code> can contain paths, source, patches and whole files. Keep it out of version control and public CI artifacts.</dd></div>
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Writes</dt><dd>Each file is replaced atomically, but a crash or a concurrent edit can interrupt a change that spans several files.</dd></div>
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Disk</dt><dd>The private copy is trimmed to 256 MiB per workspace after a run. <code>--cache-mib</code> sets another budget.</dd></div>
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Hidden errors</dt><dd>A type or syntax error can hide borrow errors. BorrowMap then reports only the other errors and exits with status 3.</dd></div>
+      <div class="spec"><dt class="label"><span class="warn" aria-hidden="true"></span>Compilers</dt><dd>Projects that select rustc 1.82 or older stop every check with an error. Tested releases from 1.83 onward work.</dd></div>
+    </dl>
+    </section>
+  </div>
+</section>
+
+<section class="sec" id="diagnostics" aria-labelledby="diagnostics-title">
+  <div class="wrap">
+    <header class="sec-head">
+      <p class="kicker">04 · Pad bank</p>
+      <h2 id="diagnostics-title">Diagnostics with worked exercises</h2>
+      <p>Each of these 16 ownership, borrowing and lifetime diagnostics has a practice project and a worked exercise in the CLI reference. Each pad shows rustc’s message without variable names. Press one to see the error that rustc 1.100.1 reports for its practice project.</p>
+    </header>
+
+    <div class="padbank" data-padbank>
+      <div class="padbank-pads">
+        <div class="pads" role="radiogroup" aria-label="Diagnostics" data-pads>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="0" disabled><span class="pad-code">E0106</span><span class="pad-msg">missing lifetime specifier</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="1" disabled><span class="pad-code">E0277</span><span class="pad-msg">Rc&lt;String&gt; cannot be sent between threads safely</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="2" disabled><span class="pad-code">E0373</span><span class="pad-msg">closure may outlive the current function</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="true" data-pad="3" disabled><span class="pad-code">E0382</span><span class="pad-msg">borrow of moved value</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="4" disabled><span class="pad-code">E0499</span><span class="pad-msg">cannot borrow as mutable more than once at a time</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="5" disabled><span class="pad-code">E0502</span><span class="pad-msg">cannot borrow as immutable because it is also borrowed as mutable</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="6" disabled><span class="pad-code">E0503</span><span class="pad-msg">cannot use because it was mutably borrowed</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="7" disabled><span class="pad-code">E0505</span><span class="pad-msg">cannot move out because it is borrowed</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="8" disabled><span class="pad-code">E0506</span><span class="pad-msg">cannot assign because it is borrowed</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="9" disabled><span class="pad-code">E0515</span><span class="pad-msg">cannot return value referencing local variable</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="10" disabled><span class="pad-code">E0521</span><span class="pad-msg">borrowed data escapes outside of function</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="11" disabled><span class="pad-code">E0596</span><span class="pad-msg">cannot borrow as mutable, as it is not declared as mutable</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="12" disabled><span class="pad-code">E0597</span><span class="pad-msg">does not live long enough</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="13" disabled><span class="pad-code">E0716</span><span class="pad-msg">temporary value dropped while borrowed</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="14" disabled><span class="pad-code">No code</span><span class="pad-msg">future cannot be sent between threads safely</span></button>
+          <button type="button" class="pad" role="radio" aria-checked="false" data-pad="15" disabled><span class="pad-code">No code</span><span class="pad-msg">lifetime may not live long enough</span></button>
+        </div>
+      </div>
+
+      <figure class="device pad-dev" aria-label="Pad display">
+        <span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span>
+        <div class="dev-bar"><span class="label">cargo check · rustc 1.100.1</span><span class="label" data-pad-project>greeting</span></div>
+        <div class="screen">
+          <div class="lcdbox">
+            <div class="lcd" data-pad-lcd aria-hidden="true">
+<div class="ln"><span class="r">error[E0382]</span>: borrow of moved value:</div>
+<div class="ln">`user`</div>
+<div class="ln"><span class="d"> --&gt; src/main.rs:8:22</span></div>
+<div class="ln"><span class="o">value borrowed here after move</span></div>
+<div class="ln"> </div>
+<div class="ln"><span class="d">Exercise  </span>Repair a moved string</div>
+            </div>
+          </div>
+          <p class="vh" aria-live="polite" data-pad-status>E0382 in the greeting project: borrow of moved value user, at src/main.rs line 8, column 22. Exercise: Repair a moved string.</p>
+        </div>
+        <div class="pad-link">
+          <a data-pad-link href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md#repair-a-moved-string">Worked exercise: <span data-pad-title>Repair a moved string</span> <span class="ext" aria-hidden="true">↗</span></a>
+          <span class="label">44 practice projects: <code>python3 cli/tutorial.py DIR</code></span>
+        </div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="report" aria-labelledby="report-title">
+  <div class="wrap">
+    <header class="sec-head">
+      <p class="kicker">05 · Output</p>
+      <h2 id="report-title">JSON report and exit status</h2>
+      <p><code>cargo borrowmap --json</code> writes one UTF-8 object to stdout that matches <code>target/borrowmap/latest.json</code>. The report declares <code>"schema": 4</code>, which <code>docs/report-v4.schema.json</code> defines. Read the exit status before parsing.</p>
+    </header>
+
+    <div class="report" data-report>
+      <div class="report-pick">
+        <p class="label" id="exit-label">Exit status</p>
+        <div class="exits" role="radiogroup" aria-labelledby="exit-label" data-exits>
+          <button type="button" class="opt" role="radio" aria-checked="false" data-exit="0" disabled><span class="opt-n">0</span><span class="opt-t">The original compiler check passed. Audit findings or failing tests can still exist.</span></button>
+          <button type="button" class="opt" role="radio" aria-checked="true" data-exit="1" disabled><span class="opt-n">1</span><span class="opt-t">Ownership findings, possibly alongside other errors.</span></button>
+          <button type="button" class="opt" role="radio" aria-checked="false" data-exit="2" disabled><span class="opt-n">2</span><span class="opt-t">Tool error, or a partial feature comparison. Other errors may produce no JSON.</span></button>
+          <button type="button" class="opt" role="radio" aria-checked="false" data-exit="3" disabled><span class="opt-n">3</span><span class="opt-t">Only other compiler errors were observed.</span></button>
+          <button type="button" class="opt" role="radio" aria-checked="false" data-exit="130" disabled><span class="opt-n">130</span><span class="opt-t">Analysis interrupted.</span></button>
+        </div>
+      </div>
+
+      <figure class="device report-dev" aria-label="Report output">
+        <span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span><span class="screw" aria-hidden="true"></span>
+        <div class="dev-bar"><span class="label" data-out-project>Project: greeting</span><span class="label">schema 4</span></div>
+        <div class="screen">
+          <div class="out-head"><span data-out-cmd>$ cargo borrowmap --json</span><span class="parse"><span class="led is-ok" data-out-led></span><span data-out-parse>exit 1 · parse</span></span></div>
+<pre class="out" data-out tabindex="0" role="region" aria-label="Output for exit status 1">{
+  <span class="k">"schema"</span>: <span class="n">4</span>,
+  <span class="k">"ok"</span>: <span class="n">false</span>,
+  <span class="k">"cases"</span>: [{
+    <span class="k">"id"</span>: <span class="s">"src/main.rs:8:22:E0382"</span>,
+    <span class="k">"title"</span>: <span class="s">"borrow of moved value: `user`"</span>,
+    <span class="k">"fixes"</span>: [
+      { <span class="k">"number"</span>: <span class="n">1</span>,
+        <span class="k">"title"</span>: <span class="s">"Let log_name borrow name as &amp;str"</span>,
+        <span class="k">"check"</span>: <span class="s">"ok"</span>, <span class="k">"permission"</span>: <span class="s">"can-apply"</span> },
+      { <span class="k">"number"</span>: <span class="n">2</span>,
+        <span class="k">"title"</span>: <span class="s">"Clone the moved value"</span>,
+        <span class="k">"check"</span>: <span class="s">"ok"</span>, <span class="k">"permission"</span>: <span class="s">"can-apply"</span> },
+      { <span class="k">"number"</span>: <span class="n">3</span>,
+        <span class="k">"title"</span>: <span class="s">"Use the value before moving it"</span>,
+        <span class="k">"check"</span>: <span class="s">"ok"</span>, <span class="k">"permission"</span>: <span class="s">"read-first"</span> },
+      { <span class="k">"title"</span>: <span class="s">"Borrow the value"</span>,
+        <span class="k">"check"</span>: <span class="s">"partial"</span>, <span class="k">"permission"</span>: <span class="s">"not-offered"</span> }
+    ]
+  }]
+}</pre>
+<template data-out-tpl="0" data-cmd="$ cargo borrowmap --json" data-project="Project: greeting, after fix 1" data-parse="ok" data-note="No cases and no other errors. Audit findings or failing tests can still exist.">{
+  <span class="k">"schema"</span>: <span class="n">4</span>,
+  <span class="k">"ok"</span>: <span class="n">true</span>,
+  <span class="k">"by"</span>: {
+    <span class="k">"command"</span>: <span class="s">"cargo borrowmap --json"</span>,
+    <span class="k">"check"</span>: <span class="s">"cargo check --message-format=json --keep-going --locked"</span>,
+    <span class="k">"judge"</span>: <span class="s">"rustc"</span>,
+    <span class="k">"version"</span>: <span class="s">"1.100.1"</span>
+  },
+  <span class="k">"cases"</span>: [],
+  <span class="k">"other"</span>: []
+}</template>
+<template data-out-tpl="1" data-cmd="$ cargo borrowmap --json" data-project="Project: greeting" data-parse="ok" data-note="Abridged: each fix also carries its cost, class, kind, tier, patch, edits and risks.">{
+  <span class="k">"schema"</span>: <span class="n">4</span>,
+  <span class="k">"ok"</span>: <span class="n">false</span>,
+  <span class="k">"cases"</span>: [{
+    <span class="k">"id"</span>: <span class="s">"src/main.rs:8:22:E0382"</span>,
+    <span class="k">"title"</span>: <span class="s">"borrow of moved value: `user`"</span>,
+    <span class="k">"fixes"</span>: [
+      { <span class="k">"number"</span>: <span class="n">1</span>,
+        <span class="k">"title"</span>: <span class="s">"Let log_name borrow name as &amp;str"</span>,
+        <span class="k">"check"</span>: <span class="s">"ok"</span>, <span class="k">"permission"</span>: <span class="s">"can-apply"</span> },
+      { <span class="k">"number"</span>: <span class="n">2</span>,
+        <span class="k">"title"</span>: <span class="s">"Clone the moved value"</span>,
+        <span class="k">"check"</span>: <span class="s">"ok"</span>, <span class="k">"permission"</span>: <span class="s">"can-apply"</span> },
+      { <span class="k">"number"</span>: <span class="n">3</span>,
+        <span class="k">"title"</span>: <span class="s">"Use the value before moving it"</span>,
+        <span class="k">"check"</span>: <span class="s">"ok"</span>, <span class="k">"permission"</span>: <span class="s">"read-first"</span> },
+      { <span class="k">"title"</span>: <span class="s">"Borrow the value"</span>,
+        <span class="k">"check"</span>: <span class="s">"partial"</span>, <span class="k">"permission"</span>: <span class="s">"not-offered"</span> }
+    ]
+  }]
+}</template>
+<template data-out-tpl="2" data-cmd="$ cargo borrowmap --json --features nope" data-project="Project: greeting, after fix 1" data-parse="bad" data-note="Cargo stopped before checking because the feature does not exist, so stdout stays empty."><span class="d">stdout: empty</span>
+
+<span class="d">stderr:</span>
+BorrowMap: Cargo did not finish checking this workspace.
+<span class="r">  error: the package 'greeting' does not contain this feature: nope</span></template>
+<template data-out-tpl="3" data-cmd="$ cargo borrowmap --json" data-project="Project: one type error" data-parse="ok" data-note="The project’s only error is a type error on line 2: let count: u32 = &quot;3&quot;;">{
+  <span class="k">"schema"</span>: <span class="n">4</span>,
+  <span class="k">"ok"</span>: <span class="n">false</span>,
+  <span class="k">"cases"</span>: [],
+  <span class="k">"other"</span>: [{
+    <span class="k">"id"</span>: <span class="s">"src/main.rs:2:22:E0308"</span>,
+    <span class="k">"code"</span>: <span class="s">"E0308"</span>,
+    <span class="k">"kind"</span>: <span class="s">"other"</span>,
+    <span class="k">"title"</span>: <span class="s">"mismatched types"</span>,
+    <span class="k">"fixes"</span>: []
+  }]
+}</template>
+<template data-out-tpl="130" data-cmd="$ cargo borrowmap --json" data-project="Project: greeting" data-parse="bad" data-note="Exit status 130 means that the analysis was interrupted."><span class="d"># Analysis interrupted. Do not parse stdout.</span></template>
+          <p class="out-note" data-out-note>Abridged: each fix also carries its cost, class, kind, tier, patch, edits and risks.</p>
+        </div>
+      </figure>
+
+      <div class="report-notes">
+        <p>Parse the report only after exit status 0, 1 or 3. Test outcomes are separate from the exit status, so keep <code>cargo test</code> as the CI gate.</p>
+        <p>Never execute command strings copied from a report. A positive number selects a candidate in that report only, and the apply step checks the receipt and input hashes again.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="install" aria-labelledby="install-title">
+  <div class="wrap">
+    <div class="install">
+      <div>
+        <p class="kicker">06 · Install</p>
+        <h2 id="install-title">Install</h2>
+        <p>The repository is private during the preview, so these steps need access to it. Cargo installs <code>cargo-borrowmap</code> in <code>~/.cargo/bin</code>, and <code>cargo borrowmap</code> then works in any Cargo project without a new dependency.</p>
+        <p class="copy-status vh" aria-live="polite" data-copy-status></p>
+      </div>
+      <div class="cmds">
+        <div class="cmd">
+          <div class="cmd-head"><span class="label">Clone and install</span><button class="copy js-only" type="button" data-copy="cmd-install" aria-label="Copy the install commands"><span class="led" aria-hidden="true"></span><span data-copy-label>Copy</span></button></div>
+<pre id="cmd-install"><span class="p">$ </span>git clone https://github.com/occarjlg6/borrowmap.git
+<span class="p">$ </span>cd borrowmap
+<span class="p">$ </span>cargo install --locked --path cli
+<span class="p">$ </span>cargo borrowmap --version</pre>
+        </div>
+        <div class="cmd">
+          <div class="cmd-head"><span class="label">Run the first exercise</span><button class="copy js-only" type="button" data-copy="cmd-first" aria-label="Copy the first exercise commands"><span class="led" aria-hidden="true"></span><span data-copy-label>Copy</span></button></div>
+<pre id="cmd-first"><span class="p">$ </span>python3 cli/tutorial.py ../borrowmap-practice
+<span class="p">$ </span>cd ../borrowmap-practice/greeting
+<span class="p">$ </span><span class="hl">cargo borrowmap</span></pre>
+          <p class="cmd-note">Run these from the repository root. The script writes the 44 practice projects, and the last command opens the one on this page.</p>
+        </div>
+        <div class="cmd">
+          <div class="cmd-head"><span class="label">Shell completion, Zsh</span><button class="copy js-only" type="button" data-copy="cmd-completion" aria-label="Copy the completion command"><span class="led" aria-hidden="true"></span><span data-copy-label>Copy</span></button></div>
+<pre id="cmd-completion"><span class="p">$ </span>source &lt;(cargo borrowmap completions zsh)</pre>
+          <p class="cmd-note">This enables completion in the current shell session. For Bash, replace <code>zsh</code> with <code>bash</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <dl class="reqs">
+      <div class="req"><dt class="label">Build</dt><dd>Stable Rust 1.89 or newer and Cargo.</dd></div>
+      <div class="req"><dt class="label">Projects</dt><dd>Checked with the toolchain each project selects, Rust 1.83 or newer. Your projects need no new dependency.</dd></div>
+      <div class="req"><dt class="label">Git</dt><dd>Recommended for reviewing edits. Required for <code>audit --diff</code>.</dd></div>
+      <div class="req"><dt class="label">Python</dt><dd>3.10 or newer, only to write the practice projects.</dd></div>
+      <div class="req"><dt class="label">macOS</dt><dd>Run <code>xcode-select --install</code> if a linker is missing.</dd></div>
+      <div class="req"><dt class="label">Windows MSVC</dt><dd>The Visual Studio C++ build tools and the Windows SDK.</dd></div>
+      <div class="req"><dt class="label">Windows GNU</dt><dd>Builds can need MinGW-w64 binutils, including <code>dlltool.exe</code>, on <code>PATH</code>.</dd></div>
+      <div class="req"><dt class="label">Remove</dt><dd><code>cargo borrowmap clean --all</code> removes BorrowMap’s files from a project once no undo record is pending. <code>cargo uninstall cargo-borrowmap</code> removes the executable.</dd></div>
+    </dl>
+
+    <table class="commands">
+      <caption class="label">Common commands</caption>
+      <thead><tr><th scope="col">Task</th><th scope="col">Command</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Check one package with a feature</th><td><code>cargo borrowmap -p app --features metrics</code></td></tr>
+        <tr><th scope="row">Save without running tests</th><td><code>cargo borrowmap --no-tests</code></td></tr>
+        <tr><th scope="row">Undo the last save</th><td><code>cargo borrowmap undo</code></td></tr>
+        <tr><th scope="row">Print plain text</th><td><code>cargo borrowmap --plain</code></td></tr>
+        <tr><th scope="row">Open the two-pane Inspector</th><td><code>cargo borrowmap --inspector</code></td></tr>
+        <tr><th scope="row">Preview candidate 1 as a diff</th><td><code>cargo borrowmap apply --dry-run 1</code></td></tr>
+        <tr><th scope="row">List every command and option</th><td><code>cargo borrowmap help all</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
 </main>
 
-<footer class="footer page">
-  <div class="footer-top grid">
-    <div class="footer-brand">
-      <p class="wordmark"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="2" width="5" height="20" fill="currentColor"/><rect x="11.1" y="6.9" width="4.4" height="9.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect class="mark-signal" x="18.25" y="14.5" width="3.75" height="3.75"/></svg>BorrowMap</p>
-      <p>Compiler-checked fixes for Rust ownership and lifetime errors. Version&nbsp;0.5.0, private preview. Publishing to crates.io is disabled.</p>
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand" href="/"><span class="brand-led" aria-hidden="true"></span>borrowmap</a>
+        <p>Compiler-checked fixes for Rust ownership and borrowing errors. Version 0.5.0, private preview.</p>
+        <p>No account, upload service or telemetry. BorrowMap runs your own Cargo and rustc.</p>
+      </div>
+      <nav aria-labelledby="foot-docs">
+        <h2 id="foot-docs">Documentation</h2>
+        <ul>
+          <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md">CLI reference</a></li>
+          <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/Protocol.md">Verification and JSON protocol</a></li>
+          <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/report-v4.schema.json">Report schema, version 4</a></li>
+          <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/SECURITY.md">Local data and trust</a></li>
+        </ul>
+      </nav>
+      <nav aria-labelledby="foot-evidence">
+        <h2 id="foot-evidence">Evidence</h2>
+        <ul>
+          <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/Review-0.4.md">0.4 review and targets</a></li>
+          <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/bench/results/0.4.0/README.md">Scorecard archive</a></li>
+          <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/bench/safety/README.md">Safety checks</a></li>
+          <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/Review-0.5.md">0.5 release decisions</a></li>
+        </ul>
+      </nav>
     </div>
-    <nav class="footer-col" aria-labelledby="footer-docs">
-      <h2 class="label" id="footer-docs">Documentation</h2>
-      <ul>
-        <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/cli/README.md">CLI reference</a></li>
-        <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/Protocol.md">Verification and JSON protocol</a></li>
-        <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/report-v4.schema.json">Report schema, version 4</a></li>
-        <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/SECURITY.md">Local data and trust</a></li>
-      </ul>
-    </nav>
-    <nav class="footer-col" aria-labelledby="footer-evidence">
-      <h2 class="label" id="footer-evidence">Evidence</h2>
-      <ul>
-        <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/Review-0.4.md">0.4 review and targets</a></li>
-        <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/bench/results/0.4.0/README.md">Scorecard archive</a></li>
-        <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/bench/safety/README.md">Safety checks</a></li>
-        <li><a href="https://github.com/occarjlg6/borrowmap/blob/main/docs/Review-0.5.md">0.5 release decisions</a></li>
-      </ul>
-    </nav>
-    <nav class="footer-col" aria-labelledby="footer-page">
-      <h2 class="label" id="footer-page">Contents</h2>
-      <ul>
-        <li><a href="#workflow">Workflow</a></li>
-        <li><a href="#verification">Verification model</a></li>
-        <li><a href="#limitations">Limitations</a></li>
-        <li><a href="#installation">Installation</a></li>
-      </ul>
-    </nav>
-  </div>
-  <div class="footer-bottom">
-    <p>No account, upload service or telemetry. BorrowMap runs your own Cargo and rustc.</p>
-    <p>Set in Instrument Sans and Fragment Mono, both under the SIL Open Font License 1.1 (license texts: <a href="/assets/fonts/OFL-InstrumentSans.txt">Instrument Sans</a>, <a href="/assets/fonts/OFL-FragmentMono.txt">Fragment Mono</a>).</p>
+    <div class="foot-small">
+      <span>Set in Archivo, Space Mono and VT323, each licensed under the SIL Open Font License 1.1. License texts: <a href="/assets/fonts/OFL-Archivo.txt">Archivo</a>, <a href="/assets/fonts/OFL-SpaceMono.txt">Space Mono</a>, <a href="/assets/fonts/OFL-VT323.txt">VT323</a>.</span>
+      <span class="label">borrowmap 0.5.0</span>
+    </div>
   </div>
 </footer>
 </body>
