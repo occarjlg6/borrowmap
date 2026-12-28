@@ -726,7 +726,7 @@
     const links = new Map();
     document.querySelectorAll('.nav a[href^="#"]').forEach((a) => links.set(a.getAttribute('href').slice(1), a));
     const visible = new Set();
-    const io = new IntersectionObserver((entries) => {
+    const update = (entries) => {
       entries.forEach((e) => (e.isIntersecting ? visible.add(e.target.id) : visible.delete(e.target.id)));
       let current = '';
       links.forEach((a, id) => {
@@ -736,7 +736,16 @@
         if (id === current) a.setAttribute('aria-current', 'true');
         else a.removeAttribute('aria-current');
       });
-    }, { rootMargin: '-45% 0px -50% 0px' });
+    };
+    // A band across the middle of the viewport. With the document as root,
+    // browsers keep the margin when the page is shown in a cross-origin frame.
+    const margin = '-45% 0px -50% 0px';
+    let io;
+    try {
+      io = new IntersectionObserver(update, { root: document, rootMargin: margin });
+    } catch (err) {
+      io = new IntersectionObserver(update, { rootMargin: margin });
+    }
     links.forEach((a, id) => {
       const section = document.getElementById(id);
       if (section) io.observe(section);

@@ -270,7 +270,7 @@
   @media (max-width: 999px) {
     .top { position: static; }
     .top-in { height: auto; padding-block: 14px 0; flex-wrap: wrap; row-gap: 4px; }
-    .nav { width: 100%; overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
+    .nav { width: calc(100% + var(--gutter) * 2); overflow-x: auto; scrollbar-width: none; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); }
     .nav::-webkit-scrollbar { display: none; }
     .nav ul { gap: 22px; padding-bottom: 6px; }
     .nav a { white-space: nowrap; padding-block: 12px; }
