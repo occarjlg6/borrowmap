@@ -241,9 +241,11 @@ pub(super) fn run(
     Ok(result)
 }
 
-// For external Markdown the displayed line is relative to the doc
-// attribute, sometimes beyond the end of the Rust file. Never read or
-// expand the included path. Ambiguous owners retain the ordinary check.
+// For external Markdown the line that rustdoc displays depends on its
+// version. Before 1.101 it is relative to the doc attribute, sometimes
+// beyond the end of the Rust file. Later it is the line in the Markdown
+// file. Never read or expand the included path. Ambiguous owners retain
+// the ordinary check.
 fn include_offset(src: &str, item: &str) -> Option<usize> {
     use syn::{spanned::Spanned, visit::Visit};
     if !src.contains("include_str") {
@@ -303,21 +305,22 @@ fn include_offset(src: &str, item: &str) -> Option<usize> {
 // A doctest's displayed name includes its source line. Translate that line
 // through the actual byte edits, leaving other line numbers and distinct
 // examples on the same item alone. Never ignore the line indiscriminately.
-fn translated_id(id: &str, c: &Candidate) -> String {
+// The second result names the item if its examples come from another file.
+fn translated_id<'a>(id: &'a str, c: &Candidate) -> (String, Option<&'a str>) {
     let Some((head, tail)) = id.rsplit_once(" [doc ") else {
-        return id.into();
+        return (id.into(), None);
     };
     let Some((prefix, at)) = head.rsplit_once(" (line ") else {
-        return id.into();
+        return (id.into(), None);
     };
     let Some((raw, suffix)) = at.split_once(')') else {
-        return id.into();
+        return (id.into(), None);
     };
     let Ok(line) = raw.parse::<usize>() else {
-        return id.into();
+        return (id.into(), None);
     };
     let Some((_, loc)) = prefix.split_once("::") else {
-        return id.into();
+        return (id.into(), None);
     };
     let loc = loc.replace('\\', "/");
     // The target may be a crate root while the example is in a submodule.
@@ -332,15 +335,16 @@ fn translated_id(id: &str, c: &Candidate) -> String {
         })
         .max_by_key(|(e, _)| e.file.len())
     else {
-        return id.into();
+        return (id.into(), None);
     };
-    let offset = if let Some(at) = include_offset(&first.original, item) {
+    let include = include_offset(&first.original, item);
+    let offset = if let Some(at) = include {
         at
     } else if line <= 1 {
         0
     } else {
         let Some((pos, _)) = first.original.match_indices('\n').nth(line - 2) else {
-            return id.into();
+            return (id.into(), None);
         };
         pos + 1
     };
@@ -353,7 +357,38 @@ fn translated_id(id: &str, c: &Candidate) -> String {
         n += e.replacement.matches('\n').count() as isize
             - e.before().matches('\n').count() as isize;
     }
-    format!("{prefix} (line {n}){suffix} [doc {tail}")
+    (
+        format!("{prefix} (line {n}){suffix} [doc {tail}"),
+        include.map(|_| prefix),
+    )
+}
+
+/// The names that earlier tests have after an edit. The examples of an
+/// included file either all follow the attribute or all stay where they are.
+/// `seen` decides, as the names that ran after the edit. Deciding for each
+/// name alone could take one example for its neighbor.
+fn translated_ids<'a>(
+    ids: impl Iterator<Item = &'a str>,
+    seen: &BTreeSet<&str>,
+    c: &Candidate,
+) -> BTreeMap<&'a str, String> {
+    let moved: Vec<_> = ids.map(|id| (id, translated_id(id, c))).collect();
+    let mut fits = BTreeMap::<&str, (bool, bool)>::new();
+    for (id, (new, item)) in &moved {
+        if let Some(item) = item {
+            let (follow, stay) = fits.entry(item).or_insert((true, true));
+            *follow &= seen.contains(new.as_str());
+            *stay &= seen.contains(id);
+        }
+    }
+    let stays = |item: &str| fits.get(item) == Some(&(false, true));
+    moved
+        .iter()
+        .map(|(id, (new, item))| match item {
+            Some(item) if stays(item) => (*id, (*id).to_owned()),
+            _ => (*id, new.clone()),
+        })
+        .collect()
 }
 
 pub(super) fn delta(
@@ -364,16 +399,25 @@ pub(super) fn delta(
 ) -> Value {
     let previous = list(&before["failures"]);
     let current = list(&after["failures"]);
-    let old = previous
+    let passing = list(&after["passing"])
         .iter()
-        .map(|n| translated_id(name(n), c))
+        .map(name)
         .collect::<BTreeSet<_>>();
+    let executed = passing
+        .iter()
+        .copied()
+        .chain(current.iter().map(name))
+        .collect::<BTreeSet<_>>();
+    let earlier = list(&before["passing"]).iter().chain(previous).map(name);
+    let ids = translated_ids(earlier, &executed, c);
+    let moved = |n: &Value| ids[name(n)].clone();
+    let old = previous.iter().map(moved).collect::<BTreeSet<_>>();
     let details = list(&after["failure_details"]);
     let (existing, new): (Vec<_>, Vec<_>) =
         details.iter().partition(|v| old.contains(name(&v["id"])));
     let previously_passing = list(&before["passing"])
         .iter()
-        .map(|n| translated_id(name(n), c))
+        .map(moved)
         .collect::<BTreeSet<_>>();
     // Retain schema 4's conservative blocker even when a test first ran after
     // fixing the build. Don't describe an unobserved before-state as passing.
@@ -386,15 +430,6 @@ pub(super) fn delta(
         })
         .collect::<Vec<_>>();
     let uncompared = new.iter().filter(|v| v["baseline_passed"] != true).count();
-    let passing = list(&after["passing"])
-        .iter()
-        .map(name)
-        .collect::<BTreeSet<_>>();
-    let executed = passing
-        .iter()
-        .copied()
-        .chain(current.iter().map(name))
-        .collect::<BTreeSet<_>>();
     let missing = list(&before["passing"])
         .iter()
         .chain(previous)
@@ -403,7 +438,7 @@ pub(super) fn delta(
                 .split_once("::")
                 .is_some_and(|(pkg, _)| list(&after["selected"]).iter().any(|s| s == pkg))
         })
-        .map(|n| translated_id(name(n), c))
+        .map(moved)
         .filter(|n| !executed.contains(n.as_str()))
         .collect::<Vec<_>>();
     let mut errors = list(&before["errors"])
@@ -459,4 +494,31 @@ pub(super) fn delta(
 
 pub(super) fn label(delta: &Value) -> String {
     cargo_borrowmap::actions::test_label(delta, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn included_examples_keep_their_identity_under_both_line_counts() {
+        // The edit removes two lines above the attribute.
+        let source = "fn a() {\n1;\n2;\n}\n#[doc = include_str!(\"x.md\")]\nmod guide {}\n";
+        let e = super::super::edit("src/lib.rs", &source.into(), 9..15, "").unwrap();
+        let c = Candidate::one(super::super::Kind::RemoveCopy, "", e);
+        let id = |n: usize| format!("p::src/lib.rs - guide (line {n}) [doc src/lib.rs · p]");
+        let map = |before: [usize; 2], after: &[usize]| {
+            let (before, after) = (before.map(id), after.iter().map(|n| id(*n)));
+            let after: Vec<_> = after.collect();
+            let seen = after.iter().map(String::as_str).collect();
+            let ids = translated_ids(before.iter().map(String::as_str), &seen, &c);
+            [0, 1].map(|i| ids[before[i].as_str()].clone())
+        };
+        // Relative to the attribute, and then as lines of the Markdown file.
+        // Example 10 must not take the place of example 8 in the second.
+        assert_eq!(map([12, 14], &[10, 12]), [id(10), id(12)]);
+        assert_eq!(map([8, 10], &[8, 10]), [id(8), id(10)]);
+        // An example that did not run is missing. No other one replaces it.
+        assert_eq!(map([12, 14], &[10]), [id(10), id(12)]);
+    }
 }
