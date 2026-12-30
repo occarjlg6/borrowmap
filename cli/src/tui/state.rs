@@ -373,7 +373,10 @@ impl App {
         } else if other + count == 0 {
             "Compiler check passed".into()
         } else {
-            format!("{count} ownership · {other} other compiler errors")
+            format!(
+                "{count} ownership · {other} other compiler error{}",
+                if other == 1 { "" } else { "s" }
+            )
         };
         let description = match detail::test_warning(r) {
             Some(warning) => format!("{description} · {warning}"),

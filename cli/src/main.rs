@@ -410,7 +410,7 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
             }
             continue;
         }
-        if message["level"] != "error" {
+        if message["level"] != "error" || cargo_borrowmap::closing(message) {
             continue;
         }
         cargo_borrowmap::normalize_paths(root, message);
@@ -500,5 +500,51 @@ fn main() {
             }
             std::process::exit(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failed(messages: &[Value]) -> Output {
+        #[cfg(unix)]
+        let status = std::os::unix::process::ExitStatusExt::from_raw(101 << 8);
+        #[cfg(windows)]
+        let status = std::os::windows::process::ExitStatusExt::from_raw(101);
+        let mut lines: Vec<_> = messages
+            .iter()
+            .map(|m| json!({"reason":"compiler-message","package_id":"p","target":{"name":"p"},"message":m}).to_string())
+            .collect();
+        lines.push(json!({"reason":"build-finished","success":false}).to_string());
+        Output {
+            status,
+            stdout: lines.join("\n").into_bytes(),
+            stderr: vec![],
+        }
+    }
+
+    #[test]
+    fn the_closing_count_of_an_older_rustc_is_not_an_error_of_its_own() {
+        let meta = json!({"packages":[{"id":"p","name":"p"}]});
+        let run = |messages: &[Value]| collect(&failed(messages), &meta, Path::new("/none"));
+        let moved = json!({"level":"error","code":{"code":"E0382"},"message":"use of moved value: `x`",
+            "rendered":"error","children":[],"spans":[{"file_name":"a.rs","line_start":3,"line_end":3,
+            "column_start":1,"column_end":2,"byte_start":9,"byte_end":10,"is_primary":true,"text":[]}]});
+        let closing = |text: &str| json!({"level":"error","code":null,"message":text,"rendered":text,"children":[],"spans":[]});
+        for text in [
+            "aborting due to previous error",
+            "aborting due to 1 previous error",
+            "aborting due to 2 previous errors; 1 warning emitted",
+        ] {
+            let report = run(&[moved.clone(), closing(text)]).unwrap();
+            assert_eq!(list(&report["cases"]).len(), 1, "{text}");
+            assert!(list(&report["other"]).is_empty(), "{text}");
+            // Alone it must not turn a failed build into an empty report.
+            assert!(run(&[closing(text)]).is_err());
+        }
+        // Any other error without a place can hide what comes after it.
+        let fatal = closing("could not write output");
+        assert!(run(&[moved, fatal]).unwrap_err().contains("usable span"));
     }
 }

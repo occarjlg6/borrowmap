@@ -307,7 +307,10 @@ impl Suite {
                                 }
                             }
                         }
-                        "compiler-message" if event["message"]["level"] == "error" => {
+                        "compiler-message"
+                            if event["message"]["level"] == "error"
+                                && !cargo_borrowmap::closing(&event["message"]) =>
+                        {
                             let m = &event["message"];
                             let loc = list(&m["spans"])
                                 .iter()

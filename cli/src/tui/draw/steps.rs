@@ -925,9 +925,9 @@ fn done(s: &Steps, width: usize, t: Theme) -> Page {
         files.sort();
         files.dedup();
         body.extend(under(&format!("Changed: {}", files.join(", ")), t.muted));
-        if let Some(save) = s.saves.last() {
+        if let Some(tests) = s.tests_line() {
             body.push(vec![]);
-            body.extend(under(&save.tests, t.base));
+            body.extend(under(tests, t.base));
         }
     }
     if let Some(text) = search {
@@ -946,17 +946,33 @@ fn done(s: &Steps, width: usize, t: Theme) -> Page {
         let verb = if left == 1 { "is" } else { "are" };
         let title = format!("{} {verb} still open:", count(left, "problem", "problems"));
         body.extend(under(&title, t.muted));
-        let own = open.iter().map(|c| (words::story(c).title, place(c)));
-        let other = s
-            .others()
-            .iter()
-            .map(|c| (words::sentence(string(&c["title"])), place(c)));
-        for (title, place) in own.chain(other).take(5) {
+        let own = open.iter().map(|(card, c)| {
+            // The card said what to do. Someone who is about to do it needs
+            // that here as well.
+            let advice = match card.kind {
+                Kind::Open => words::advice(c),
+                _ => String::new(),
+            };
+            (words::story(c).title, place(c), advice)
+        });
+        let other = s.others().iter().map(|c| {
+            let title = words::sentence(string(&c["title"]));
+            (title, place(c), String::new())
+        });
+        for (title, place, advice) in own.chain(other).take(5) {
             body.extend(marked("  · ", t.muted, prose(&title, t.base, width - 4, t)));
             body.push(vec![(t.muted, format!("    {place}"))]);
+            if !advice.is_empty() {
+                body.extend(marked("    ", t.base, prose(&advice, t.base, width - 4, t)));
+            }
         }
         if left > 5 {
             body.push(vec![(t.muted, format!("    and {} more", left - 5))]);
+        }
+        if !s.others().is_empty() {
+            body.push(vec![]);
+            let text = "Rust may not look for borrow problems until errors like this are gone. Repair them in your editor, then check again.";
+            body.extend(under(text, t.base));
         }
     }
     Page {

@@ -395,6 +395,13 @@ pub fn story(c: &Value) -> Story<'_> {
                 "Whoever lent it can take it back when the call ends.",
             )
         }
+        "E0106" if !cargo_borrowmap::returns_borrow(string(&c["rendered"])) => {
+            s.mark(Some(head), "valid for how long?");
+            s.tell(
+                "Rust can't tell how long this reference stays valid",
+                "A type that keeps a reference must not outlive what it points to, so it has to name a lifetime.",
+            )
+        }
         "E0106" => {
             s.mark(Some(head), "points into what?");
             s.tell(
@@ -904,6 +911,19 @@ mod tests {
         c["pins"][0]["file"] = json!("b.rs");
         assert_eq!(story(&c).marks.len(), 2);
         assert_eq!(story(&c).why, "");
+    }
+
+    #[test]
+    fn a_missing_lifetime_in_a_struct_is_not_explained_with_a_function() {
+        let mut c = json!({"code":"E0106","kind":"lifetime","title":"missing lifetime specifier",
+            "rendered":"error[E0106]: missing lifetime specifier\nhelp: consider introducing a named lifetime parameter",
+            "pins":[{"file":"a.rs","line":2,"primary":true,"role":"conflict","label":"expected named lifetime parameter","text":"    name: &str,"}]});
+        let s = story(&c);
+        let told = format!("{} {} {}", s.title, s.why, s.marks[0].label);
+        assert!(told.contains("this reference stays valid"), "{told}");
+        assert!(!told.contains("function") && !told.contains("returned"));
+        c["rendered"] = json!("= help: this function's return type contains a borrowed value, but the signature does not say whether it is borrowed from `a` or `b`");
+        assert!(story(&c).title.contains("returned reference"));
     }
 
     #[test]

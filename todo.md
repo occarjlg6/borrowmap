@@ -500,5 +500,7 @@ In Check and Audit, keep counts after the title, as in `Findings · 1 of 2`. If 
 - [x] Run the same flow on serde_json: check, two small ideas, 244 tests, save and undo.
 - [x] Cover a failing test, a cleanup that breaks a test, a problem without a fix, files that change halfway, a stopped save, a broken manifest and a folder without a project. Every one of them ends on a screen that says what to do.
 - [x] Check that every button fits, works by key and by click, and stays visible from 100×30 down to 44×14.
+- [x] Work on a project with an older Rust (1.75), whose closing error count used to stop every check.
+- [x] Keep the advice and **Check again** on the last page while something is left to repair by hand.
 - [ ] Watch at least three Rust beginners repair `greeting` and one project of their own without help. Record where they stop.
 - [ ] Decide with real use which parts of the Inspector to remove. Candidates are saved views, fuzzy filters, watch, remembered confirmations and the build comparison.

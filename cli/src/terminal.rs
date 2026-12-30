@@ -1078,9 +1078,10 @@ pub fn summary(root: &Path, report: &Value, opt: &Options, page: &Path) {
         line(
             "",
             &format!(
-                "{} ownership · {} other compiler errors",
+                "{} ownership · {} other compiler error{}",
                 cases.len(),
-                other.len()
+                other.len(),
+                if other.len() == 1 { "" } else { "s" }
             ),
             "1",
         );
