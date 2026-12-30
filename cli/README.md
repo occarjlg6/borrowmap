@@ -2,7 +2,7 @@
 
 **Rust says that you can't use a value any more. BorrowMap shows you why and fixes it with you.**
 
-**0.5 private preview.** Go to a Cargo project that you trust, save your files and run
+**0.5 preview.** Go to a Cargo project that you trust, save your files and run
 
 ```sh
 cargo borrowmap
@@ -33,9 +33,9 @@ Nothing in your files changes before step 3. If nothing is broken, BorrowMap loo
 
 ## Install
 
-Build with stable Rust **1.89 or newer** and Cargo. The project you inspect uses its own selected toolchain. Git is useful for reviewing edits and required for `audit --diff`.
+Build with stable Rust **1.89 or newer** and Cargo. The project you inspect uses its own selected toolchain, which can be older. The practice projects are checked with Rust 1.75 and newer. Git is useful for reviewing edits and required for `audit --diff`.
 
-With access to the private repository, run this once. If you already have a checkout, pull the latest `main` there and start at the install command.
+Run this once. If you already have a checkout, pull the latest `main` there and start at the install command.
 
 ```sh
 git clone https://github.com/occarjlg6/borrowmap.git
@@ -47,9 +47,11 @@ cargo install --locked --path cli
 cargo borrowmap --version
 ```
 
-From an unpacked crate with BorrowMap’s `Cargo.toml` in the current directory, use `cargo install --locked --path .`. A repository collaborator can also use a verified private build when available. By default, Cargo installs the executable `cargo-borrowmap` in your user account’s `.cargo/bin`. Keep that directory on `PATH`. You can then run `cargo borrowmap` in any project without adding a dependency. Check the installation with `cargo help borrowmap`. To remove the executable, use `cargo uninstall cargo-borrowmap`.
+From an unpacked crate with BorrowMap’s `Cargo.toml` in the current directory, use `cargo install --locked --path .`. By default, Cargo installs the executable `cargo-borrowmap` in your user account’s `.cargo/bin`. Keep that directory on `PATH`. You can then run `cargo borrowmap` in any project without adding a dependency. Check the installation with `cargo help borrowmap`. To remove the executable, use `cargo uninstall cargo-borrowmap`.
 
 **Trust the checkout before running it.** Cargo can execute build scripts and procedural macros. Your tests run before a save, and `--verify-tests` can repeat them many times. A private copy isolates proposed source edits. It does not sandbox project code. Reports can include private source.
+
+**If Cargo stops with** `lock file version 4 was found`, `edition2024 is required` or a list of packages that need a newer rustc, your Rust is too old to build BorrowMap. Run `rustup update stable` and install again. The Rust packages of a Linux distribution are often older, so use [rustup](https://rustup.rs/) there.
 
 On **macOS**, install the Xcode command line tools with `xcode-select --install` if a linker is missing. On **Windows**, run `rustc -vV` to see the host. A GNU source build may need MinGW-w64 binutils including `dlltool.exe` on `PATH`. The MSVC toolchain uses the Visual Studio C++ build tools and Windows SDK. Installing a prebuilt CLI skips compiling BorrowMap. Your own project still needs its regular build tools.
 
@@ -2157,3 +2159,7 @@ A busy workspace, an unknown file, an unsafe link, a modified report or missing 
 | I need to clear cached analysis | Preview `cargo borrowmap clean --dry-run`, then use `cargo borrowmap clean`. Removing all of `target/borrowmap` also loses the saved preview and undo. |
 | `cargo run` needs a binary | Library workspaces such as stockroom use `cargo test --workspace`. For a project with a binary, select it with `cargo run -p PACKAGE --bin NAME`. |
 | Undo refuses a later edit | Check `target/borrowmap/last-apply.patch`, then use an editor or version control to reverse just the lines you intend to change. |
+
+## License
+
+BorrowMap is available under either the Apache License 2.0 or the MIT license, at your option. Both texts are in the package as `LICENSE-APACHE` and `LICENSE-MIT`.

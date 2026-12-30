@@ -10,11 +10,11 @@
 
 Nothing in your files changes before step 3. If nothing is broken, BorrowMap looks for copies and write access that your code doesn't need.
 
-**0.5.0 private preview** · Rust 1.89+ to build · no account or telemetry. Use it only on code you trust. Cargo runs the build scripts of a project, and tests can change data or contact services. `--no-tests` leaves them out.
+**0.5.0 preview** · Rust 1.89+ to build · no account or telemetry. Use it only on code you trust. Cargo runs the build scripts of a project, and tests can change data or contact services. `--no-tests` leaves them out.
 
 ## Install and try it
 
-Clone with an account that has repository access. Install once per user. Your projects need no new dependency.
+You need Git and Rust 1.89 or newer. `rustc --version` shows yours, and `rustup update stable` updates it. Install once per user. Your projects need no new dependency.
 
 ```sh
 git clone https://github.com/occarjlg6/borrowmap.git
@@ -32,7 +32,7 @@ cargo borrowmap
 
 This program is broken on purpose. Press `Enter` and it is repaired. Press `U` to bring the error back and try another fix with `→`. The [five-minute exercise](cli/README.md#repair-a-moved-string) explains what you see, and the [illustrated walkthrough](docs/Terminal.md) shows what happens when a test fails.
 
-To test a pull request, add `--branch` and its branch name after `git clone`. In an existing clean clone, switch to the branch, run `git pull --ff-only` and install again. Two preview branches can have the same version number. See [installation and troubleshooting](cli/README.md#install) for macOS, Windows and upgrades. [Private binary instructions](docs/Private-preview.md) cover verified archives when available.
+To test a pull request, add `--branch` and its branch name after `git clone`. In an existing clean clone, switch to the branch, run `git pull --ff-only` and install again. Two preview branches can have the same version number. See [installation and troubleshooting](cli/README.md#install) for macOS, Windows and upgrades.
 
 ## Use it on your code
 
@@ -72,4 +72,10 @@ Nothing here is needed to fix your code.
 - [12-crate workspace](bench/production/README.md) · [20 simultaneous errors](bench/production/README.md#triage-20-independent-failures) · [Try a Tokio and SQLite repair](bench/production/README.md#try-the-async-repair-by-hand)
 - [Everyday benchmark](bench/everyday/README.md) · [Hard benchmark](bench/hard/README.md) · [Field study](docs/Field-study.md)
 
-This command uses the installed Rust compiler. The [earlier browser demo](https://github.com/occarjlg6/iamjose/pull/152) uses a separate research model. The [old extension](archive/README.md) is archived. Publishing is disabled.
+The [old editor extension](archive/README.md) is archived.
+
+## License
+
+BorrowMap is available under either the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in BorrowMap by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

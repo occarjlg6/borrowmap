@@ -189,6 +189,8 @@ def main():
         bundle.write(binary, NAME)
         bundle.write(CLI / "README.md", "GUIDE.md")
         bundle.write(REPO / "SECURITY.md", "SECURITY.md")
+        for name in ("LICENSE-APACHE", "LICENSE-MIT"):
+            bundle.write(CLI / name, name)
         bundle.writestr("BUILD.txt", (f"BorrowMap {version} · private preview only\n{rev}\n{host}\n"
                          f"{run('rustc','--version')}\n{run('cargo','--version')}\n"
                          f"SHA-256 {NAME}  {digest(binary)}\n"))

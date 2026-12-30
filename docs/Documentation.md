@@ -63,7 +63,7 @@ python3 -B tests/guide.py target/release/cargo-borrowmap
 
 Adjust the directory for a new version or a custom target directory. Confirm that the extracted README matches the guide and that its section links work in Rustdoc. A successful package build checks compilation. It does not publish anything.
 
-**Release status.** This is a private preview. Publishing is disabled. No license has been chosen, so Cargo reports missing license metadata. Before any public release the owner must decide the license, verify registry ownership and public links, and review the [evaluation](Results.md), [field evidence](Field-study.md) and [security policy](../SECURITY.md). Keep the source installation instructions usable independently of the registry.
+**Release status.** This is a preview, licensed under `MIT OR Apache-2.0`. Publishing to a registry is disabled in `cli/Cargo.toml`. The two license files in `cli/` are copies of those in the repository root, because a package can't include files from outside its folder. Before a registry release the owner must verify registry ownership and public links, and review the [evaluation](Results.md), [field evidence](Field-study.md) and [security policy](../SECURITY.md). Keep the source installation instructions usable independently of the registry.
 
 ## Repository development checks
 
