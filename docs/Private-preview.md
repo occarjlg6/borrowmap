@@ -1,6 +1,6 @@
 # Installing the private preview
 
-**The supported way to try the latest code is a private [Git clone and local install](../README.md#try-the-private-preview).** This works without an artifact link. You need repository access and a working Rust toolchain. BorrowMap installs for your user account. Your project does not need to declare a dependency.
+**The supported way to try the latest code is a private [Git clone and local install](../README.md#install-and-try-it).** This works without an artifact link. You need repository access and a working Rust toolchain. BorrowMap installs for your user account. Your project does not need to declare a dependency.
 
 ```sh
 git clone https://github.com/occarjlg6/borrowmap.git

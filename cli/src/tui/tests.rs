@@ -592,7 +592,7 @@ fn full_guide_is_contextual_and_preserves_every_review_coordinate() {
         .any(|s| s.trim_start().starts_with("--verify-tests ")));
     let list = render(&mut app, 80, 24);
     assert!(
-        list.contains("--verify-tests Execute tests before and after"),
+        list.contains("--verify-tests Test every fix during the check"),
         "{list}"
     );
     assert!(!list.contains("for other tools"), "{list}");

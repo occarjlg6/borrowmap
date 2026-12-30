@@ -1,90 +1,62 @@
 # BorrowMap
 
-**Find out why a Rust borrow lasts and compare fixes before you edit.** Run `cargo borrowmap` where you run `cargo check`. Choose a finding and use the Inspector to switch between its source and proposed change. Run your tests against the choices you care about, then preview, apply and undo from the terminal.
+**Rust says that you can't use a value any more. BorrowMap shows you why and fixes it with you.** It works on your own Cargo project, with the Rust compiler that you already have.
 
-**0.5.0 private preview** · Rust 1.89+ to build · no account or telemetry. Work only in a trusted checkout. Cargo can run build scripts and procedural macros. Tests can change data and contact services.
+![One problem on screen. The variable user is gone after line 7, but line 8 needs it. Below it is the recommended fix, and Enter saves it.](docs/step-choose.png)
 
-[Five-minute exercise](cli/README.md#repair-a-moved-string) · [Terminal controls](cli/README.md#review-in-the-terminal) · [Filters and views](cli/README.md#search-filters-and-saved-views) · [All 44 projects](cli/README.md) · [Limitations](cli/README.md#limits-and-local-data)
+1. **Check.** Run `cargo borrowmap`. Your compiler finds what is wrong, and BorrowMap tries fixes on a private copy.
+2. **Choose.** You see one problem at a time. Press `Enter` to take the fix, `→` for another one or `S` to skip the problem.
+3. **Save.** Your choices are checked together and your tests run. Then your files change. `U` takes it back.
 
-![BorrowMap in a terminal. The selected finding in checkout opens a proposed change in stock. The Inspector warns that the public signature could affect external callers.](docs/workspace-primary.png)
+Nothing in your files changes before step 3. If nothing is broken, BorrowMap looks for copies and write access that your code doesn't need.
 
-In the [three-crate example](cli/README.md#follow-a-borrow-across-crates), two choices compile. One copies a string. The other changes a library contract. A third reorders the work and fails a test. Press `d` to [compare them](docs/Terminal.md#compare-the-costs).
+**0.5.0 private preview** · Rust 1.89+ to build · no account or telemetry. Use it only on code you trust. Cargo runs the build scripts of a project, and tests can change data or contact services. `--no-tests` leaves them out.
 
-## Try the private preview
+## Install and try it
 
-Clone with an account that has repository access. Install once per user. No project dependency is required.
+Clone with an account that has repository access. Install once per user. Your projects need no new dependency.
 
 ```sh
 git clone https://github.com/occarjlg6/borrowmap.git
 cd borrowmap
 cargo install --locked --path cli
-cargo borrowmap --version
 ```
 
-This installs the default branch. To test a pull request, add `--branch` and its branch name after `git clone`. In an existing clean clone, switch to the branch you want, run `git pull --ff-only` and repeat the install. The version number can be the same on two preview branches.
-
-Coming from 0.4, review any pending undo and run a new analysis. Old reports cannot authorize edits in 0.5. See [installation and troubleshooting](cli/README.md#install) for macOS and Windows. [Private binary instructions](docs/Private-preview.md) cover verified archives when available.
-
-From the repository root, Python 3.10+ can write the exercise projects to a new directory. The installed CLI itself does not need Python.
+The practice projects need Python 3.10 or newer. The tool itself doesn't.
 
 ```sh
 python3 cli/tutorial.py ../borrowmap-practice
 cd ../borrowmap-practice/greeting
-cargo borrowmap --offline
+cargo borrowmap
 ```
 
-The first error is deliberate. The Inspector starts at the cause. Use the arrows in its choice selector to reach the third proposal. It changes the order of two messages. Use `e` to read the evidence, `Esc` to go back, `a` to preview an edit and `q` to quit. A preview never writes your source. See the [illustrated walkthrough](docs/Terminal.md). For an example without Python, run `cargo borrowmap --offline` in `cli/fixtures/store-workspace`.
+This program is broken on purpose. Press `Enter` and it is repaired. Press `U` to bring the error back and try another fix with `→`. The [five-minute exercise](cli/README.md#repair-a-moved-string) explains what you see, and the [illustrated walkthrough](docs/Terminal.md) shows what happens when a test fails.
 
-| Goal | Command |
-| --- | --- |
-| Resume without invoking Cargo checks | `cargo borrowmap show` |
-| Inspect an existing patch in scrollback | `cargo borrowmap show 1` |
-| Use ordinary text | `cargo borrowmap --plain` or set `BORROWMAP_UI=plain` |
-| Open the latest local snapshot in a browser | `cargo borrowmap report` |
-| Review working code | `cargo borrowmap audit` |
-| Plan a [feature comparison](cli/README.md#compare-feature-builds) | `cargo borrowmap audit --matrix --plan` |
-| Look up a key or read the manual | `L` or `?` for keys, `H` for the searchable offline guide, `cargo help borrowmap` in a shell |
-| Inspect or free [scratch space](cli/README.md#manage-disk-use) | `K` in the terminal or `cargo borrowmap clean --dry-run` to preview |
-
-To leave the checkout free of BorrowMap files, preview `cargo borrowmap clean --all --dry-run` and then run `cargo borrowmap clean --all`. It keeps source edits and refuses to discard pending undo without explicit consent. [Understand what gets removed](cli/README.md#remove-borrowmap-files-from-the-project).
-
-Supported interactive terminals use Ratatui. CI, pipes, redirection and explicit machine output keep their usual text or JSON. [Offline HTML](cli/README.md#read-the-report) is optional. Use `--html` to export after a new check or `--open` to also launch the browser.
+To test a pull request, add `--branch` and its branch name after `git clone`. In an existing clean clone, switch to the branch, run `git pull --ff-only` and install again. Two preview branches can have the same version number. See [installation and troubleshooting](cli/README.md#install) for macOS, Windows and upgrades. [Private binary instructions](docs/Private-preview.md) cover verified archives when available.
 
 ## Use it on your code
 
-Save the files and match the options you normally pass to Cargo.
+Save your files and add the options that you normally pass to `cargo check`.
 
-```sh
-cargo borrowmap -p app --features metrics
-cargo borrowmap show 1
-cargo borrowmap apply --dry-run 1
-```
+| Goal | Command |
+| --- | --- |
+| Check and fix | `cargo borrowmap` |
+| Check one package with a feature | `cargo borrowmap -p app --features metrics` |
+| Take back the last save | `cargo borrowmap undo` |
+| Save without running tests | `cargo borrowmap --no-tests` |
+| Print text instead | `cargo borrowmap --plain` |
+| See every command | `cargo borrowmap help all` |
 
-If the diff does what you intend, use the `apply` command printed with that report. Keep its `--report` ID so another run cannot change the meaning of your selection. Then inspect `git diff` and run your original check and tests. An apply with several compatible numbers checks the combination in a private copy before writing.
+**A successful check is limited evidence.** The compiler and your tests ran on what you selected. They can't tell if a public function still suits its other users, or if a copy is too expensive. That is why each fix names what it costs. Look at `git diff` before you commit.
 
-`cargo borrowmap undo --dry-run` previews the reverse edit. `cargo borrowmap undo` restores the last apply when every change can be matched safely. Reanalysis replaces the current choice numbers and keeps the undo record. Another successful apply or removal of `target/borrowmap` replaces or removes that record.
+## When you need more
 
-### Check the same workspace each time
+Nothing here is needed to fix your code.
 
-In a workspace where all features can be enabled together, add the following to the root `Cargo.toml`.
-
-```toml
-[workspace.metadata.borrowmap.profiles.ci]
-args = ["--workspace", "--all-features"]
-```
-
-```sh
-cargo borrowmap --profile ci
-cargo borrowmap --profile ci --verify-tests --open
-```
-
-The first command checks the whole build. The second runs tests before and after candidate edits and opens an offline comparison. Only run it when you trust the workspace and the services its tests can reach. [Exclude live targets](cli/README.md#decide-which-tests-can-run) or select a smaller set deliberately. `--test-scope affected` can reduce work on large projects. Look for skipped packages and omitted features before acting.
-
-To shorten the second command to `cargo bm-check`, use a [Cargo alias](cli/README.md#save-a-workspace-selection) in a trusted workspace. The profile selects the build. The alias explicitly requests tests and the viewer.
-
-A numbered choice passed the requested checks within their recorded scope. A label such as `r1` means review only. Use `cargo borrowmap show r1` to see the diff and why it was withheld.
-
-**A successful compiler trial is limited evidence.** Other errors can remain. A batch checks several functions together. New test failures and incomplete test comparisons block application. A numbered change still needs your judgment about API compatibility, cost, effects and missing tests.
+- **[The Inspector](cli/README.md#the-inspector)** shows every finding, attempt, test result and filter on two panes. Press `?` and then `I`, or run `cargo borrowmap show`.
+- **[Large workspaces](cli/README.md#save-a-workspace-selection)** can store their usual options in a profile, and [leave out live tests](cli/README.md#decide-which-tests-can-run).
+- **[Other tools](cli/README.md#use-the-json-report)** can read the same results as JSON. Pipes and CI get plain text and run no tests unless you ask for them.
+- **[Disk space](cli/README.md#manage-disk-use)** used by the private copy is limited to 256 MiB per project. `cargo borrowmap clean` removes it.
 
 ## Project guide
 

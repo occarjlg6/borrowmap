@@ -651,7 +651,7 @@ fn undo_is_exact_single_use_and_preserves_outside_changes() {
     assert_eq!(dir.read("src/b.rs"), "new line\nfirst\nchanged\n");
     let done = dir.invoke(&["undo"]);
     assert!(done.status.success(), "{done:?}");
-    assert!(String::from_utf8_lossy(&done.stdout).contains("Preserved"));
+    assert!(String::from_utf8_lossy(&done.stdout).contains("Your later edits are still there."));
     assert_eq!(dir.read("src/a.rs"), "/* ν */ abc\r\n// unrelated\r\n");
     assert_eq!(dir.read("src/b.rs"), "new line\nfirst\nsecond\n");
     assert!(!record.exists() && !patch.exists());

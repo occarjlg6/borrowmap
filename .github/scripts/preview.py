@@ -144,7 +144,7 @@ def smoke(archive, expected, checksum, version, rev):
             raise RuntimeError(f"{found} shadows the installed executable {installed}")
         def cargo(*args, status=0):
             return run("cargo", *args, cwd=project, env=env, status=status)
-        if "cargo-borrowmap " not in cargo("borrowmap", "--version") or "borrowmap audit" not in cargo("help", "borrowmap"):
+        if "cargo-borrowmap " not in cargo("borrowmap", "--version") or "borrowmap undo" not in cargo("help", "borrowmap"):
             raise RuntimeError("Cargo did not find the installed command")
         report = json.loads(cargo("borrowmap", "--offline", "--json", status=1))
         if report["cases"][0]["code"] != "E0382":

@@ -4,6 +4,7 @@
 mod progress;
 mod reader;
 mod review;
+pub(super) mod steps;
 use super::*;
 use detail::{COLUMN, DIM, SEP};
 use ratatui::{

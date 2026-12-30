@@ -895,7 +895,19 @@ impl Lab<'_> {
         }
         Ok(())
     }
-    pub fn verify_plan(&mut self, plan: &apply::Plan) -> Result<()> {
+    /// Whether a plan edits a package that the selection does not test.
+    pub fn outside(&self, plan: &apply::Plan) -> bool {
+        plan.edits().any(|e| {
+            self.package(name(&e["file"]))
+                .is_some_and(|p| !self.selected.iter().any(|s| s == p))
+        })
+    }
+
+    /// Compile the chosen fixes as one change and run the tests on it when
+    /// they are on. Returns the evidence and leaves the decision to the
+    /// caller. `patient` skips the tests while other errors stop the build,
+    /// because no test can run on such a project whatever the edit does.
+    pub fn prove(&mut self, plan: &apply::Plan, patient: bool) -> Result<Value> {
         let mut candidate = Candidate {
             kind: Kind::Compiler,
             edits: vec![],
@@ -917,40 +929,50 @@ impl Lab<'_> {
         );
         job.related = plan.targets.iter().copied().collect();
         self.execute(&[0], std::slice::from_mut(&mut job), &plan.report, &cache)?;
-        if let Some(reason) = job.fix["advisory"].as_str() {
+        let mut proof = job.fix;
+        let builds = proof["check"] == "ok" && !proof["advisory"].is_string();
+        let waits = patient && proof["remaining"].as_u64().unwrap_or_default() > 0;
+        if self.opt.tests && builds && !waits {
+            let mut stage = self.opt.run.stage("tests", 1);
+            let none = BTreeSet::new();
+            let after = self.with_edits(&job.c, |ctx| {
+                testing::run(ctx, Some(&job.c), &none, None, "Test combined changes")
+            })?;
+            let mut before = plan.report["tests"].clone();
+            // Passing tests need nothing to compare with. A failure may be
+            // older than the edit, so look at the original code once.
+            if patient
+                && !before.is_object()
+                && plan.report["ok"] == true
+                && !list(&after["failures"]).is_empty()
+            {
+                before = testing::run(self, None, &none, None, "Test the code as it was")?;
+            }
+            proof["tests"] = testing::delta(&before, &after, &job.c, &proof["checked_features"]);
+            stage.finish(1);
+        }
+        Ok(proof)
+    }
+
+    pub fn verify_plan(&mut self, plan: &apply::Plan) -> Result<()> {
+        let proof = self.prove(plan, false)?;
+        if let Some(reason) = proof["advisory"].as_str() {
             return Err(format!(
                 "Review the combined changes. {reason} No sources changed."
             ));
         }
-        if job.fix["check"] != "ok" {
+        if proof["check"] != "ok" {
             return Err(format!(
                 "The selected edits did not pass together. {}. {} No sources changed.",
-                name(&job.fix["proof"]),
-                name(&job.fix["error"])
+                name(&proof["proof"]),
+                name(&proof["error"])
             ));
         }
-        if self.opt.tests {
-            let after = self.with_edits(&job.c, |ctx| {
-                testing::run(
-                    ctx,
-                    Some(&job.c),
-                    &BTreeSet::new(),
-                    None,
-                    "Test combined changes",
-                )
-            })?;
-            let result = testing::delta(
-                &plan.report["tests"],
-                &after,
-                &job.c,
-                &job.fix["checked_features"],
-            );
-            if testing::blocked(&result) {
-                return Err(format!(
-                    "Combined changes failed verification. {}. No sources changed.",
-                    testing::label(&result)
-                ));
-            }
+        if testing::blocked(&proof["tests"]) {
+            return Err(format!(
+                "Combined changes failed verification. {}. No sources changed.",
+                testing::label(&proof["tests"])
+            ));
         }
         Ok(())
     }
@@ -988,6 +1010,9 @@ impl Lab<'_> {
         let mut trials = self.opt.run.stage("patches", planned);
         for (pos, &index) in order.iter().enumerate() {
             self.opt.run.checkpoint()?;
+            if self.opt.run.has_enough() {
+                break;
+            }
             if !work[index].fix["check"].is_null() {
                 continue;
             }
@@ -1010,8 +1035,17 @@ impl Lab<'_> {
             }
             self.execute(&group, &mut work, report, &cache)?;
             trials.finish(group.len());
+            let found = work.iter().filter(|j| j.fix["check"] == "ok").count();
+            self.opt.run.event(crate::runner::Event::Found(found));
         }
         drop(trials);
+        // An early stop is not a verdict. Say that these edits were not tried.
+        let mut untried = 0;
+        for job in work.iter_mut().filter(|j| j.fix["check"].is_null()) {
+            job.fix["check"] = json!("unverified");
+            job.fix["proof"] = json!("not tried · stopped early");
+            untried += 1;
+        }
         self.companions(&mut work, report, &cache)?;
         let total = list(&report["cases"]).len();
         let mut results = vec![Vec::<(u8, Value)>::new(); total];
@@ -1137,6 +1171,9 @@ impl Lab<'_> {
                 .filter(|case| case["fixes"][0]["check"] == "ok")
                 .count();
             report["audit_counts"] = json!({"sites":total,"findings":found,"unconfirmed":inactive,"other":total-found-inactive});
+            if untried > 0 {
+                report["audit_counts"]["untried"] = json!(untried);
+            }
             report["cases"]
                 .as_array_mut()
                 .unwrap()

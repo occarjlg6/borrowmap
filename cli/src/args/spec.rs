@@ -2,9 +2,9 @@
 //! adapters. The adapters never run a command while completing a word.
 pub const COMMANDS: &str = "check show diff apply undo audit report cache clean help completions";
 pub const TOPICS: &str =
-    "check tui filters show diff apply undo audit matrix report tests profiles cache clean completions";
+    "all check tui inspector filters show diff apply undo audit matrix report tests profiles cache clean completions";
 pub const GENERAL: &str = "--help -h --manifest-path";
-pub const OUTPUT: &str = "--plain --tui --open --html --json --summary --format --profile --verify-tests --test-scope --test-timeout --unit-only --low-storage --cache-mib --version -V";
+pub const OUTPUT: &str = "--plain --tui --inspector --open --html --json --summary --format --profile --no-tests --verify-tests --test-scope --test-timeout --unit-only --low-storage --cache-mib --version -V";
 pub const SELECTION: &str = "--package -p --workspace --exclude --all-targets --lib --bin --bins --example --examples --test --bench --benches --target --features -F --all-features --no-default-features --offline --locked --frozen";
 pub const AUDIT: &str = "--diff --public --matrix";
 const MATRIX: &str = "--plan --max-configs --max-trials --matrix-timeout";

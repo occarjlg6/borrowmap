@@ -64,6 +64,14 @@ pub(super) enum Task {
         redacted: bool,
         query: Option<String>,
     },
+    /// Check the chosen fixes as one change, test them and write them.
+    Save {
+        id: String,
+        numbers: Vec<usize>,
+        tests: bool,
+    },
+    /// Take back the save that was made from this report.
+    Revert(String),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Change {
@@ -79,6 +87,8 @@ pub(super) enum Outcome {
     Changed(Change),
     Exported(String),
     Invalidated(String),
+    Saved(engine::Receipt),
+    Reverted,
 }
 
 impl Task {
@@ -94,6 +104,8 @@ impl Task {
             Self::Undo { confirm: None } => "Check recovery",
             Self::Undo { .. } => "Undo",
             Self::Export { .. } => "Export",
+            Self::Save { .. } => "Save",
+            Self::Revert(_) => "Undo",
         }
     }
 
@@ -125,6 +137,25 @@ impl Task {
             } => {
                 let path = engine::export(base, Some(&id), redacted, query.as_deref())?;
                 Ok(Outcome::Exported(path.display().to_string()))
+            }
+            Self::Save { id, numbers, tests } => {
+                match engine::save(base, &id, &numbers, tests, run) {
+                    Ok(receipt) => Ok(Outcome::Saved(receipt)),
+                    Err(error) => {
+                        let _guard = workspace::lock(base)?;
+                        if run.cancelled() || engine::still_current(base, &id) {
+                            Err(error)
+                        } else {
+                            Ok(Outcome::Invalidated(error))
+                        }
+                    }
+                }
+            }
+            Self::Revert(id) => {
+                let _guard = workspace::lock(base)?;
+                run.checkpoint()?;
+                apply::undo(base, Some(&id), apply::Undo::Restore)?;
+                Ok(Outcome::Reverted)
             }
             Self::Apply {
                 id,

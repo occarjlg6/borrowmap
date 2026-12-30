@@ -1,44 +1,87 @@
 //! Also used by Cargo's built-in `cargo help borrowmap` dispatch.
 use super::{spec, Result};
 
-const TOP: &str = r#"BorrowMap · Review compiler-checked Rust ownership fixes in your terminal
-  cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
-  cargo borrowmap audit          Find redundant copies and strict signatures
-  cargo borrowmap show [1 2]     Reopen a report or compare fixes without Cargo
-  cargo borrowmap apply 1        Write a fix. Add --dry-run to preview
-  cargo borrowmap undo           Reverse the last apply. Supports --dry-run
-  cargo borrowmap report         Export saved HTML and open it on a terminal
-  cargo borrowmap cache status   Inspect cache. Preview clean with --dry-run
-  cargo borrowmap completions    Set up Tab completion for Zsh or Bash
-  cargo borrowmap help TOPIC     check, tui, filters, tests, profiles or command
+const TOP: &str = r#"BorrowMap finds ownership mistakes in Rust code and fixes them with you.
 
-  --plain / --tui                Force text or request full-screen review
-  --open / --html                Open or save HTML from a fresh analysis
-  --summary / --format short     Group by crate or show one line per issue
-  --json                         Emit schema 4 JSON for other tools
-  --verify-tests                 Execute tests before and after candidate edits
-  --profile NAME                 Use a workspace selection. See help profiles
+  cargo borrowmap          Check this project and fix it, step by step
+  cargo borrowmap undo     Take back the last save
+
+Go to a folder with a Cargo.toml file first. You see one problem at a time,
+with a fix that already worked on a copy of your code. Press Enter to take it.
+Your tests run before anything is saved. Add --no-tests to leave them out.
+
+Use it only on code you trust. A check runs the build scripts of the project,
+and a test can do whatever it was written to do.
+
+  cargo borrowmap help all     Every command and option
+"#;
+
+const ALL: &str = r#"cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
+
+  cargo borrowmap                Check, choose and save, step by step
+  cargo borrowmap check          The same, without looking for cleanups
+  cargo borrowmap audit          Go straight to the cleanups
+  cargo borrowmap show [1 2]     Reopen the last report or compare fixes
+  cargo borrowmap apply 1        Write one fix. Add --dry-run to preview
+  cargo borrowmap undo           Take back the last save. Also --dry-run
+  cargo borrowmap report         Open the last report in a browser
+  cargo borrowmap cache status   Show disk use. Preview clean with --dry-run
+  cargo borrowmap completions    Set up Tab completion for Zsh or Bash
+  cargo borrowmap help TOPIC     tui, inspector, tests, filters, matrix,
+                                 profiles or a command from this list
+
+  --no-tests                     Save without running the tests first
+  --inspector                    Open every detail instead of the steps
+  --plain / --summary            Print text, in full or grouped by crate
+  --json / --format short        Print JSON or one line per problem
+  --open / --html                Open an HTML report or print its path
+  --verify-tests                 Test every fix during the check
+  --profile NAME                 Use a saved selection. See help profiles
   --manifest-path PATH           Start at a specific Cargo.toml
   -h, --help   -V, --version     Show help or the installed version
 
 Cargo flags work directly, including -p, -F, --workspace and --all-features.
-Use -- --tests to compile tests. The deprecated --tests alone executes tests.
-Trust the project first. Cargo can run build scripts and procedural macros.
-Press L for keys, H for the guide, Ctrl+P for commands or q to quit.
+Pipes and CI get plain text, and no tests run there without --verify-tests.
 "#;
 
-const TUI: &str = r#"cargo borrowmap [--tui | --plain]
-cargo borrowmap audit [--tui | --plain]
-cargo borrowmap show [--tui | --plain] [--filter QUERY]
+const TUI: &str = r#"cargo borrowmap [--tui | --inspector | --plain]
 
-Full-screen review starts on an interactive terminal by default. Redirection,
-CI, unsupported terminals and explicit output formats use ordinary text or
-the requested format. Set BORROWMAP_UI=plain to opt out across projects.
-Use --tui to require the interface. It fails if the terminal is unsupported.
+On a terminal, BorrowMap takes you through three steps.
 
-Start in Findings or, for a single result, its Inspector. Check shows the
-cause first. Audit opens the patch. With several choices use the selector.
-Use Enter to inspect on narrow screens. Esc returns to the list.
+  1 Check    Rust checks your code. Fixes are tried on a private copy.
+  2 Choose   You see one problem at a time, with the best fix first.
+  3 Save     Your choices are checked together and your tests run. Then
+             your files change. One key takes it back.
+
+  Enter      Do what the screen recommends
+  → or ←     See another fix for this problem
+  S          Skip this problem
+  Esc        Go back, or stop what is running
+  U          Undo, after a save
+  Q          Quit. Ctrl+C works everywhere and does not ask
+  ↑ or ↓     Move in a list, or scroll a long page
+  ?          More. The compiler's own words, copy a change, tests on or off,
+             and the Inspector with every detail
+
+You can click the buttons, too. Most terminals select text while you hold
+Shift (Option on a Mac). Set BORROWMAP_MOUSE=0 to turn clicks off.
+
+  --inspector   Skip the steps. See help inspector.
+  --tui         Fail instead of printing text on an unsupported terminal.
+  --plain       Print text. BORROWMAP_UI=plain does it for every project.
+  --no-tests    Save without running the tests first.
+
+If a test fails with a fix, nothing is saved before you decide. A cleanup
+that breaks a test is left out by itself. Colors follow NO_COLOR.
+"#;
+
+const INSPECTOR: &str = r#"cargo borrowmap --inspector
+cargo borrowmap audit --inspector
+cargo borrowmap show [--filter QUERY]
+
+Everything BorrowMap knows, for large projects and careful reviews. Nothing
+here is needed to fix your code. You can also press ? and then I during the
+steps. Set BORROWMAP_UI=inspector to always start here.
 
   ↑↓ or j k              Move through findings or alternatives. Scroll a pane.
   Tab / Shift+Tab        Switch Findings and Inspector. Also 1 and 2.
@@ -130,8 +173,9 @@ The separate option --report ID pins a show, apply or undo to one report.
 const CHECK: &str = r#"cargo borrowmap [OPTIONS] [-- CARGO_CHECK_OPTIONS]
 
 Save your files. Start in a trusted project containing Cargo.toml. BorrowMap
-runs cargo check and tries repairs in a private copy. Only apply and undo edit
-your Rust files. Select packages and features as you would with Cargo.
+runs cargo check and tries repairs in a private copy. Only a save, apply and
+undo edit your Rust files. Choose packages and features as you would with
+Cargo. Add the word check to stop after a clean check, without cleanups.
 
   cargo borrowmap
   cargo borrowmap --open --verify-tests --all-features
@@ -160,12 +204,14 @@ your Rust files. Select packages and features as you would with Cargo.
 
   --plain                 Use ordinary text. Also set BORROWMAP_UI=plain.
   --tui                   Require the terminal interface. See help tui.
+  --inspector             Open every detail at once. See help inspector.
+  --no-tests              In the terminal, save without running tests first.
   --summary               Triage errors by package without inline diffs.
   --format short          Emit one quickfix line per issue.
   --json                  Emit only the schema 4 report on stdout.
   --open                  Open the local HTML report in your browser.
   --html                  Export HTML too and print the path.
-  --verify-tests          Run project tests. See help tests for limits.
+  --verify-tests          Test every fix during the check. See help tests.
   --tests                 Deprecated alias that runs tests. Use -- --tests to
                           compile test targets without executing the tests.
   -h, --help              Show command help. -V, --version prints the version.
@@ -179,12 +225,18 @@ To free space between runs, remove target/borrowmap/scratch. Removing the
 whole target/borrowmap directory or running cargo clean discards undo.
 "#;
 
-const TESTS: &str = r#"cargo borrowmap --verify-tests [--test-scope S] [--unit-only] [--test-timeout N]
+const TESTS: &str = r#"cargo borrowmap [--no-tests | --unit-only] [--test-scope S] [--test-timeout N]
+cargo borrowmap --verify-tests [--plain | --json] [the same test options]
+
+On a terminal, your tests run once you have said yes to a save, and before
+your files change. If one fails, it runs on the code as it was, too, so that
+an old failure is not blamed on the fix. Use --no-tests to leave them out.
+
+Text, JSON, HTML and the Inspector only run tests with --verify-tests. This
+tests every fix during the check, and can repeat your tests many times.
 
 Only use trusted workspaces. Tests can contact real services or change data.
-Opt in to each run. BorrowMap uses a scratch copy, with your environment,
-and may run tests repeatedly for the baseline and each eligible edit.
-A patch blocked by a compiler warning is skipped before test execution.
+They run in a scratch copy of the project, but with your environment.
 
   cargo borrowmap --verify-tests --workspace --all-features
   cargo borrowmap --verify-tests --workspace --test-scope affected
@@ -290,6 +342,7 @@ const AUDIT: &str = r#"cargo borrowmap audit [--diff REV] [--public] [OPTIONS] [
 
 Experimental. Look for removable clones, conversions or unnecessarily strict
 private signatures on a clean check. A passing check cannot prove equivalence.
+On a terminal, cargo borrowmap does this by itself once your code compiles.
 Inspect a signature diff with show r1. Signature findings are advisory.
 Changes can alter method resolution even with passing tests. Press G or use
 cargo borrowmap show --gaps to inspect unconfirmed sites.
@@ -426,8 +479,10 @@ pub(crate) fn page(topic: &str) -> Result<&'static str> {
     let output = match topic {
         "cache" | "cache status" | "clean" => CACHE,
         "" | "help" => TOP,
+        "all" => ALL,
         "check" => CHECK,
-        "tui" => TUI,
+        "tui" | "steps" => TUI,
+        "inspector" => INSPECTOR,
         "filters" => FILTERS,
         "report" => REPORT,
         "completions" => COMPLETIONS,
@@ -491,8 +546,10 @@ mod tests {
         assert!(TOP.lines().count() <= 24);
         for page in [
             TOP,
+            ALL,
             CACHE,
             TUI,
+            INSPECTOR,
             FILTERS,
             REPORT,
             CHECK,

@@ -500,6 +500,7 @@ impl App {
                 runner::Event::Phase(s) => self.phase = s,
                 runner::Event::First(c) => self.first = Some(c),
                 runner::Event::Scope(s) => self.scope = scope_line(&s),
+                runner::Event::Found(_) | runner::Event::Sifting => {}
                 runner::Event::Tests {
                     passes,
                     count,
@@ -563,6 +564,8 @@ impl App {
                     "Undone · r check again".into()
                 };
             }
+            // Only the short flow starts these jobs.
+            Ok(Outcome::Saved(_) | Outcome::Reverted) => {}
             Ok(Outcome::Exported(path)) => self.info(
                 "Saved HTML",
                 vec![

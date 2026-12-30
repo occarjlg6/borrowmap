@@ -30,6 +30,10 @@ pub enum Event {
     Phase(String),
     Scope(Value),
     First(Value),
+    /// Edits that compiled so far in the running analysis.
+    Found(usize),
+    /// A test failed with the chosen fixes. Parts of the choice run alone now.
+    Sifting,
     Tests {
         passes: usize,
         count: usize,
@@ -50,6 +54,7 @@ struct State {
     budget: std::sync::OnceLock<Budget>,
     signal: u64,
     cancel: AtomicBool,
+    enough: AtomicBool,
     next_log: AtomicU64,
     started: Instant,
     events: Option<mpsc::SyncSender<Event>>,
@@ -70,6 +75,7 @@ impl Run {
             budget: std::sync::OnceLock::new(),
             signal: signal(),
             cancel: AtomicBool::new(false),
+            enough: AtomicBool::new(false),
             next_log: AtomicU64::new(5),
             started: Instant::now(),
             events,
@@ -124,6 +130,14 @@ impl Run {
     }
     pub fn cancelled(&self) -> bool {
         self.0.cancel.load(Ordering::Relaxed) || self.0.signal != signal()
+    }
+    /// Start no further trial edits. Unlike cancel, the analysis finishes
+    /// with what it has and publishes that as its report.
+    pub fn enough(&self) {
+        self.0.enough.store(true, Ordering::Relaxed);
+    }
+    pub fn has_enough(&self) -> bool {
+        self.0.enough.load(Ordering::Relaxed)
     }
     pub fn checkpoint(&self) -> crate::Result<()> {
         if self.cancelled() {
