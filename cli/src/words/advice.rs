@@ -102,6 +102,10 @@ const PLAIN: &[(&str, &str)] = &[
         "Give it a value of its own, such as a `String`, instead of a reference.",
     ),
     (
+        "A type that keeps a reference needs",
+        "Keep a value of its own, for example a `String` instead of a `&str`. To keep the reference, give the type a lifetime, as in `struct User<'a> { name: &'a str }`.",
+    ),
+    (
         "Check which argument backs the result",
         "Return a value of its own, or say which input the result points into.",
     ),

@@ -1,6 +1,6 @@
 # Local data and trust
 
-This repository is a private preview. If a change could damage a checkout or expose private data, stop using that build, keep a local copy of the affected files and tell the maintainer privately. Use an anonymized minimal reproduction, the BorrowMap commit, OS, toolchain and command. Do not post source, reports, tokens or local paths in public issues. Only the current private branch receives fixes.
+BorrowMap is a preview. If a change could damage a checkout or expose private data, stop using that build, keep a local copy of the affected files and [report it privately on GitHub](https://github.com/occarjlg6/borrowmap/security/advisories/new). Use an anonymized minimal reproduction, the BorrowMap commit, OS, toolchain and command. Do not post source, reports, tokens or local paths in public issues. Only the latest commit on `main` receives fixes.
 
 ## What runs
 

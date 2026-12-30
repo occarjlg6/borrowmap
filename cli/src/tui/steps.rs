@@ -93,6 +93,8 @@ pub(super) struct Saved {
     pub fixes: Vec<String>,
     pub files: Vec<String>,
     pub tests: String,
+    /// Other errors kept the tests from running.
+    pub waits: bool,
 }
 
 pub(super) struct Steps {
@@ -249,9 +251,19 @@ impl Steps {
         )
     }
     /// Problems that are still in the files. A save clears the cards.
-    pub fn open(&self) -> impl Iterator<Item = &Value> {
+    pub fn open(&self) -> impl Iterator<Item = (&Card, &Value)> {
         let cards: &[Card] = if self.ideas() { &[] } else { &self.cards };
-        cards.iter().map(|c| &self.report()["cases"][c.case])
+        cards.iter().map(|c| (c, &self.report()["cases"][c.case]))
+    }
+    /// What is known about the tests after the last save. It can be out of
+    /// date once the person has repaired the rest in an editor.
+    pub fn tests_line(&self) -> Option<&str> {
+        let save = self.saves.last()?;
+        Some(if save.waits && self.compiles == Some(true) {
+            "Your tests have not run yet. Run cargo test to see if they pass."
+        } else {
+            &save.tests
+        })
     }
     /// Errors that are not about borrowing, so there is no card for them.
     pub fn others(&self) -> &[Value] {
@@ -404,6 +416,12 @@ impl Steps {
             }
             Stage::Undo => {}
             Stage::Done => {
+                // With something left to repair, the next step is another
+                // look. Enter must not close the page that says what to do.
+                let left = self.compiles == Some(false);
+                if left {
+                    add(letter('c'), "Check again", Act::Check);
+                }
                 add(letter('q'), "Finish", Act::Finish);
                 if !self.small.is_empty() {
                     let n = self.small.len();
@@ -413,7 +431,7 @@ impl Steps {
                 if self.compiles == Some(true) && !self.searched {
                     add(letter('l'), "Look for copies you don't need", Act::Ideas);
                 }
-                if self.compiles != Some(true) {
+                if self.compiles.is_none() {
                     add(letter('c'), "Check again", Act::Check);
                 }
                 if self.undoable {
@@ -897,6 +915,7 @@ impl Steps {
                 fixes: receipt.written.iter().filter_map(|n| named(*n)).collect(),
                 files: receipt.files.clone(),
                 tests,
+                waits,
             };
             self.left_out = receipt
                 .held
@@ -999,7 +1018,7 @@ impl Steps {
             return Some("This project was not checked. Nothing was changed.".into());
         }
         let mut lines = vec![];
-        if let Some(save) = self.saves.last() {
+        if let Some(tests) = self.tests_line() {
             let n: usize = self.saves.iter().map(|s| s.fixes.len()).sum();
             let mut files: Vec<_> = self.saves.iter().flat_map(|s| &s.files).collect();
             files.sort();
@@ -1009,9 +1028,8 @@ impl Steps {
                 _ => format!("{} files", files.len()),
             };
             lines.push(format!(
-                "Saved {} in {place}. {}",
-                count(n, "fix", "fixes"),
-                save.tests
+                "Saved {} in {place}. {tests}",
+                count(n, "fix", "fixes")
             ));
         }
         let (open, other) = (self.open().count(), self.others().len());

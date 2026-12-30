@@ -155,6 +155,24 @@ fn invocation<'a>(root: &Path, mut span: &'a Value) -> Option<&'a Value> {
     local
 }
 
+/// A missing lifetime (E0106) in a return type, as opposed to one in a struct
+/// field or another declaration. rustc has the same help for all functions.
+pub fn returns_borrow(rendered: &str) -> bool {
+    rendered.contains("return type contains a borrowed value")
+}
+
+/// Before 1.83, rustc closes a failed build with a count such as "aborting due
+/// to previous error" and calls that an error too. It points nowhere and
+/// says nothing that the errors before it did not say.
+pub fn closing(message: &Value) -> bool {
+    message["level"] == "error"
+        && message["code"].is_null()
+        && list(&message["spans"]).is_empty()
+        && message["message"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("aborting due to "))
+}
+
 /// Return one case per diagnostic with primary evidence. The main command
 /// de-duplicates the same error emitted for multiple Cargo targets.
 pub fn diagnostic(root: &Path, package: &str, message: &Value) -> Option<Value> {

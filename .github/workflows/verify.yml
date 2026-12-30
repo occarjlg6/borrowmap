@@ -62,6 +62,11 @@ jobs:
           python -B -m unittest discover -s bench/tests
           rustup toolchain install 1.89.0 --profile minimal --no-self-update
           cargo +1.89.0 check --offline --locked --all-targets --manifest-path cli/Cargo.toml
+      - name: Repair a project that uses an older Rust
+        if: runner.os == 'Linux'
+        run: |
+          rustup toolchain install 1.75.0 --profile minimal --no-self-update
+          python -B cli/tests/old_rust.py cli/target/release/cargo-borrowmap 1.75.0
       - name: Cross-check 20 separate diagnostics, two fixes and undo
         run: python -B bench/production/triage.py --check cli/target/release/cargo-borrowmap${{ matrix.ext }}
       - name: Compare a multi-crate workspace against Cargo by test target

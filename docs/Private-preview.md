@@ -1,5 +1,7 @@
 # Installing the private preview
 
+This page applies while the repository is private. In a public repository the workflow does not save these archives, and the [README](../README.md#install-and-try-it) has all that is needed.
+
 **The supported way to try the latest code is a private [Git clone and local install](../README.md#install-and-try-it).** This works without an artifact link. You need repository access and a working Rust toolchain. BorrowMap installs for your user account. Your project does not need to declare a dependency.
 
 ```sh

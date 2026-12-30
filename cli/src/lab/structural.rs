@@ -193,6 +193,8 @@ pub(super) fn guidance(ctx: &mut Lab<'_>, case: &Value) -> String {
             "Separate the read and update phases, or pass only the field that the callee needs.",
         (_, "move") =>
             "Check whether the consuming API could take a reference, or transfer ownership only after the last read.",
+        ("E0106", _) if !cargo_borrowmap::returns_borrow(message) =>
+            "A type that keeps a reference needs a lifetime parameter. Store owned data instead, or declare the parameter on the type and use it for the reference.",
         (_, "lifetime") if message.contains("'static") =>
             "If the API permits borrowing, give the returned object the capture’s lifetime. Otherwise move owned captures into it.",
         (_, "lifetime") =>

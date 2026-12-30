@@ -3,6 +3,7 @@ name = "cargo-borrowmap"
 version = "0.5.0"
 edition = "2021"
 rust-version = "1.89"
+license = "MIT OR Apache-2.0"
 publish = false
 description = "Compare compiler-checked fixes for Rust ownership and lifetime errors in a Cargo workspace"
 readme = "README.md"
@@ -13,7 +14,7 @@ keywords = ["cargo", "borrow-checker", "ownership", "lifetimes", "diagnostics"]
 # Cargo skips nested packages, including the repository's workspace fixtures.
 # Keep native tests and the guide replay self-contained in the archive.
 include = [
-    "Cargo.lock", "README.md", "src/**", "web/**", "tutorial.py", "tests/guide.py",
+    "Cargo.lock", "LICENSE-APACHE", "LICENSE-MIT", "README.md", "src/**", "web/**", "tutorial.py", "tests/guide.py",
     "tests/**/*.rs", "tests/programs.json",
 ]
 

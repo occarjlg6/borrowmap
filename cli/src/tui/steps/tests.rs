@@ -404,6 +404,67 @@ fn a_problem_without_a_fix_says_what_to_do_and_checks_again() {
 }
 
 #[test]
+fn the_last_page_leads_on_while_something_is_left_to_repair() {
+    let mut s = start(report(vec![problem(3, "a", &[1]), problem(13, "b", &[])]));
+    tap(&mut s, Key::Enter);
+    tap(&mut s, Key::Enter);
+    assert_eq!(saving(&mut s), Some((vec![1], true)));
+    s.saved(receipt(&[1], json!({"remaining":1,"tests":null})));
+    assert_eq!(looking(&mut s), Some(false));
+    let mut next = report(vec![problem(13, "b", &[])]);
+    next["report_id"] = json!("r-2");
+    s.loaded(view(next));
+    assert_eq!(s.stage, Stage::Done);
+    let screen = render(&mut s, 100, 30);
+    for text in [
+        "1 problem is still open",
+        "Read what you need first",
+        "once the rest is fixed",
+    ] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+    tap(&mut s, Key::Enter);
+    assert_eq!(looking(&mut s), Some(false));
+
+    // Repaired in an editor. The fix from before is not tested by that.
+    let mut clean = report(vec![]);
+    clean["report_id"] = json!("r-3");
+    clean["ok"] = json!(true);
+    s.loaded(view(clean));
+    let screen = render(&mut s, 100, 30);
+    assert!(
+        screen.contains("Saved 1 fix. Your code compiles."),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("Your tests have not run yet. Run cargo test"),
+        "{screen}"
+    );
+    assert!(!screen.contains("once the rest is fixed"), "{screen}");
+    assert!(s
+        .summary()
+        .unwrap()
+        .contains("Your tests have not run yet."));
+    tap(&mut s, Key::Enter);
+    assert!(s.over());
+}
+
+#[test]
+fn another_kind_of_error_says_that_it_can_hide_borrow_problems() {
+    let mut r = report(vec![]);
+    r["other"] = json!([{"code":"E0308","kind":"other","title":"mismatched types",
+        "pins":[{"file":"src/a.rs","line":6,"primary":true}]}]);
+    let mut s = start(r);
+    let screen = render(&mut s, 100, 30);
+    for text in ["Mismatched types", "may not look for borrow problems"] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+    assert_eq!(s.status(), 3);
+    tap(&mut s, Key::Enter);
+    assert_eq!(looking(&mut s), Some(false));
+}
+
+#[test]
 fn leaving_with_unsaved_answers_asks_once() {
     let mut s = start(report(vec![problem(3, "a", &[1]), problem(13, "b", &[2])]));
     tap(&mut s, Key::Enter);
