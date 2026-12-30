@@ -123,13 +123,17 @@ fn create_private_dir(path: &Path) -> io::Result<()> {
 }
 
 pub fn private_dir(path: &Path) -> Result<()> {
+    ensure_dir(path).map(|_| ())
+}
+
+fn ensure_dir(path: &Path) -> Result<bool> {
     match create_private_dir(path) {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(true),
         Err(e)
             if e.kind() == io::ErrorKind::AlreadyExists
                 && info(path)?.as_ref().is_some_and(directory) =>
         {
-            Ok(())
+            Ok(false)
         }
         Err(e) => Err(format!("Expected directory {} ({e})", path.display())),
     }
@@ -154,9 +158,27 @@ pub fn lock(root: &Path) -> Result<WorkspaceLock> {
     }
     let target = root.join("target");
     let out = target.join("borrowmap");
-    private_dir(&target)?;
-    private_dir(&out)?;
-    let path = out.join("workspace.lock");
+    let made_target = ensure_dir(&target)?;
+    let created = ensure_dir(&out)?;
+    let guard = open_lock(root, true)?;
+    if created {
+        // Analysis still works without a writable user state directory.
+        // In that case we never infer ownership of target from its name.
+        scratch::purge::created(root, made_target);
+    }
+    Ok(guard)
+}
+
+/// Inspections and destructive operations must never recreate a vanished lock.
+pub fn lock_existing(root: &Path) -> Result<WorkspaceLock> {
+    if !scratch::present(root)? {
+        return Err("Workspace storage changed. Try again.".into());
+    }
+    open_lock(root, false)
+}
+
+fn open_lock(root: &Path, create: bool) -> Result<WorkspaceLock> {
+    let path = root.join("target/borrowmap/workspace.lock");
     if info(&path)?.is_some_and(|m| !ordinary(&m)) {
         return Err("Invalid workspace lock file".into());
     }
@@ -164,11 +186,15 @@ pub fn lock(root: &Path) -> Result<WorkspaceLock> {
         .read(true)
         .write(true)
         .truncate(false)
-        .create(true)
+        .create(create)
         .open(&path)
         .map_err(|e| format!("Cannot open {} ({e})", path.display()))?;
     file.try_lock()
         .map_err(|e| format!("Another BorrowMap command may be running in this workspace ({e})"))?;
+    let meta = path.symlink_metadata().map_err(|e| e.to_string())?;
+    if !ordinary(&meta) || !scratch::locked_file(&file, &path, &meta)? {
+        return Err("Workspace lock changed. Try again.".into());
+    }
     Ok(WorkspaceLock(file))
 }
 
@@ -189,10 +215,23 @@ fn workspace_lock_ends_with_the_operation_even_if_a_handle_survives() {
 }
 
 pub(crate) fn read_private(path: &Path, limit: u64) -> Result<Vec<u8>> {
-    if !info(path)?.is_some_and(|m| ordinary(&m) && m.len() <= limit) {
+    let Some(meta) = info(path)?.filter(|m| ordinary(m) && m.len() <= limit) else {
+        return Err("No usable analysis. Run cargo borrowmap again.".into());
+    };
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    if !scratch::locked_file(&file, path, &meta)? {
+        return Err("BorrowMap data changed while opening it.".into());
+    }
+    // Check the actual stream bound too. A writer can grow a file after
+    // the metadata check, including during a scope or storage inspection.
+    let mut data = Vec::with_capacity(meta.len().min(1024 * 1024) as usize);
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut data)
+        .map_err(|e| e.to_string())?;
+    if data.len() as u64 != meta.len() || data.len() as u64 > limit {
         return Err("No usable analysis. Run cargo borrowmap again.".into());
     }
-    fs::read(path).map_err(|e| e.to_string())
+    Ok(data)
 }
 
 /// One staged file on the same filesystem as its destination. Never truncate
@@ -321,6 +360,7 @@ fn cargo_input(path: &Path) -> bool {
 }
 
 mod inventory;
+pub(crate) use inventory::scope_inputs;
 pub use inventory::{inventory, Inventory};
 
 fn cache_name(path: &Path) -> bool {

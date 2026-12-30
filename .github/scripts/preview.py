@@ -16,6 +16,16 @@ REPO = Path(__file__).resolve().parents[2]
 CLI = REPO / "cli"
 NAME = "cargo-borrowmap" + (".exe" if os.name == "nt" else "")
 
+# These Apple crates inherit the workspace license, which cargo package
+# excludes from their individual archives. All four upstream LICENSE.md
+# files at the reviewed revisions have Git blob 540ae4c81adb5f64a9f61e222b688880da24300e.
+OBJC2 = {
+    "block2-0.6.2": "b4167b582b2f75f9a1be75495c41b765344fd03c",
+    "dispatch2-0.3.1": "8852b424193ca41602281b3d7540d7c8ed51e49a",
+    "objc2-0.6.5": "d7d2fa23ceaa5e6096c923b081040e5d81b3b9df",
+    "objc2-encode-4.1.0": "8d214f5477365ffcbcbb7de058c86ed9a518efb7",
+}
+
 
 def run(*args, cwd=REPO, env=None, status=0):
     proc = subprocess.run(args, cwd=cwd, capture_output=True, env=env, timeout=120)
@@ -26,6 +36,23 @@ def run(*args, cwd=REPO, env=None, status=0):
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def workspace_notice(archive, p, key, root):
+    rev = OBJC2.get(key)
+    if (not rev or p["repository"] != "https://github.com/madsmtm/objc2"
+            or p["license"] not in ("MIT", "Zlib OR Apache-2.0 OR MIT")
+            or json.loads((root / ".cargo_vcs_info.json").read_bytes())["git"]["sha1"] != rev):
+        raise RuntimeError(f"Review missing dependency notice for {key}")
+    folder = REPO / "distribution/notices"
+    original = (folder / "objc2-LICENSE.md").read_text("utf-8")
+    if hashlib.sha256(original.encode()).hexdigest() != "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54":
+        raise RuntimeError("Review changed objc2 workspace license")
+    prefix = f"notices/{key}/"
+    archive.writestr(prefix + "LICENSE.md", original)
+    archive.write(folder / "objc2-MIT.txt", prefix + "LICENSE-MIT.txt")
+    archive.writestr(prefix + "SOURCE.txt", f"{p['repository']}/blob/{rev}/LICENSE.md\n"
+                     f"Package authors: {', '.join(p['authors'])}\nMIT option selected.\n")
 
 
 def notices(archive, host):
@@ -40,26 +67,52 @@ def notices(archive, host):
         root = Path(p["manifest_path"]).parent
         sources = [f for f in root.iterdir() if f.is_file() and not f.is_symlink()
                    and f.name.lower().startswith(("license", "copying", "copyright", "notice"))]
-        if not sources:
-            raise RuntimeError(f"Review missing dependency notice for {p['name']}")
         key = p["name"] + "-" + p["version"]
+        if not sources:
+            workspace_notice(archive, p, key, root)
         summary.append(f"{key} · {p['license']}")
         for f in sorted(sources):
             archive.write(f, f"notices/{key}/{f.name}")
     archive.writestr("notices/DEPENDENCIES.txt", "\n".join(summary) + "\n")
 
 
-def smoke(archive, expected):
-    """Extract like a user. Only the temporary bin directory receives the executable."""
+def install(archive, tmp, checksum, version, rev):
+    """Run the actual OS script with an isolated home, including its refusal paths."""
+    kit = tmp / "site"
+    run(sys.executable, "-B", REPO / "distribution/prepare.py", "--out", kit,
+        "--artifact", f"{archive}={checksum}", "--commit", rev)
+    home = tmp / "home"
+    home.mkdir()
+    env = dict(os.environ, HOME=str(home), TMPDIR=str(tmp), TEMP=str(tmp), TMP=str(tmp))
+    if os.name == "nt":
+        root = home / "BorrowMap"
+        command = ["pwsh", "-NoProfile", "-File", kit / "install.ps1", "-InstallRoot", root, "-Archive"]
+        env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
+                                      if not (Path(p) / "dlltool.exe").exists())
+    else:
+        root = home / ".local/borrowmap"
+        command = ["sh", kit / "install.sh", "--archive"]
+    invalid = tmp / archive.name
+    invalid.write_bytes(archive.read_bytes() + b"changed")
+    run(*command, invalid, cwd=tmp, env=env, status=1)
+    if root.exists():
+        raise RuntimeError("Installer touched the destination before rejecting changed bytes")
+    run(*command, archive, cwd=tmp, env=env)
+    directory = root / f"{version}-{rev[:12]}" / "bin"
+    sentinel = directory / NAME
+    before = sentinel.stat().st_mtime_ns
+    run(*command, archive, cwd=tmp, env=env, status=1)
+    if sentinel.stat().st_mtime_ns != before:
+        raise RuntimeError("Installer replaced the existing executable")
+    return directory
+
+
+def smoke(archive, expected, checksum, version, rev):
+    """Only the temporary bin directory receives the executable."""
     with tempfile.TemporaryDirectory(prefix="bm native preview ") as name:
         tmp = Path(name)
-        with zipfile.ZipFile(archive) as bundle:
-            bundle.extractall(tmp / "unpacked")
-        directory = tmp / "bin"
-        directory.mkdir()
+        directory = install(archive, tmp, checksum, version, rev)
         installed = directory / NAME
-        shutil.copyfile(tmp / "unpacked" / NAME, installed)
-        installed.chmod(0o755)
         if digest(installed) != expected:
             raise RuntimeError("Extracted binary digest mismatch")
         project = tmp / "hello project"
@@ -82,8 +135,13 @@ def smoke(archive, expected):
         env.pop("CARGO_TARGET_DIR", None)
         if os.name == "nt" and shutil.which("dlltool.exe", path=env["PATH"]):
             raise RuntimeError("Expected a Windows path without dlltool.exe")
-        if Path(shutil.which("cargo-borrowmap", path=env["PATH"]) or "").resolve() != installed:
-            raise RuntimeError("A different executable is shadowing the archive")
+        # A Windows temp directory can still use a short 8.3 spelling and
+        # macOS can expose both /var and /private/var. Compare file identities.
+        found = shutil.which("cargo-borrowmap", path=env["PATH"])
+        if not found:
+            raise RuntimeError("Installed cargo-borrowmap is missing from the test PATH")
+        if not installed.samefile(found):
+            raise RuntimeError(f"{found} shadows the installed executable {installed}")
         def cargo(*args, status=0):
             return run("cargo", *args, cwd=project, env=env, status=status)
         if "cargo-borrowmap " not in cargo("borrowmap", "--version") or "borrowmap audit" not in cargo("help", "borrowmap"):
@@ -100,9 +158,15 @@ def smoke(archive, expected):
             raise RuntimeError("A preview changed the project")
         cargo("borrowmap", "apply", *pinned)
         cargo("check", "--offline")
+        if cargo("run", "--quiet", "--offline").splitlines() != ["Ada", "done: Ada"]:
+            raise RuntimeError("Unexpected repaired program output")
         cargo("borrowmap", "undo", "--report", report["report_id"])
         if source.read_bytes() != original:
             raise RuntimeError("Undo did not recover the original bytes")
+        cargo("borrowmap", "clean", "--all", "--dry-run")
+        cargo("borrowmap", "clean", "--all")
+        if (project / "target/borrowmap").exists() or not (project / "target/debug").is_dir():
+            raise RuntimeError("Workspace cleanup did not preserve the ordinary Cargo build")
 
 
 def main():
@@ -134,7 +198,8 @@ def main():
     sums.write_text(f"{checksum}  {archive.name}\n", encoding="ascii", newline="\n")
     if sums.read_text().split()[0] != digest(archive):
         raise RuntimeError("Archive changed after packaging")
-    smoke(archive, digest(binary))
+    run(sys.executable, "-B", "-m", "unittest", "discover", "-s", "distribution")
+    smoke(archive, digest(binary), checksum, version, rev)
     print(f"Checked {host} · {version} · {rev}\n{checksum}  {archive.name}")
 
 

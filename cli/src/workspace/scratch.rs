@@ -1,5 +1,6 @@
 //! Inspect exactly one private tree, without following a link. Never accept
 //! a path from a report, command line, Cargo target override or marker.
+pub mod purge;
 use super::Result;
 use crate::{apply, workspace};
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,12 +12,12 @@ use std::path::{Path, PathBuf};
 
 type Id = (u64, u64);
 #[cfg(unix)]
-fn identity(_: &Path, m: &Metadata) -> io::Result<(Id, u64)> {
+pub(crate) fn identity(_: &Path, m: &Metadata) -> io::Result<(Id, u64)> {
     use std::os::unix::fs::MetadataExt;
     Ok(((m.dev(), m.ino()), m.nlink()))
 }
 #[cfg(windows)]
-fn identity(path: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
+pub(crate) fn identity(path: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
     let h = winapi_util::Handle::from_path_any(path)?;
     let info = winapi_util::file::information(&h)?;
     Ok((
@@ -25,10 +26,24 @@ fn identity(path: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
     ))
 }
 #[cfg(not(any(unix, windows)))]
-fn identity(_: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
+pub(crate) fn identity(_: &Path, _: &Metadata) -> io::Result<(Id, u64)> {
     Err(io::Error::other(
         "Cache identity unavailable on this system",
     ))
+}
+
+pub(super) fn locked_file(file: &File, path: &Path, meta: &Metadata) -> Result<bool> {
+    let (id, links) = identity(path, meta).map_err(err)?;
+    #[cfg(windows)]
+    let held = {
+        let info = winapi_util::file::information(file).map_err(err)?;
+        (info.volume_serial_number(), info.file_index())
+    };
+    #[cfg(not(windows))]
+    let held = identity(path, &file.metadata().map_err(err)?)
+        .map_err(err)?
+        .0;
+    Ok(links == 1 && held == id)
 }
 
 fn inspect(p: &Path) -> Result<Option<Metadata>> {
@@ -384,7 +399,7 @@ pub fn access(
             Ok(None)
         };
     }
-    let _guard = workspace::lock(root)?;
+    let _guard = workspace::lock_existing(root)?;
     let tree = Tree::scan(root)?;
     let permit = tree.as_ref().map(|tree| Permit {
         bytes: tree.bytes,

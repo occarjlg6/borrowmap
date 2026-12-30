@@ -2,6 +2,7 @@
 # Both shell adapters supply only the words before the cursor after borrowmap.
 _borrowmap_candidates() {
     local word mode='' value='' matrix='' undo_opts='@undo@' with_id=''
+    local clean_all='--all' clean_preview='--dry-run' clean_forget=''
     local common='@general@'
     local selection='@selection@'
     local output='@output@'
@@ -14,7 +15,10 @@ _borrowmap_candidates() {
             --) mode=cargo ;;
             @arguments@) value=$word ;;
             --matrix) matrix='@matrix@' ;;
-            --dry-run|--forget) undo_opts='--report' ;;
+            --dry-run) undo_opts='--report'; clean_preview=''; clean_forget='' ;;
+            --forget) undo_opts='--report' ;;
+            --all) clean_all=''; if [[ -n $clean_preview ]]; then clean_forget='--forget-undo'; fi ;;
+            --forget-undo) clean_forget=''; clean_preview='' ;;
             @commands@) [[ -n $mode ]] || mode=$word ;;
             [0-9]*|r[0-9]*) with_id=1 ;;
         esac
@@ -33,7 +37,7 @@ _borrowmap_candidates() {
                 else _bm_choices="$common @show@"
                 fi ;;
             cache) _bm_choices="status $common" ;;
-            clean) _bm_choices="--dry-run $common" ;;
+            clean) _bm_choices="$clean_all $clean_preview $clean_forget $common" ;;
             report) _bm_choices="$common @report@" ;;
             cargo) _bm_choices="$selection --manifest-path --tests --release --profile" ;;
             audit) _bm_choices="$common @audit@ $matrix $output $selection --" ;;

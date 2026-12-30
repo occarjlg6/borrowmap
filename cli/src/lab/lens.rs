@@ -28,6 +28,11 @@ struct Finder<'a> {
 }
 
 impl<'a> Visit<'a> for Finder<'a> {
+    fn visit_block(&mut self, block: &'a syn::Block) {
+        if at(block.brace_token.span.join(), self.line, self.col) {
+            syn::visit::visit_block(self, block);
+        }
+    }
     fn visit_local(&mut self, local: &'a syn::Local) {
         let prior = self.local.replace(local);
         syn::visit::visit_local(self, local);
@@ -420,6 +425,7 @@ fn check_probes(ctx: &mut Lab<'_>, edits: Vec<Edit>) -> Result<()> {
 pub(super) fn preload(ctx: &mut Lab<'_>, cases: &[Value]) -> Result<()> {
     let mut pending = BTreeMap::new();
     for case in cases {
+        ctx.opt.run.checkpoint()?;
         if !matches!(name(&case["kind"]), "borrow" | "lifetime") {
             continue;
         }
@@ -436,7 +442,7 @@ pub(super) fn preload(ctx: &mut Lab<'_>, cases: &[Value]) -> Result<()> {
             let Some(src) = ctx.original(file) else {
                 continue;
             };
-            let Ok(ast) = syntax::parse(&src) else {
+            let Some(ast) = ctx.trees.get(&src) else {
                 continue;
             };
             let mut finder = Finder {
@@ -569,7 +575,13 @@ fn tie(file: &str, src: &Source, sig: &Signature, arg: usize) -> Option<Candidat
     ))
 }
 
-fn reorder(file: &str, src: &Source, call: &Call<'_>, conflict: &Value) -> Option<Candidate> {
+fn reorder(
+    file: &str,
+    src: &Source,
+    ast: &syn::File,
+    call: &Call<'_>,
+    conflict: &Value,
+) -> Option<Candidate> {
     let loc = call.local?;
     if conflict["file"] != file {
         return None;
@@ -600,7 +612,7 @@ fn reorder(file: &str, src: &Source, call: &Call<'_>, conflict: &Value) -> Optio
         at: site,
         next: None,
     };
-    sibling.visit_file(&syntax::parse(src).ok()?);
+    sibling.visit_file(ast);
     let next = sibling.next?;
     let gap = &src[local.end..next.start];
     if !gap.trim().is_empty()
@@ -635,7 +647,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     let Some(src) = ctx.original(file) else {
         return Ok(());
     };
-    let Ok(ast) = syntax::parse(&src) else {
+    let Some(ast) = ctx.trees.get(&src) else {
         return Ok(());
     };
     let mut finder = Finder {
@@ -659,7 +671,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
     let mut bound = false;
     if let Some((path, line, col)) = &data.def {
         if let Some(def_src) = ctx.original(path) {
-            if let Ok(parsed) = syntax::parse(&def_src) {
+            if let Some(parsed) = ctx.trees.get(&def_src) {
                 let mut def = Definition {
                     line: *line,
                     col: *col,
@@ -752,7 +764,7 @@ fn inspect_origin(ctx: &mut Lab<'_>, case: &mut Value, options: &mut Vec<Candida
         .filter_map(|i| names.get(*i))
         .collect::<Vec<_>>();
     if let Some(conflict) = list(&case["pins"]).iter().find(|p| p["role"] == "conflict") {
-        if let Some(c) = reorder(file, &src, &call, conflict) {
+        if let Some(c) = reorder(file, &src, &ast, &call, conflict) {
             options.push(c.family(4))
         }
     }
@@ -900,7 +912,7 @@ pub(super) fn inspect(
     let Some(src) = ctx.original(file) else {
         return Ok(());
     };
-    let Ok(ast) = syntax::parse(&src) else {
+    let Some(ast) = ctx.trees.get(&src) else {
         return Ok(());
     };
     let mut finder = Finder {
@@ -922,7 +934,7 @@ pub(super) fn inspect(
     let Some(def_src) = ctx.original(&path) else {
         return Ok(());
     };
-    let Ok(parsed) = syntax::parse(&def_src) else {
+    let Some(parsed) = ctx.trees.get(&def_src) else {
         return Ok(());
     };
     let mut def = Definition {

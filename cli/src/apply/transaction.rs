@@ -70,7 +70,19 @@ impl Update {
 
 /// Keep each previous undo slot intact until the new sources have landed.
 /// If storing the recovery record fails, restore the original sources too.
-pub(super) fn install(root: &Path, sources: Vec<Change<'_>>, updates: Vec<Update>) -> Result<()> {
+pub(super) fn install(
+    root: &Path,
+    sources: Vec<Change<'_>>,
+    mut updates: Vec<Update>,
+) -> Result<()> {
+    if let Some((path, bytes)) = workspace::scratch::purge::record(
+        root,
+        updates
+            .iter()
+            .map(|u| (u.path.as_path(), u.after.as_deref())),
+    )? {
+        updates.push(Update::new(path, Some(bytes))?);
+    }
     let mut done = Vec::new();
     let mut installed = Vec::new();
     let result = (|| -> Result<()> {

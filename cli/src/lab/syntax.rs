@@ -1,6 +1,48 @@
 //! Structural guards and byte-stable parsing shared by rewrite families.
 use super::*;
+use std::rc::Rc;
 use syn::{spanned::Spanned, visit::Visit};
+
+/// Most diagnostics revisit the same original caller and callee in several
+/// visitors. Keep those two trees only for this investigation. Key by the
+/// immutable buffer itself, never by path, so a new snapshot always reparses.
+#[derive(Default)]
+pub(super) struct Trees(Vec<(Source, Option<Rc<syn::File>>)>);
+
+impl Trees {
+    pub(super) fn get(&mut self, src: &Source) -> Option<Rc<syn::File>> {
+        if let Some(i) = self.0.iter().position(|(saved, _)| Arc::ptr_eq(saved, src)) {
+            self.0.swap(0, i);
+            return self.0[0].1.clone();
+        }
+        let ast = parse(src).ok().map(Rc::new);
+        // Keep large generated files transient. Missing syntax is also a
+        // result for this exact buffer, e.g. midway through an editor save.
+        if src.len() <= 512 * 1024 {
+            self.0.truncate(1);
+            self.0.insert(0, (Arc::clone(src), ast.clone()));
+        }
+        ast
+    }
+}
+
+#[test]
+fn cached_syntax_belongs_to_one_buffer_and_evicts_the_older_file() {
+    let mut trees = Trees::default();
+    let a = Source::from("fn a() {}");
+    let b = Source::from("fn b() {}");
+    let first = trees.get(&a).unwrap();
+    let other = trees.get(&b).unwrap();
+    assert!(Rc::ptr_eq(&first, &trees.get(&a).unwrap()));
+    assert!(trees.get(&Source::from("fn a(")).is_none());
+    assert!(Rc::ptr_eq(&first, &trees.get(&a).unwrap()));
+    assert!(!Rc::ptr_eq(&other, &trees.get(&b).unwrap()));
+    assert!(!Rc::ptr_eq(
+        &first,
+        &trees.get(&Source::from("fn a() {}")).unwrap()
+    ));
+    assert_eq!(trees.0.len(), 2);
+}
 
 /// syn::parse_file strips byte-order marks and shebangs before tokenization.
 /// Mask them with the same number of bytes so rustc edits still index the

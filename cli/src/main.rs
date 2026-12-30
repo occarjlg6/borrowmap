@@ -233,8 +233,8 @@ fn run(run: &runner::Run) -> Result<i32> {
             for id in &req.handles {
                 let f = list(&report["cases"])
                     .iter()
-                    .flat_map(|c| list(&c["fixes"]))
-                    .find(|f| {
+                    .flat_map(|c| list(&c["fixes"]).iter().map(move |f| (c, f)))
+                    .find(|(_, f)| {
                         f["review_id"] == *id
                             || f["number"].as_u64().is_some_and(|n| n.to_string() == *id)
                     })
@@ -260,7 +260,7 @@ fn run(run: &runner::Run) -> Result<i32> {
                 let mut seen = BTreeSet::new();
                 if selected
                     .iter()
-                    .flat_map(|f| list(&f["addresses"]))
+                    .flat_map(|(_, f)| list(&f["addresses"]))
                     .filter_map(Value::as_str)
                     .any(|id| !seen.insert(id))
                 {
@@ -269,7 +269,8 @@ fn run(run: &runner::Run) -> Result<i32> {
                     println!("Individual previews. The combination has not been checked.");
                 }
             }
-            for fix in selected {
+            for (case, fix) in selected {
+                terminal::show_configurations(&report, case, fix);
                 terminal::show(fix);
             }
             return Ok(0);
@@ -443,9 +444,21 @@ fn collect(out: &Output, meta: &Value, root: &Path) -> Result<Value> {
     if finished != Some(out.status.success())
         || (!out.status.success() && cases.is_empty() && other.is_empty())
     {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        // Cargo quotes the entire failed rustc invocation before the actual
+        // error. Do not save that invocation in place of a target diagnostic.
+        if let Some(diagnostic) = stderr.lines().map(str::trim).find(|line| {
+            line.starts_with("error: error loading target specification:")
+                || line.starts_with("error: could not find specification for target")
+        }) {
+            let message = terminal::cut(&terminal::clean(diagnostic), 240);
+            return Err(format!(
+                "Target unavailable. {message}. Check --target against rustc --print target-list."
+            ));
+        }
         return Err(format!(
             "Cargo did not finish checking this workspace.\n{}",
-            String::from_utf8_lossy(&out.stderr).trim()
+            stderr.trim()
         ));
     }
     cases.sort_by_cached_key(|case| {

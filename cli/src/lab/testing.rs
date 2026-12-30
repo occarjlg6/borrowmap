@@ -11,6 +11,33 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+impl Lab<'_> {
+    /// A plan must not build the workspace to count tests or establish
+    /// activity. Count all candidate sites before probes and Git filtering.
+    pub(crate) fn audit_test_plan(&self, rows: usize) -> Result<Value> {
+        selection::validate_scope(&self.opt.flags, &self.selected, self.meta)?;
+        let selected = selection::requested(self, None);
+        let protected = policy::excluded(self)?;
+        let packages = selected.difference(&protected).collect::<Vec<_>>();
+        let excluded = selected.intersection(&protected).collect::<Vec<_>>();
+        let sites = super::audit::candidates(self.root, self.meta, None, self.opt.public)?
+            .into_iter()
+            .filter(|(case, _)| self.selected.iter().any(|pkg| case["package"] == *pkg))
+            .count();
+        let passes = if packages.is_empty() {
+            0
+        } else {
+            rows.saturating_mul(1 + sites)
+        };
+        Ok(json!({
+            "provisional": true, "scope": self.opt.test_scope.as_str(),
+            "packages": packages, "excluded": excluded,
+            "unit_only": self.opt.unit_only, "passes_at_most": passes,
+            "sites_before_probes_and_diff": sites
+        }))
+    }
+}
+
 /// Keep the presentation order independent of the order Cargo builds the
 /// trials in. Finish edits to leaves before invalidating shared libraries.
 /// No earlier test result is reused, even for an unrelated package.
@@ -37,6 +64,7 @@ pub(super) fn alternatives(ctx: &mut Lab<'_>, jobs: &mut [Job], report: &mut Val
         .collect();
     let skipped = ctx.dependents(failed);
     report["tests"] = run(ctx, None, &skipped, affected.as_ref(), "Tests before edits")?;
+    let mut progress = ctx.opt.run.stage("test passes", count);
     for (index, (_, job)) in schedule.into_iter().enumerate() {
         let phase = format!("Test {}/{count} · {}", index + 1, job.c.title);
         let after = ctx.with_edits(&job.c, |lab| {
@@ -47,6 +75,7 @@ pub(super) fn alternatives(ctx: &mut Lab<'_>, jobs: &mut [Job], report: &mut Val
         fix["compiler_proof"] = fix["proof"].clone();
         fix["proof"] = json!(format!("{} · {}", name(&fix["proof"]), label(&change)));
         fix["tests"] = change;
+        progress.finish(1);
     }
     Ok(())
 }

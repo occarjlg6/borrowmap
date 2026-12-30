@@ -217,6 +217,7 @@ pub(crate) struct Lab<'a> {
     opt: &'a Options,
     trace: Vec<Value>,
     sources: BTreeMap<String, Source>,
+    trees: syntax::Trees,
     probes: lens::Probes,
     hashes: BTreeMap<String, String>,
     flags: Vec<String>,
@@ -346,6 +347,7 @@ impl<'a> Lab<'a> {
             package_specs: std::cell::OnceCell::new(),
             trace: vec![],
             sources: BTreeMap::new(),
+            trees: syntax::Trees::default(),
             probes: BTreeMap::new(),
             hashes: BTreeMap::new(),
         }
@@ -565,9 +567,16 @@ impl Lab<'_> {
         let mut audit_options = vec![];
         if self.opt.audit {
             if report["ok"] != true {
-                return Err(
-                    "Audit requires a clean cargo check. Run cargo borrowmap first.".into(),
-                );
+                let mut problem = String::from("Audit requires a clean cargo check.");
+                if let Some(error) = crate::filter::items(report).next() {
+                    let at = crate::terminal::location(crate::filter::primary(error));
+                    let title = error["title"].as_str().unwrap_or("Compiler error");
+                    let message = crate::terminal::clean(&format!("{at} · {title}"));
+                    problem.push(' ');
+                    problem.push_str(&crate::terminal::cut(&message, 300));
+                }
+                problem.push_str(" Check this selection without audit first.");
+                return Err(problem);
             }
             let (cases, opts): (Vec<_>, Vec<_>) = audit::candidates(
                 self.root,
@@ -591,6 +600,7 @@ impl Lab<'_> {
             .iter_mut()
             .enumerate()
         {
+            self.opt.run.checkpoint()?;
             let pin = primary(case);
             let file = name(&pin["file"]).to_string();
             let start = pin["byte_start"].as_u64().unwrap_or_default() as usize;
@@ -974,6 +984,8 @@ impl Lab<'_> {
             .map(|j| self.impact(&j.c).len())
             .collect::<Vec<_>>();
         order.sort_by_key(|i| depth[*i]);
+        let planned = work.iter().filter(|j| j.fix["check"].is_null()).count();
+        let mut trials = self.opt.run.stage("patches", planned);
         for (pos, &index) in order.iter().enumerate() {
             self.opt.run.checkpoint()?;
             if !work[index].fix["check"].is_null() {
@@ -997,7 +1009,9 @@ impl Lab<'_> {
                 }
             }
             self.execute(&group, &mut work, report, &cache)?;
+            trials.finish(group.len());
         }
+        drop(trials);
         self.companions(&mut work, report, &cache)?;
         let total = list(&report["cases"]).len();
         let mut results = vec![Vec::<(u8, Value)>::new(); total];
@@ -1061,6 +1075,7 @@ impl Lab<'_> {
         let mut numbers = BTreeMap::new();
         let mut review_ids = BTreeMap::new();
         for (i, mut fixes) in results.into_iter().enumerate() {
+            self.opt.run.checkpoint()?;
             let case = &mut report["cases"][i];
             fixes.sort_by_key(|(priority, f)| {
                 (

@@ -1,6 +1,7 @@
 //! Cancellable Cargo commands. A single pipe for the test stream preserves
 //! Cargo's target headers in order relative to libtest's output. Compiler
 //! stdout remains a separate JSON channel.
+mod stage;
 use crate::terminal;
 use process_wrap::std::CommandWrap;
 use serde_json::Value;
@@ -45,6 +46,7 @@ struct Budget {
     denied: AtomicBool,
 }
 struct State {
+    stage: std::sync::Mutex<Option<stage::Stage>>,
     budget: std::sync::OnceLock<Budget>,
     signal: u64,
     cancel: AtomicBool,
@@ -64,6 +66,7 @@ impl Default for Run {
 impl Run {
     pub fn new(events: Option<mpsc::SyncSender<Event>>) -> Self {
         Self(Arc::new(State {
+            stage: Default::default(),
             budget: std::sync::OnceLock::new(),
             signal: signal(),
             cancel: AtomicBool::new(false),

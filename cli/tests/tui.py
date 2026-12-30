@@ -4,6 +4,7 @@ Run with python3 cli/tests/tui.py cli/target/release/cargo-borrowmap
 The rendering tests in Rust cover spatial layout. This suite checks effects,
 raw mode, process cancellation and terminal detection using only the stdlib.
 """
+import faulthandler
 import fcntl
 import json
 import os
@@ -31,15 +32,29 @@ for key in ("CI", "BORROWMAP_UI", "NO_COLOR"):
 class Session:
     def __init__(self, root, *args, size=(86, 26), argv=None, **extra):
         self.master, self.slave = pty.openpty()
-        self.original = termios.tcgetattr(self.slave)
+        # Readiness on Darwin can change during a resize or mode change.
+        # A stale notification must not defeat the deadline in wait().
+        os.set_blocking(self.master, False)
+        self.original = self.settings()
         self.data = bytearray()
         self.at = 0
         self.resize(*size)
         self.proc = subprocess.Popen(
             argv or [BIN, "borrowmap", *args], cwd=root,
             stdin=self.slave, stdout=self.slave, stderr=self.slave,
-            env={**ENV, **extra}, start_new_session=True,
+            # On macOS a session leader can acquire the slave as its
+            # controlling terminal and revoke it on exit. Keep the slave
+            # available for the parent's post-exit termios comparison.
+            env={**ENV, **extra}, start_new_session=sys.platform != "darwin",
         )
+
+    def settings(self):
+        # XNU sets the transient PENDIN bit when ICANON is restored.
+        # Ask the driver about pending input (ttnread) before sampling it.
+        # This neither consumes the input nor sets or masks any flags.
+        if sys.platform == "darwin":
+            fcntl.ioctl(self.slave, termios.FIONREAD, bytes(4))
+        return termios.tcgetattr(self.slave)
 
     def resize(self, width, height):
         size = struct.pack("HHHH", height, width, 0, 0)
@@ -57,15 +72,28 @@ class Session:
                 self.proc.wait(10)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
-                self.proc.wait()
-        os.close(self.master)
+                self.proc.wait(10)
+        if self.master is not None:
+            os.close(self.master)
         os.close(self.slave)
 
     def drain(self, timeout):
         if select.select([self.master], [], [], timeout)[0]:
-            self.data.extend(os.read(self.master, 65536))
+            try:
+                chunk = os.read(self.master, 65536)
+            except BlockingIOError:
+                return False
+            if not chunk:
+                return False
+            self.data.extend(chunk)
             return True
         return False
+
+    def settle(self, quiet=0):
+        deadline = time.monotonic() + 5
+        while self.drain(quiet):
+            if time.monotonic() > deadline:
+                raise AssertionError(("terminal kept redrawing", self.data[-240:]))
 
     def wait(self, text, timeout=60):
         end = time.monotonic() + timeout
@@ -78,10 +106,12 @@ class Session:
                 raise AssertionError((word, self.proc.poll(), ANSI.sub(b"", data)[-1000:]))
 
     def send(self, keys):
-        while self.drain(0):
-            pass
+        self.settle()
         self.at = len(self.data)
-        os.write(self.master, keys.encode())
+        data = keys.encode()
+        assert select.select([], [self.master], [], 3)[1], "terminal input stalled"
+        written = os.write(self.master, data)
+        assert written == len(data), "terminal accepted partial input"
 
     def back(self):
         # Let the terminal consume Esc before sending another character.
@@ -89,17 +119,16 @@ class Session:
         # may stay untouched, so synchronise on the end of the redraw.
         self.send("\033")
         assert self.drain(3)
-        while self.drain(.12):
-            pass
+        self.settle(.12)
 
     def done(self, code, screen=True):
         end = time.monotonic() + 20
         while self.proc.poll() is None and time.monotonic() < end:
             self.drain(0.05)
-        while self.drain(0):
-            pass
+        self.settle()
         assert self.proc.poll() == code, (self.proc.poll(), code, self.data[-300:])
-        assert termios.tcgetattr(self.slave) == self.original, "terminal settings leaked"
+        restored = self.settings()
+        assert restored == self.original, ("terminal settings leaked", self.original, restored)
         assert (ALT in self.data) == screen and (LEAVE in self.data) == screen
         if screen:
             assert self.data.index(ALT) < self.data.index(LEAVE)
@@ -129,9 +158,10 @@ fn main() {
     report = data / "latest.json"
     with Session(root, "--offline", size=(80, 24)) as ui:
         ui.wait(ALT)
-        ui.wait("Read first")
+        ui.wait("Can apply")
         assert report.exists() and not (data / "index.html").exists()
         ui.send("jj")
+        ui.wait("Read first")
         ui.wait('Runs println!')
         ui.send("a")
         ui.wait("Type 3 then Enter")
@@ -139,7 +169,7 @@ fn main() {
         ui.wait("numbers must match")
         assert main.read_bytes() == before
         ui.send("\033")
-        ui.wait("Can apply")
+        ui.wait("Read first")
         ui.send("kkd")
         ui.wait("Enter chooses this fix")
         ui.send("a")
@@ -149,7 +179,11 @@ fn main() {
         ui.wait("y confirm")
         ui.resize(35, 8)
         ui.wait("Enlarge")
+        # A SIGWINCH can overtake input still queued on the PTY. Finish
+        # the small-screen turn before sending the second resize.
         ui.send("y")
+        ui.settle(.12)
+        assert main.read_bytes() == before
         ui.resize(125, 36)
         ui.wait("y confirm")
         assert main.read_bytes() == before
@@ -167,7 +201,7 @@ fn main() {
     print("PASS interactive check, compare, typed risk, resize, apply, undo and terminal restoration")
 
     with Session(root, "--offline", "--tui", NO_COLOR="1", BORROWMAP_UI="plain") as ui:
-        ui.wait("Read first")
+        ui.wait("Can apply")
         ui.send("a")
         ui.wait("y confirm")
         new = before + b"\n// saved by the editor\n"
@@ -214,7 +248,7 @@ fn main() {
             ui.send("b")
             ui.wait("Browser unavailable", 4)
             page = Path(opened.read_text())
-            assert page.parent == base / "state/borrowmap"
+            assert page.parent.samefile(base / "state/borrowmap")
             html = page.read_text()
             assert "cargo borrowmap show r1" in html and "default-src 'none'" in html
             assert not any(s in html for s in ("<script", str(root), token, "salute"))
@@ -288,7 +322,7 @@ fn main() {
         raise AssertionError(("refresh did not complete", ui.data[-300:]))
 
     with Session(root, "--offline", "--verify-tests") as ui:
-        ui.wait("Read first")
+        ui.wait("Can apply")
         first = json.loads(report.read_text())
         assert first["invocation"]["tests"]
         ui.send("W")
@@ -332,10 +366,21 @@ fn main() {
     print("PASS Ctrl+C stops a live child, preserves previous report and restores terminal")
 
     with Session(root, "show", **env) as ui:
-        ui.wait("Read first")
+        ui.wait("Can apply")
         ui.proc.send_signal(signal.SIGTERM)
         ui.done(130)
     print("PASS termination restores cursor, alternate screen and input settings")
+
+    # Closing a terminal tab may deliver EOF without sending SIGHUP. In
+    # particular there is no controlling terminal in this test session.
+    with Session(root, "show", **env) as ui:
+        ui.wait("Can apply")
+        ui.settle(.05)
+        os.close(ui.master)
+        ui.master = None
+        assert ui.proc.wait(5) == 130
+    assert json.loads(report.read_text())["report_id"] == token
+    print("PASS closing a terminal exits the reviewer without an orphaned reader")
 
     # A private comparison has multiple observations per site. Opening a
     # saved one must never evaluate the commands printed in the build list.
@@ -349,7 +394,8 @@ fn main() {
     )
     main.write_bytes(body)
     run = subprocess.run([BIN, "audit", "--matrix", "--verify-tests", "--offline", "--json"],
-                         cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV, check=True)
+                         cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV,
+                         check=True, timeout=180)
     assert json.loads(run.stdout)["matrix"]["completed"] == 2
     marker.unlink()
     with Session(root, "show", size=(115, 34), **env) as ui:
@@ -370,12 +416,50 @@ fn main() {
         ui.send("/config:m2\r")
         ui.wait("config:m2")
         ui.send("a")
-        ui.wait("Cannot apply")
+        ui.wait("Inspect only")
+        assert b"Cannot apply" not in ui.data
+        ui.send("e")
+        ui.wait("Configurations")
         ui.back()
         ui.send("q")
         ui.done(0)
     assert not marker.exists() and main.read_bytes() == body
     print("PASS configuration explorer, gaps, per-build tests and read-only navigation without Cargo")
+
+    # Pause in the second configuration, after the first one has finished.
+    # An editor save must survive cancellation and stale-report navigation.
+    previous = report.read_bytes()
+    (root / "build.rs").write_text("""
+fn main() {
+    if std::env::var_os("CARGO_FEATURE_REMOTE").is_some() {
+        std::fs::write(std::env::var_os("READY").unwrap(), b"started").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(40));
+    }
+}
+""")
+    edited = body + b"// unsaved in the previous report\n"
+    with Session(root, "audit", "--matrix", "--offline", READY=str(marker)) as ui:
+        ui.wait(ALT)
+        deadline = time.monotonic() + 40
+        while not marker.exists():
+            assert time.monotonic() < deadline, ui.data[-500:]
+            ui.drain(.05)
+        main.write_bytes(edited)
+        ui.send("\x03")
+        ui.wait("Cancelled", 10)
+        ui.send("q")
+        ui.done(130)
+    assert main.read_bytes() == edited and report.read_bytes() == previous
+    with Session(root, "show", size=(115, 34)) as ui:
+        ui.wait("Stale analysis", 10)
+        ui.send("a")
+        # Ratatui sends only changed cells. It can skip the shared 'a'
+        # in the previous and replacement messages.
+        ui.wait("only snapshot", 5)
+        ui.send("q")
+        ui.done(0)
+    assert main.read_bytes() == edited and report.read_bytes() == previous
+    print("PASS cancelling a second build preserves the previous matrix and an editor save")
 
 
 def marked_edits(base):
@@ -438,6 +522,92 @@ def marked_edits(base):
     print("PASS another terminal replacing the snapshot cannot redirect a pending apply")
 
 
+def confirmations(base):
+    state = base / "preferences"
+    root = base / "remember"
+    other = base / "another"
+    for folder in (root, other):
+        (folder / "src").mkdir(parents=True)
+        (folder / "Cargo.toml").write_text(
+            '[workspace]\n[package]\nname="sample"\nversion="0.1.0"\nedition="2021"\n'
+            '[features]\nextra=[]\n'
+        )
+        (folder / "src/lib.rs").write_text("pub fn value() -> u8 { 1 }\n")
+
+    def live(folder=root, *args):
+        return Session(folder, "--offline", *args, XDG_STATE_HOME=str(state))
+
+    def saved(suffix):
+        return list((state / "borrowmap").glob("*.allow-" + suffix))
+
+    with live() as ui:
+        ui.wait("Audit working code")
+        ui.send("W")
+        ui.wait("Shift+Y")
+        ui.back()
+        assert not saved("*")
+        ui.send("x")
+        ui.wait("Switch to Audit?")
+        ui.send("Y")
+        ui.wait("No confirmed audit findings", 12)
+        assert len(saved("audit")) == 1
+        ui.send("x")
+        ui.wait("Switch to Check?")
+        ui.send("y")
+        ui.wait("Audit working code", 12)
+        assert not saved("check")
+        ui.send("t")
+        ui.wait("Run the project's tests?")
+        ui.send("Y")
+        ui.drain(.1)
+        assert not saved("tests")
+        ui.back()
+        ui.send("q")
+        ui.done(0)
+    with live() as ui:
+        ui.wait("Audit working code")
+        ui.send("x")
+        ui.wait("No confirmed audit findings", 12)
+        assert b"Switch to Audit?" not in ui.data[ui.at:]
+        ui.send("W")
+        ui.wait("Watch saved files")
+        ui.send("Y")
+        ui.wait("watching", 12)
+        ui.wait("audited", 12)
+        assert saved("watch")
+        ui.send("q")
+        ui.done(0)
+    assert not list(root.rglob("*.allow-*"))
+    for folder, args in [(other, []), (root, ["-F", "extra"])]:
+        with live(folder, *args) as ui:
+            ui.wait("Audit working code")
+            ui.send("x")
+            ui.wait("Switch to Audit?", 10)
+            ui.back()
+            ui.send("q")
+            ui.done(0)
+    with (root / "Cargo.toml").open("a") as out:
+        out.write("changed=[]\n")
+    with live() as ui:
+        ui.wait("Audit working code")
+        ui.send("x")
+        ui.wait("Switch to Audit?", 10)
+        ui.back()
+        ui.send("\x10remembered\r")
+        ui.wait("Reset all in this workspace")
+        ui.send("\r")
+        ui.wait("BorrowMap will ask")
+        assert not saved("audit") and saved("watch")
+        ui.send("R")
+        ui.wait("Reset all in this workspace")
+        ui.send("all\r")
+        ui.wait("BorrowMap will ask")
+        assert not saved("*")
+        ui.send("q")
+        ui.done(0)
+    print("PASS per-action consent, restart, scope drift, protected tests and preference reset")
+
+
 def check_panic():
     # Test-only injection via the unit test harness. No hidden panic path
     # is compiled into the executable users install.
@@ -452,8 +622,12 @@ def check_panic():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(line_buffering=True)
+    faulthandler.dump_traceback_later(240, repeat=True)
     if "--panic-probe" in sys.argv:
         check_panic()
     with tempfile.TemporaryDirectory(prefix="borrowmap-pty-") as temp:
-        main(Path(temp))
-        marked_edits(Path(temp))
+        base = Path(temp).resolve()
+        main(base)
+        marked_edits(base)
+        confirmations(base)

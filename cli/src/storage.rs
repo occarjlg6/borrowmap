@@ -1,5 +1,5 @@
-//! Workspace-local scratch policy. The report, HTML, undo and user state
-//! are siblings or outside the workspace. None is ever a cleanup target.
+//! Scratch-only by default. Full cleanup requires an explicit --all and
+//! independent permission to discard any recovery record.
 use crate::{runner, terminal, Options, Result};
 use cargo_borrowmap::workspace::scratch;
 use cargo_borrowmap::{apply, workspace};
@@ -162,7 +162,7 @@ fn locate(start: &Path) -> Result<PathBuf> {
                 .to_str()
                 .ok_or("Use the workspace root manifest.")?,
         );
-        let _lock = workspace::lock(parent)?;
+        let _lock = workspace::lock_existing(parent)?;
         if let Ok(report) = apply::snapshot(parent, None) {
             if cargo_borrowmap::list(&report["member_manifests"])
                 .iter()
@@ -178,6 +178,45 @@ fn locate(start: &Path) -> Result<PathBuf> {
 
 pub fn command(start: &Path, action: Action, opt: &Options) -> Result<i32> {
     let root = locate(start)?;
+    if opt.clean_all {
+        let preview = action == Action::Preview;
+        println!("Workspace     {}", terminal::clean(&root.to_string_lossy()));
+        let usage =
+            scratch::purge::clean(&root, preview, opt.forget_undo, || opt.run.checkpoint())?;
+        if !usage.present {
+            println!("No BorrowMap files. 0 bytes.");
+            return Ok(0);
+        }
+        let mut items = vec!["workspace lock"];
+        if usage.scratch {
+            items.push("scratch");
+        }
+        if usage.reports {
+            items.push("reports and exports");
+        }
+        if usage.undo {
+            items.push("undo history");
+        }
+        if usage.target {
+            items.push("empty target/");
+        }
+        let verb = if preview { "Would remove" } else { "Removed" };
+        println!(
+            "{verb} {} ({} bytes) · {}",
+            units(usage.bytes),
+            usage.bytes,
+            items.join(", ")
+        );
+        if preview {
+            println!("No files changed. Applied source edits will stay.");
+            if usage.undo {
+                println!("Discard undo explicitly with cargo borrowmap clean --all --forget-undo.");
+            }
+        } else if usage.undo {
+            println!("Undo discarded. Applied source edits remain.");
+        }
+        return Ok(0);
+    }
     let result = inspect(&root, action, opt.limit(), &opt.run)?;
     println!("Workspace     {}", terminal::clean(&root.to_string_lossy()));
     output(action, &result);

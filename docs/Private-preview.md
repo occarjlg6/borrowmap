@@ -10,7 +10,7 @@ cargo borrowmap --version
 cargo help borrowmap
 ```
 
-To upgrade an existing checkout, first save any local work, switch to `main`, run `git pull --ff-only` and repeat the install. Use `cargo uninstall cargo-borrowmap` to remove the Cargo-managed installation. This does not delete your projects or their saved reports.
+The commands above use the default branch. To try an unmerged change, clone with `--branch` and the branch name from the pull request. To upgrade an existing checkout, first save any local work, switch to the branch you want, run `git pull --ff-only` and repeat the install. Use `cargo uninstall cargo-borrowmap` to remove the Cargo-managed installation. This does not delete your projects or their saved reports.
 
 ## Using a private native archive when available
 
@@ -20,9 +20,9 @@ A collaborator with repository access can check the **Actions → Check BorrowMa
 
 | Host to look for | Archive suffix | Validation during development |
 | --- | --- | --- |
-| Linux x86-64 with glibc | `x86_64-unknown-linux-gnu.zip` | Local package and native workflow exercised on Linux |
-| Apple Silicon macOS | `aarch64-apple-darwin.zip` | Cross-checked with Cargo. Native install still needs testing. |
-| Windows x64 | `x86_64-pc-windows-msvc.zip` | Cross-checked with Cargo. Native install still needs testing. |
+| Linux x86-64 with glibc | `x86_64-unknown-linux-gnu.zip` | [Native install, repair and undo](https://github.com/occarjlg6/borrowmap/actions/runs/50181143979/job/154754081503) |
+| Apple Silicon macOS | `aarch64-apple-darwin.zip` | [Native install, repair and undo](https://github.com/occarjlg6/borrowmap/actions/runs/50181143979/job/154754081356) |
+| Windows x64 | `x86_64-pc-windows-msvc.zip` | [Native install, repair and undo without `dlltool.exe` on `PATH`](https://github.com/occarjlg6/borrowmap/actions/runs/50181143979/job/154754081312) |
 
 The archive name follows the runner's actual Rust host, including architecture. Check it against `rustc -vV`. A Windows MSVC-built executable can drive Cargo for a GNU project on the same CPU. This does not supply any tools missing from the project's GNU build. Other hosts should use the source install until tested. The files are private test builds without platform signing or notarization. Respect any operating-system security warning.
 
@@ -100,6 +100,10 @@ cargo help borrowmap
 ```
 
 If a terminal cannot provide interactive control, `cargo borrowmap --plain` still works. Try a Windows Terminal profile for full-screen review.
+
+## Optional scripted installation
+
+The [offline installer kit](../distribution/README.md) generates inspectable shell and PowerShell scripts for a verified native ZIP. It requires a matching revision and the checksum from the trusted build log. A private installer accepts a local archive only. It checks both the archive and executable, verifies the version, installs in a new revision-specific user directory and prints the PATH entry. Keep the ZIP for its guide and notices. No public install endpoint is active.
 
 ## Which version did Cargo run?
 

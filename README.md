@@ -1,12 +1,12 @@
 # BorrowMap
 
-**Find out why a Rust borrow lasts and compare fixes before you edit.** Run `cargo borrowmap` where you run `cargo check`. See the source, patch, compiler results and trade-offs together. Run your tests against the choices you care about, then preview, apply and undo from the terminal.
+**Find out why a Rust borrow lasts and compare fixes before you edit.** Run `cargo borrowmap` where you run `cargo check`. Choose a finding and use the Inspector to switch between its source and proposed change. Run your tests against the choices you care about, then preview, apply and undo from the terminal.
 
 **0.5.0 private preview** · Rust 1.89+ to build · no account or telemetry. Work only in a trusted checkout. Cargo can run build scripts and procedural macros. Tests can change data and contact services.
 
 [Five-minute exercise](cli/README.md#repair-a-moved-string) · [Terminal controls](cli/README.md#review-in-the-terminal) · [Filters and views](cli/README.md#search-filters-and-saved-views) · [All 44 projects](cli/README.md) · [Limitations](cli/README.md#limits-and-local-data)
 
-![BorrowMap in a terminal. The selected fix loosens a public lifetime in stock. Source connects the borrow at the checkout call site to its signature, while the patch warns about external callers.](docs/workspace-primary.png)
+![BorrowMap in a terminal. The selected finding in checkout opens a proposed change in stock. The Inspector warns that the public signature could affect external callers.](docs/workspace-primary.png)
 
 In the [three-crate example](cli/README.md#follow-a-borrow-across-crates), two choices compile. One copies a string. The other changes a library contract. A third reorders the work and fails a test. Press `d` to [compare them](docs/Terminal.md#compare-the-costs).
 
@@ -21,7 +21,9 @@ cargo install --locked --path cli
 cargo borrowmap --version
 ```
 
-Already have a clean clone? Use `git switch main` and `git pull --ff-only` first, then repeat the install. Coming from 0.4, review any pending undo and run a new analysis. Old reports cannot authorize edits in 0.5. See [installation and troubleshooting](cli/README.md#install) for macOS and Windows. [Private binary instructions](docs/Private-preview.md) cover verified archives when available.
+This installs the default branch. To test a pull request, add `--branch` and its branch name after `git clone`. In an existing clean clone, switch to the branch you want, run `git pull --ff-only` and repeat the install. The version number can be the same on two preview branches.
+
+Coming from 0.4, review any pending undo and run a new analysis. Old reports cannot authorize edits in 0.5. See [installation and troubleshooting](cli/README.md#install) for macOS and Windows. [Private binary instructions](docs/Private-preview.md) cover verified archives when available.
 
 From the repository root, Python 3.10+ can write the exercise projects to a new directory. The installed CLI itself does not need Python.
 
@@ -31,7 +33,7 @@ cd ../borrowmap-practice/greeting
 cargo borrowmap --offline
 ```
 
-The first error is deliberate. In the terminal, move down to the third fix. It changes the order of two messages. Use `e` to read the evidence, `Esc` to go back, `a` to preview an edit and `q` to quit. A preview never writes your source. See the [illustrated walkthrough](docs/Terminal.md). For an example without Python, run `cargo borrowmap --offline` in `cli/fixtures/store-workspace`.
+The first error is deliberate. The Inspector starts at the cause. Use the arrows in its choice selector to reach the third proposal. It changes the order of two messages. Use `e` to read the evidence, `Esc` to go back, `a` to preview an edit and `q` to quit. A preview never writes your source. See the [illustrated walkthrough](docs/Terminal.md). For an example without Python, run `cargo borrowmap --offline` in `cli/fixtures/store-workspace`.
 
 | Goal | Command |
 | --- | --- |
@@ -41,8 +43,10 @@ The first error is deliberate. In the terminal, move down to the third fix. It c
 | Open the latest local snapshot in a browser | `cargo borrowmap report` |
 | Review working code | `cargo borrowmap audit` |
 | Plan a [feature comparison](cli/README.md#compare-feature-builds) | `cargo borrowmap audit --matrix --plan` |
-| Look up a key or read the manual | `?` for keys, `H` for the searchable offline guide, `cargo help borrowmap` in a shell |
+| Look up a key or read the manual | `L` or `?` for keys, `H` for the searchable offline guide, `cargo help borrowmap` in a shell |
 | Inspect or free [scratch space](cli/README.md#manage-disk-use) | `K` in the terminal or `cargo borrowmap clean --dry-run` to preview |
+
+To leave the checkout free of BorrowMap files, preview `cargo borrowmap clean --all --dry-run` and then run `cargo borrowmap clean --all`. It keeps source edits and refuses to discard pending undo without explicit consent. [Understand what gets removed](cli/README.md#remove-borrowmap-files-from-the-project).
 
 Supported interactive terminals use Ratatui. CI, pipes, redirection and explicit machine output keep their usual text or JSON. [Offline HTML](cli/README.md#read-the-report) is optional. Use `--html` to export after a new check or `--open` to also launch the browser.
 
@@ -85,6 +89,7 @@ A numbered choice passed the requested checks within their recorded scope. A lab
 ## Project guide
 
 - [CLI reference and troubleshooting](cli/README.md) · [Local data and security](SECURITY.md)
+- [Production readiness, screenshots and verification](docs/Production-Readiness-Review.md) · [Private installer kit](distribution/README.md)
 - [Terminal and storage review](docs/Review-terminal-storage.md) · [Storage measurements](bench/production/README.md#measure-cache-retention)
 - [0.5 decisions, validation and remaining gates](docs/Review-0.5.md) · [Build the offline handbook](docs/Documentation.md#build-the-optional-offline-handbook)
 - [Maintaining the guide and checking the crate](docs/Documentation.md)

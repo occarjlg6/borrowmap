@@ -45,7 +45,7 @@ python3 bench/field/tasks.py 1 bench/field/private/session-01
 
 The generator creates five workspaces and a blank `moderator.csv`. It refuses to overwrite an existing directory. Keep the CSV with the facilitator. Give the participant only the current workspace. Prewarm the same Cargo configuration for every task with `cargo check --offline --workspace` in a separate terminal and clear the screen. Each baseline should fail. The [kit tests](../bench/field/test_tasks.py) verify the compiler errors and independent solutions.
 
-Plan for 45–60 minutes. Allow at most two minutes with the [quick start](../README.md#quick-start) and `cargo borrowmap --help`. Give each task a fixed ten-minute budget and leave time for debriefing. Hold the editor, analyzer and compiler configuration constant. Keep AI assistance out of this comparison.
+Plan for 45–60 minutes. Allow at most two minutes with the [quick start](../README.md#try-the-private-preview) and `cargo borrowmap --help`. Give each task a fixed ten-minute budget and leave time for debriefing. Hold the editor, analyzer and compiler configuration constant. Keep AI assistance out of this comparison.
 
 - **A** gives the developer their editor, rust-analyzer and standard Rust tooling.
 - **B** adds BorrowMap. Using it is optional.

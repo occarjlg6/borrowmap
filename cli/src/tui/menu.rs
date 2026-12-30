@@ -15,7 +15,7 @@ fn safe_copy(what: &str, value: &str) -> bool {
 
 const COMMANDS: &[(char, &str)] = &[
     ('1', "Browse findings"),
-    ('2', "Choose a fix"),
+    ('2', "Inspect selected finding"),
     ('s', "Inspect source"),
     ('p', "Inspect patch"),
     ('d', "Compare fixes"),
@@ -24,11 +24,15 @@ const COMMANDS: &[(char, &str)] = &[
     ('i', "Show workspace scope"),
     ('b', "Filter by package"),
     ('o', "Original rustc output"),
-    ('c', "Toggle source context"),
+    ('c', "Toggle source or patch context"),
     ('z', "Maximize or restore pane"),
     ('w', "Toggle line wrapping"),
-    ('|', "Split or unified diff"),
-    ('/', "Type a filter"),
+    ('l', "Side by side (split) or unified diff"),
+    ('n', "Next change or source pin"),
+    ('N', "Previous change or source pin"),
+    ('D', "Next alternative"),
+    ('B', "Previous alternative"),
+    ('F', "Type a filter"),
     ('f', "Pick a filter"),
     ('v', "Open saved views"),
     ('V', "Save current view"),
@@ -40,6 +44,7 @@ const COMMANDS: &[(char, &str)] = &[
     ('a', "Preview apply"),
     ('u', "Preview undo"),
     ('r', "Run compiler again"),
+    ('R', "Remembered confirmations"),
     ('W', "Toggle watch for saved changes (no tests)"),
     ('t', "Verify with tests"),
     ('x', "Switch check / audit"),
@@ -48,7 +53,7 @@ const COMMANDS: &[(char, &str)] = &[
     ('K', "Inspect storage and clean cache"),
     ('h', "Export HTML"),
     ('H', "Open full guide"),
-    ('?', "Keyboard help"),
+    ('L', "Keyboard help"),
     ('q', "Quit BorrowMap"),
 ];
 
@@ -70,11 +75,21 @@ impl App {
                     add(&i.to_string(), heading);
                 }
             }
+            Prompt::Remembered(actions) => {
+                for action in actions {
+                    add(action.label(), &format!("Ask again · {}", action.label()));
+                }
+                add("all", "Reset all in this workspace");
+            }
             Prompt::Commands => {
                 for &(key, title) in COMMANDS {
+                    let title = match key {
+                        'a' if self.apply_reason().is_some() => continue,
+                        'a' if !self.marks.is_empty() => "Preview apply marked edits",
+                        _ => title,
+                    };
                     let reason = match key {
-                        'a' if self.marks.is_empty() => self.reason(),
-                        'd' if self.fixes().len() < 2 => Some("Needs two alternatives"),
+                        'd' if self.matches().len() < 2 => Some("Needs two alternatives"),
                         'G' if self.report()["audit"] != true => Some("Audit only"),
                         'u' | 'a' | 't' | 'r' | 'h' | 'x' | 'K' if self.worker.is_some() => {
                             Some("Work in progress")
@@ -176,6 +191,7 @@ impl App {
             Prompt::Query => "Filter findings",
             Prompt::Jump => "Jump to a finding or fix",
             Prompt::Commands => "All actions",
+            Prompt::Remembered(_) => "Remembered confirmations",
             Prompt::Fields => "Pick a filter",
             Prompt::Values(s) => return format!("Filter by {s}"),
             Prompt::Views => "Views",
@@ -190,9 +206,9 @@ impl App {
     /// Shown in an empty field. It disappears with the first character.
     pub fn prompt_hint(&self, p: &Prompt) -> &'static str {
         match p {
-            Prompt::Query => "for example error:E0382 or a file name",
+            Prompt::Query => "type a query or choose a field below",
             Prompt::Jump => "#fix, r1, :line, file:line or finding text",
-            Prompt::Fields => "numbers count findings",
+            Prompt::Fields => "choose a field or type to narrow",
             Prompt::Save | Prompt::Rename(_) => "name",
             Prompt::Copy => "uses OSC 52 · requires clipboard support",
             Prompt::Export => "local files only",
@@ -204,17 +220,17 @@ impl App {
         let Some(data) = &self.data else {
             return vec![];
         };
-        let prefix = self
-            .field
-            .rsplit_once(' ')
-            .map_or(self.field.as_str(), |p| p.1);
+        let prefix = &self.field[filter::last_start(&self.field)..];
         let token = prefix.trim_start_matches('-').to_lowercase();
         if let Some((field, value)) = token.split_once(':') {
+            let value = value
+                .trim_matches('"')
+                .replace("\"\"", "\"")
+                .replace('\\', "/");
             data.index
                 .values(field)
-                .filter(|(s, _)| s.starts_with(value))
+                .filter(|(s, _)| s.starts_with(&value))
                 .map(|(s, _)| format!("{field}:{}", quoted(s)))
-                .take(12)
                 .collect()
         } else {
             data.index
@@ -223,6 +239,22 @@ impl App {
                 .map(|s| format!("{s}:"))
                 .collect()
         }
+    }
+    pub fn choosing_suggestion(&self) -> bool {
+        self.picking
+            || self.field.ends_with(':')
+            || (self.field.trim().is_empty()
+                && self.previous.as_ref().is_none_or(|(q, _)| q.is_empty()))
+    }
+
+    pub fn with_filter(&self, field: &str, value: &str, exclude: bool) -> String {
+        let term = format!(
+            "{}{}:{}",
+            if exclude { "-" } else { "" },
+            field,
+            quoted(value)
+        );
+        format!("{} {term}", self.query).trim().to_owned()
     }
     fn copy(&mut self, what: &str) {
         let s = match what {
@@ -265,7 +297,12 @@ impl App {
             let hit = &self.hits[pos];
             let c = item(self.report(), hit.index);
             if is_id {
-                if let Some(ix) = list(&c["fixes"]).iter().position(|f| handle(f) == id) {
+                if let Some(ix) = hit
+                    .fixes
+                    .iter()
+                    .copied()
+                    .find(|i| handle(&c["fixes"][*i]) == id)
+                {
                     self.choose_row(pos);
                     self.choose_fix(ix);
                     self.focus(Pane::Fixes);
@@ -322,6 +359,7 @@ impl App {
                     self.parent = Some((p, raw, offset));
                 }
             }
+            Prompt::Remembered(actions) => self.forget(actions, &chosen),
             Prompt::Commands => {
                 if let Some(c) = chosen.chars().next() {
                     self.shortcut(c);
@@ -354,14 +392,8 @@ impl App {
                 }
             }
             Prompt::Values(field) => {
-                let term = format!(
-                    "{}{}:{}",
-                    if exclude { "-" } else { "" },
-                    field,
-                    quoted(&chosen)
-                );
-                let q = format!("{} {term}", self.query);
-                if let Err(e) = self.search(q.trim()) {
+                let q = self.with_filter(&field, &chosen, exclude);
+                if let Err(e) = self.search(&q) {
                     self.note = e;
                 }
             }
@@ -421,8 +453,8 @@ impl App {
     }
 }
 fn quoted(value: &str) -> String {
-    if value.contains(' ') {
-        format!("\"{value}\"")
+    if value.contains([',', '"']) || value.contains(char::is_whitespace) {
+        format!("\"{}\"", value.replace('"', "\"\""))
     } else {
         value.to_string()
     }

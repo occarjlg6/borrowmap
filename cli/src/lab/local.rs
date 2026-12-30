@@ -73,7 +73,7 @@ impl<'a> Visit<'a> for Nearby<'a, '_> {
         syn::visit::visit_item_impl(self, imp);
     }
     fn visit_block(&mut self, block: &'a Block) {
-        if self.touches(block.span().byte_range()) {
+        if self.touches(block.brace_token.span.join().byte_range()) {
             self.blocks.push(block);
             syn::visit::visit_block(self, block);
         }
@@ -150,10 +150,16 @@ pub(super) fn generate(ctx: &mut Lab, case: &Value, out: &mut Vec<Candidate>) {
     let Some(src) = ctx.original(file) else {
         return;
     };
-    generate_in(&src, file, case, out);
+    generate_in(&mut ctx.trees, &src, file, case, out);
 }
 
-fn generate_in(src: &Source, file: &str, case: &Value, out: &mut Vec<Candidate>) {
+fn generate_in(
+    trees: &mut syntax::Trees,
+    src: &Source,
+    file: &str,
+    case: &Value,
+    out: &mut Vec<Candidate>,
+) {
     let code = case["code"].as_str().unwrap_or_default();
     let moves = matches!(code, "E0382" | "E0505" | "E0507" | "E0508" | "E0509");
     if !moves
@@ -168,7 +174,7 @@ fn generate_in(src: &Source, file: &str, case: &Value, out: &mut Vec<Candidate>)
     let Some(primary) = marks.iter().find(|m| m.role == "conflict") else {
         return;
     };
-    let Ok(syntax) = syntax::parse(src) else {
+    let Some(syntax) = trees.get(src) else {
         return;
     };
     let mut near = Nearby {
@@ -1256,7 +1262,13 @@ mod tests {
         let errors = check(src);
         assert_eq!(errors.len(), 1, "{src}");
         let mut choices = vec![];
-        generate_in(&Source::from(src), "<anon>", &errors[0], &mut choices);
+        generate_in(
+            &mut syntax::Trees::default(),
+            &Source::from(src),
+            "<anon>",
+            &errors[0],
+            &mut choices,
+        );
         choices
     }
 

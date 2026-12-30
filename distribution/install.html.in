@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install BorrowMap · @VERSION@</title>
+<link rel="stylesheet" href="/style.css">
+<header><a href="/">BorrowMap</a><a href="@GITHUB@/blob/@COMMIT@/cli/README.md">Guide</a></header>
+<main>
+<p class="stamp">@STATUS@ · @VERSION@</p>
+<h1>Install BorrowMap</h1>
+<p>You need a working Rust toolchain for the projects you check. Install once for your account.</p>
+<h2>Build with Cargo</h2>
+<p>Use a fresh clone with access to the repository.</p>
+<pre><code>git clone @GITHUB@.git
+cd borrowmap
+git switch --detach @COMMIT@
+cargo install --locked --path cli</code></pre>
+<h2>Use a native archive</h2>
+<p>Check the build's commit and SHA-256 against a trusted source. Inspect the script before running it. For private builds, get the ZIP from the verified Actions run and set <code>ZIP</code> to its path.</p>
+<details><summary>Verified targets and SHA-256</summary><ul>@DOWNLOADS@</ul></details>
+<p>Save <a href="/install.sh" download>install.sh</a> on Linux or macOS.</p>
+<pre><code>sh install.sh@ARCHIVE@</code></pre>
+<p>On Windows x64 save <a href="/install.ps1" download>install.ps1</a> and use PowerShell.</p>
+<pre><code>.\install.ps1@PSARCHIVE@</code></pre>
+<p>Add the printed directory to your user PATH. See <a href="@GITHUB@/blob/@COMMIT@/docs/Private-preview.md">upgrades and removal</a>.</p>
+<h2>Check the installation</h2>
+<pre><code>cargo borrowmap --version
+cargo help borrowmap</code></pre>
+<p>Inside a trusted Rust project, run <code>cargo borrowmap</code>. Cargo can execute build scripts and procedural macros.</p>
+</main>
+<footer>Source revision · <a href="@GITHUB@/tree/@COMMIT@">@COMMIT@</a></footer>
+</html>

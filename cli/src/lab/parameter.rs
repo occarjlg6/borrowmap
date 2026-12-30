@@ -193,7 +193,7 @@ fn interface(ctx: &mut Lab<'_>, case: &Value) -> Option<(Candidate, String, usiz
     }
     let at = usize::try_from(param["byte_start"].as_u64()?).ok()?;
     let src = ctx.original(file)?;
-    let tree = syntax::parse(&src).ok()?;
+    let tree = ctx.trees.get(&src)?;
     let mut scan = Calls::default();
     scan.visit_file(&tree);
     let (sig, body) = scan
@@ -259,7 +259,7 @@ fn private_helper(ctx: &mut Lab<'_>, case: &Value) -> Option<Candidate> {
     let moved = moved["byte_start"].as_u64()? as usize;
     let at = param["byte_start"].as_u64()? as usize;
     let src = ctx.original(file)?;
-    let tree = syntax::parse(&src).ok()?;
+    let tree = ctx.trees.get(&src)?;
     let mut scan = Calls::default();
     scan.visit_file(&tree);
     let helper = scan
@@ -359,7 +359,7 @@ pub(super) fn callback(ctx: &mut Lab<'_>, case: &Value) -> Option<Candidate> {
     let at = pin["byte_start"].as_u64()? as usize;
     let file = pin["file"].as_str()?;
     let src = ctx.original(file)?;
-    let tree = syntax::parse(&src).ok()?;
+    let tree = ctx.trees.get(&src)?;
     let mut scan = Calls::default();
     scan.visit_file(&tree);
     let call = scan.calls.iter().find(|call| {

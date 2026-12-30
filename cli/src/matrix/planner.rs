@@ -17,6 +17,7 @@ pub(super) struct Plan {
 
 #[derive(Default)]
 struct Hints {
+    other_conditions: BTreeSet<String>,
     single: BTreeSet<String>,
     positive: BTreeSet<String>,
     negative: BTreeSet<String>,
@@ -46,13 +47,27 @@ impl Hints {
                     }
                 }
             }
+            Meta::List(list) if list.path.is_ident("cfg_attr") => {
+                let mut nested = members(list).into_iter();
+                if let Some(condition) = nested.next() {
+                    names.extend(self.inspect(&condition, negative));
+                }
+                for sub in nested {
+                    if sub.path().is_ident("cfg") || sub.path().is_ident("cfg_attr") {
+                        names.extend(self.inspect(&sub, negative));
+                    }
+                }
+                if names.len() > 1 {
+                    self.groups.insert(names.clone());
+                }
+            }
             Meta::List(list) => {
                 let neg = negative ^ list.path.is_ident("not");
                 let conjunction =
                     (!neg && list.path.is_ident("all")) || (neg && list.path.is_ident("any"));
                 for sub in members(list) {
                     let item = self.inspect(&sub, neg);
-                    if conjunction || list.path.is_ident("not") {
+                    if conjunction || list.path.is_ident("not") || list.path.is_ident("cfg") {
                         names.extend(item);
                     }
                 }
@@ -60,7 +75,11 @@ impl Hints {
                     self.groups.insert(names.clone());
                 }
             }
-            _ => {}
+            _ => {
+                if let Some(name) = m.path().get_ident() {
+                    self.other_conditions.insert(name.to_string());
+                }
+            }
         };
         names
     }
@@ -135,11 +154,7 @@ impl<'ast> Visit<'ast> for Hints {
     }
     fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {
         if attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr") {
-            if let Meta::List(list) = &attr.meta {
-                if let Some(first) = members(list).first() {
-                    self.inspect(first, false);
-                }
-            }
+            self.inspect(&attr.meta, false);
         }
     }
 }
@@ -193,7 +208,7 @@ fn collect_hints(
             skipped += 1;
             continue;
         };
-        if !src.contains("cfg") || !src.contains("feature") {
+        if !src.contains("cfg") {
             continue;
         }
         if let Ok(ast) = syn::parse_file(&src) {
@@ -206,6 +221,19 @@ fn collect_hints(
         notes.push(format!(
             "{skipped} source files skipped while collecting configuration hints."
         ));
+    }
+    let other = hints
+        .values()
+        .flat_map(|h| &h.other_conditions)
+        .collect::<BTreeSet<_>>();
+    if !other.is_empty() {
+        let names = other
+            .iter()
+            .take(6)
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        notes.push(format!("Non-feature cfg conditions include {names}. These are fixed by the target, compiler or build. Check other supported environments separately."));
     }
     Ok(hints)
 }

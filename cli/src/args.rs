@@ -142,6 +142,8 @@ impl Options {
 pub(super) struct Options {
     pub run: crate::runner::Run,
     pub storage: Option<storage::Action>,
+    pub clean_all: bool,
+    pub forget_undo: bool,
     pub cache_mib: Option<u64>,
     pub plain: bool,
     pub tui: bool,
@@ -211,6 +213,7 @@ pub(super) fn parse() -> Result<Options> {
         }
         if o.storage.is_some()
             && !path_arg
+            && !(topic == "clean" && matches!(a.as_str(), "--all" | "--forget-undo"))
             && !matches!(
                 a.as_str(),
                 "-h" | "--help" | "help" | "--dry-run" | "status"
@@ -260,6 +263,8 @@ pub(super) fn parse() -> Result<Options> {
                 }
             }
             "status" if topic == "cache" => topic = "cache status",
+            "--all" if topic == "clean" && !o.clean_all => o.clean_all = true,
+            "--forget-undo" if topic == "clean" && !o.forget_undo => o.forget_undo = true,
             "--dry-run" if o.storage == Some(storage::Action::Clean) => {
                 o.storage = Some(storage::Action::Preview)
             }
@@ -460,6 +465,9 @@ pub(super) fn parse() -> Result<Options> {
         if !path_arg {
             storage_allowed = false;
         }
+    }
+    if o.forget_undo && (!o.clean_all || o.storage != Some(storage::Action::Clean)) {
+        return Err("Use --forget-undo only with clean --all, without --dry-run.".into());
     }
     if o.cache_mib.is_some() && (o.report || o.request.is_some()) {
         return Err("Cache limits apply to a fresh check or audit.".into());

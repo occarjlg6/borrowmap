@@ -1,5 +1,6 @@
 //! Keyboard-first terminal review. One selection drives source, alternatives,
 //! patch, tests and permission. Cargo and file mutations live in job workers.
+mod consent;
 mod detail;
 mod draw;
 mod explore;
@@ -28,8 +29,9 @@ use job::{Outcome, Prepared, Preview, Target, Task, Worker};
 use ratatui::{backend::CrosstermBackend, Terminal};
 use serde_json::Value;
 use state::{App, Dialog, Pane, Prompt, Sort};
-use std::io;
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 struct Guard;
@@ -87,9 +89,18 @@ fn with_terminal(
     let old = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut terminal)));
-    std::panic::set_hook(old);
-    drop(terminal);
+    // Ratatui's destructor writes a warning to stderr if restoring the
+    // cursor fails. When all three PTY handles close at once that write
+    // itself can panic. Keep raw-mode restoration independent of it.
+    let restored = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(terminal)));
     drop(guard);
+    std::panic::set_hook(old);
+    // A vanished terminal cannot receive an error message. Report an
+    // interruption without writing to its closed stdout or stderr.
+    if disconnected() {
+        return Ok(Some(130));
+    }
+    restored.map_err(|_| "Could not restore the terminal.")?;
     let (status, summary) = outcome.map_err(|_| {
         "Terminal review stopped unexpectedly. Check the workspace and retry with --plain."
             .to_string()
@@ -102,17 +113,87 @@ fn with_terminal(
     Ok(Some(status))
 }
 
+fn disconnected() -> bool {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        // On Darwin the PTY slave can retain its terminal attributes even
+        // after the master has been closed. Only a positive hangup counts.
+        // A timeout, EINTR or unsupported poll on /dev/tty is inconclusive.
+        use rustix::event::{poll, PollFd, PollFlags, Timespec};
+        let input = io::stdin();
+        let mut fds = [PollFd::new(&input, PollFlags::IN)];
+        poll(&mut fds, Some(&Timespec::default())).is_ok()
+            && fds[0].revents().contains(PollFlags::HUP)
+    }
+    #[cfg(not(unix))]
+    false
+}
+
+// Crossterm's Unix reader can spin on EOF inside poll when a terminal
+// disappears. Keep it off the job-owning thread so a hangup always cancels
+// and joins the active Cargo job. Request exactly one read per UI turn to
+// avoid consuming input intended for the shell after quitting.
+struct Input {
+    requests: mpsc::Sender<Duration>,
+    replies: mpsc::Receiver<io::Result<Option<Event>>>,
+}
+impl Input {
+    fn open() -> Result<Self> {
+        let (requests, reads) = mpsc::channel();
+        let (write, replies) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("borrowmap-input".into())
+            .spawn(move || {
+                for delay in reads {
+                    let event =
+                        event::poll(delay).and_then(|ready| ready.then(event::read).transpose());
+                    if write.send(event).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self { requests, replies })
+    }
+
+    fn next(&self, delay: Duration, signal: u64) -> Result<Option<Event>> {
+        self.requests
+            .send(delay)
+            .map_err(|_| "Terminal input closed.")?;
+        loop {
+            match self.replies.recv_timeout(Duration::from_millis(120)) {
+                Ok(result) => return result.map_err(|e| e.to_string()),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err("Terminal input closed.".into())
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if signal != runner::signal() {
+                        return Ok(None);
+                    }
+                    if disconnected() {
+                        return Err("Terminal disconnected.".into());
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn interactive(
     term: &mut Terminal<CrosstermBackend<io::Stdout>>,
     start: &Path,
     opt: Options,
 ) -> Result<(i32, Option<String>)> {
     let signal = runner::signal();
+    let input = Input::open()?;
     let mut app = App::new(start, opt);
     let mut dirty = true;
     let mut drawn = Instant::now();
     loop {
-        if signal != runner::signal() {
+        if signal != runner::signal() || disconnected() {
             if let Some(job) = &app.worker {
                 job.run.cancel();
             }
@@ -129,8 +210,8 @@ fn interactive(
             dirty = false;
         }
         let delay = if app.worker.is_some() { 20 } else { 80 };
-        if event::poll(Duration::from_millis(delay)).map_err(|e| e.to_string())? {
-            match event::read().map_err(|e| e.to_string())? {
+        if let Some(event) = input.next(Duration::from_millis(delay), signal)? {
+            match event {
                 Event::Key(k)
                     if k.kind == KeyEventKind::Press
                         || (k.kind == KeyEventKind::Repeat

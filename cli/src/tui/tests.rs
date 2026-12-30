@@ -75,7 +75,7 @@ fn arrow_keys_choose_a_fix_and_back_preserves_selection() {
     tap(&mut app, Key::Enter);
     for (w, h) in [(140, 40), (80, 24), (60, 18), (44, 11)] {
         let screen = render(&mut app, w, h);
-        assert!(screen.contains("4 Patch · 2"), "{screen}");
+        assert!(screen.contains("Inspector · Patch"), "{screen}");
         assert!(screen.contains("Read first"));
         assert_eq!(app.cursor.fix, 1);
     }
@@ -547,12 +547,12 @@ fn full_guide_is_contextual_and_preserves_every_review_coordinate() {
     app.search("package:storage").unwrap();
     app.choose_fix(2);
     app.shortcut('p');
-    app.cursor.scroll[3] = 8;
+    app.cursor.scroll[3] = Some(8);
     app.cursor.x[3] = 4;
     let before = render(&mut app, 80, 24);
     let at = app.cursor;
     assert_eq!(at.pane, Pane::Patch);
-    assert!(at.scroll[3] > 0 && at.x[3] > 0);
+    assert!(at.scroll[3].unwrap() > 0 && at.x[3] > 0);
     assert_eq!(handle(app.selected()), "r1");
     app.input(KeyEvent::new(Key::Char('H'), Mods::SHIFT));
     for (w, h) in [(44, 11), (80, 24), (132, 40)] {
@@ -660,4 +660,320 @@ fn guide_returns_to_scrolled_help_and_suspends_confirmation() {
     app.input(KeyEvent::new(Key::Char('H'), Mods::SHIFT));
     assert_eq!(app.field, "H");
     assert!(app.reader.is_none());
+}
+
+fn audit_pair() -> Value {
+    let mut r = fixture(2);
+    r["audit"] = json!(true);
+    for (i, c) in r["cases"].as_array_mut().unwrap().iter_mut().enumerate() {
+        c["kind"] = json!("audit");
+        c["function"] = json!(format!("inspect_{i}"));
+        c["title"] = json!(format!("inspect_{i} · Replace &mut self with &self"));
+        let mut f = c["fixes"][if i == 0 { 2 } else { 0 }].take();
+        f["patch"] = json!(format!(
+            "--- a/src/file{i}.rs\n+++ b/src/file{i}.rs\n@@ -8 +8 @@\n- old{i}\n+ new{i}"
+        ));
+        c["fixes"] = json!([f]);
+    }
+    r
+}
+
+#[test]
+fn audit_has_one_selectable_entry_and_no_dead_apply_path() {
+    let mut app = make(audit_pair());
+    let before = render(&mut app, 135, 28);
+    assert!(before.contains("Findings · 1 of 2") && before.contains("Inspector · Patch"));
+    assert!(before.contains("Manual review") && before.contains("new0"));
+    assert!(!before.contains("2 Fixes") && !before.contains("a preview"));
+    assert!(app.choices(&Prompt::Commands).iter().all(|(k, _)| k != "a"));
+    tap(&mut app, Key::Char('a'));
+    assert!(app.worker.is_none() && app.dialog.is_none());
+    assert!(render(&mut app, 80, 24).contains("new0"));
+    tap(&mut app, Key::Esc);
+    tap(&mut app, Key::Down);
+    let next = render(&mut app, 135, 28);
+    assert!(next.contains("Findings · 2 of 2") && next.contains("new1"));
+    assert!(next.contains("a preview"));
+    tap(&mut app, Key::Char(' '));
+    tap(&mut app, Key::Up);
+    assert!(app.reason().is_some() && app.apply_reason().is_none());
+    assert!(render(&mut app, 135, 28).contains("a preview marked"));
+    assert!(app
+        .choices(&Prompt::Commands)
+        .iter()
+        .any(|(k, s)| k == "a" && s.contains("marked")));
+    app.consumed = Some(job::Change::Applied);
+    assert!(app.apply_reason().is_some());
+    tap(&mut app, Key::Char('a'));
+    assert!(app.worker.is_none());
+}
+
+#[test]
+fn two_columns_and_narrow_return_preserve_view_and_filter() {
+    let mut app = make(audit_pair());
+    app.search("kind:audit").unwrap();
+    tap(&mut app, Key::Down);
+    let mut term = Terminal::new(TestBackend::new(136, 30)).unwrap();
+    term.draw(|f| draw::draw(f, &mut app)).unwrap();
+    // Highlight the description and its locator together, including NO_COLOR.
+    let rows = term
+        .backend()
+        .buffer()
+        .content
+        .chunks(136)
+        .filter(|line| {
+            line[3]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
+        .count();
+    assert_eq!(rows, 2);
+    assert!(!render(&mut app, 60, 18).contains("Inspector"));
+    tap(&mut app, Key::Enter);
+    assert_eq!(app.cursor.pane, Pane::Patch);
+    let evidence = render(&mut app, 60, 18);
+    assert!(!evidence.contains("Findings") && evidence.contains("new1"));
+    tap(&mut app, Key::Char('c'));
+    assert!(app.context && render(&mut app, 135, 30).contains("Inspector · Patch"));
+    tap(&mut app, Key::Char('s'));
+    assert!(render(&mut app, 135, 30).contains("Inspector · Source"));
+    tap(&mut app, Key::Esc);
+    assert_eq!(app.cursor.pane, Pane::Patch);
+    tap(&mut app, Key::Esc);
+    assert_eq!(app.cursor.pane, Pane::Findings);
+    assert_eq!(app.query, "kind:audit");
+    assert_eq!(app.cursor.row, 1);
+    tap(&mut app, Key::Tab);
+    tap(&mut app, Key::Tab);
+    assert_eq!(app.cursor.pane, Pane::Findings);
+    assert_eq!(app.selected()["patch_id"], "first1");
+}
+
+#[test]
+fn keyboard_filter_completion_picker_and_typing_reach_the_same_patch() {
+    for data in [fixture(2), audit_pair()] {
+        for method in ["choose", "complete", "type", "picker"] {
+            let mut app = make(data.clone());
+            let path = "server/src/entry1.rs";
+            if method == "picker" {
+                app.shortcut('f');
+                tap(&mut app, Key::Down); // path
+                tap(&mut app, Key::Enter);
+                assert!(render(&mut app, 94, 22).contains("1 / 2 with this filter"));
+            } else {
+                app.shortcut('F');
+                if method == "type" {
+                    app.paste(&format!("path:{path}"));
+                } else {
+                    tap(&mut app, Key::Down);
+                    tap(
+                        &mut app,
+                        if method == "complete" {
+                            Key::Tab
+                        } else {
+                            Key::Enter
+                        },
+                    );
+                    assert_eq!(app.field, "path:");
+                    assert!(app.dialog.is_some());
+                    if method == "complete" {
+                        tap(&mut app, Key::Tab);
+                    }
+                }
+            }
+            tap(&mut app, Key::Enter);
+            assert!(app.dialog.is_none(), "{method}");
+            assert_eq!(app.hits.len(), 1, "{method}");
+            assert_eq!(app.selected()["patch_id"], "first1", "{method}");
+            app.shortcut('/');
+            app.input(KeyEvent::new(Key::Char('u'), Mods::CONTROL));
+            tap(&mut app, Key::Enter);
+            assert_eq!(app.hits.len(), 2);
+            assert_eq!(app.selected()["patch_id"], "first1");
+        }
+    }
+}
+
+#[test]
+fn filtered_inspector_cannot_jump_or_compare_into_an_unrelated_patch() {
+    let mut app = make(fixture(1));
+    app.search("id:r1").unwrap();
+    app.shortcut('g');
+    app.paste("1");
+    tap(&mut app, Key::Enter);
+    for key in ['D', 'B', 'd', 'a', ' '] {
+        app.shortcut(key);
+    }
+    assert!(app.dialog.is_none() && app.worker.is_none() && app.marks.is_empty());
+    assert_eq!(app.selected()["patch_id"], "third0");
+    app.shortcut('F');
+    app.paste(" package:nothing");
+    assert!(app.hits.is_empty());
+    tap(&mut app, Key::Esc);
+    assert_eq!(app.selected()["patch_id"], "third0");
+    app.search("eligibility:can-apply package:storage").unwrap();
+    assert_eq!(app.selected()["patch_id"], "first0");
+    app.shortcut('D');
+    assert_eq!(app.selected()["patch_id"], "first0");
+}
+
+#[test]
+fn quoted_completion_and_layout_independent_keys_keep_text_inert() {
+    let mut data = fixture(2);
+    data["cases"][1]["pins"][0]["file"] = json!("source folder/wide,名.rs");
+    let mut app = make(data);
+    app.shortcut('F');
+    app.paste("path:\"source fol");
+    tap(&mut app, Key::Tab);
+    assert_eq!(app.field, "path:\"source folder/wide,名.rs\" ");
+    tap(&mut app, Key::Enter);
+    assert_eq!(app.hits.len(), 1);
+    assert_eq!(app.selected()["patch_id"], "first1");
+    for q in ["split", "side by side"] {
+        app.prompt(Prompt::Commands);
+        app.paste(q);
+        assert_eq!(app.choices(&Prompt::Commands)[0].0, "l");
+        tap(&mut app, Key::Esc);
+    }
+    render(&mut app, 140, 30);
+    app.shortcut('l');
+    assert!(app.split && app.cursor.pane == Pane::Patch);
+    app.shortcut('|');
+    assert!(!app.split);
+    app.shortcut('L');
+    assert!(app.help);
+    tap(&mut app, Key::Esc);
+    app.shortcut('F');
+    app.input(KeyEvent::new(Key::Char('|'), Mods::CONTROL | Mods::ALT));
+    assert!(app.field.ends_with('|') && !app.split);
+    tap(&mut app, Key::Esc);
+    assert_eq!(app.selected()["patch_id"], "first1");
+}
+
+#[test]
+fn long_edits_are_visible_by_default_and_jumps_follow_wrapped_rows() {
+    let mut report = fixture(1);
+    let prefix = "            Object(map) => map.very_long_lookup(key).entry";
+    report["cases"][0]["fixes"][0]["patch"] = json!(format!(
+        "@@ -8 +8 @@\n-{prefix}(self.to_owned())\n+{prefix}(self)\n{}@@ -80 +80 @@\n- old\n+ new\n{}",
+        " context\n".repeat(22),
+        " more context\n".repeat(22)
+    ));
+    let mut app = make(report);
+    app.shortcut('p');
+    let frame = render(&mut app, 97, 22);
+    assert!(
+        frame.contains(".to_owned()") && frame.contains("(self)"),
+        "{frame}"
+    );
+    app.shortcut('n');
+    let next = render(&mut app, 97, 22);
+    assert!(next.contains("@@  −80  +80") && app.wrap, "{next}");
+    assert!(app.viewport.0 > 25);
+    app.shortcut('N');
+    assert_eq!(render(&mut app, 97, 22), frame);
+    tap(&mut app, Key::Right);
+    assert!(!app.wrap);
+    app.shortcut('w');
+    assert_eq!(render(&mut app, 97, 22), frame);
+}
+
+#[test]
+fn split_wraps_both_sides_and_restores_the_two_pane_layout() {
+    let mut data = audit_pair();
+    data["cases"][0]["fixes"][0]["patch"] = json!(format!(
+        "--- a/x.rs\n+++ b/x.rs\n@@ -1 +1 @@\n-{} old_end\n+{} new_end",
+        "長い".repeat(12),
+        "x".repeat(60)
+    ));
+    let mut app = make(data);
+    assert!(render(&mut app, 82, 24).contains("Findings"));
+    app.shortcut('l');
+    let split = render(&mut app, 82, 24);
+    assert!(
+        split.contains("old_end") && split.contains("new_end"),
+        "{split}"
+    );
+    assert!(!split.contains("Findings") && !app.cursor.zoom);
+    app.shortcut('l');
+    assert!(render(&mut app, 82, 24).contains("Findings"));
+    render(&mut app, 60, 24);
+    app.shortcut('l');
+    assert!(!app.split && app.note.contains("68 columns"));
+}
+
+#[test]
+fn resize_preserves_independent_scroll_positions_and_choice() {
+    let mut data = fixture(1);
+    data["cases"][0]["fixes"][0]["patch"] =
+        json!((0..35).map(|i| format!("+code {i}\n")).collect::<String>());
+    let mut app = make(data);
+    app.shortcut('p');
+    app.cursor.scroll[3] = Some(12);
+    let original = render(&mut app, 100, 20);
+    render(&mut app, 140, 65);
+    app.shortcut('s');
+    render(&mut app, 60, 22);
+    tap(&mut app, Key::Esc);
+    assert_eq!(render(&mut app, 100, 20), original);
+    assert_eq!(app.selected()["patch_id"], "first0");
+    tap(&mut app, Key::End);
+    render(&mut app, 100, 20);
+    let last = app.viewport.0;
+    tap(&mut app, Key::Up);
+    assert_eq!(app.cursor.scroll[3], Some(last - 1));
+}
+
+#[test]
+fn small_inspector_follows_the_error_and_first_edit_until_scrolled() {
+    let mut data = fixture(1);
+    let c = &mut data["cases"][0];
+    c["pins"].as_array_mut().unwrap().extend((1..8).map(|line| {
+        json!({
+            "file":"storage/src/entry0.rs", "line":line, "text":"before",
+            "label":"context before the primary expression"
+        })
+    }));
+    c["fixes"][0]["patch"] = json!(format!(
+        "--- a/file.rs\n+++ b/file.rs\n@@ -1 +1 @@\n{}-old\n+new",
+        " before\n".repeat(12)
+    ));
+    let mut app = make(data);
+    let initial = render(&mut app, 44, 11);
+    assert!(
+        initial.contains("E0382") && initial.contains("run(name)"),
+        "{initial}"
+    );
+    app.shortcut('s');
+    tap(&mut app, Key::Home);
+    let top = render(&mut app, 44, 11);
+    assert!(
+        top.contains("before") && !top.contains("run(name)"),
+        "{top}"
+    );
+    app.shortcut('p');
+    let patch = render(&mut app, 44, 11);
+    assert!(patch.contains("old") && patch.contains("new"), "{patch}");
+    tap(&mut app, Key::Esc);
+    assert_eq!(render(&mut app, 44, 11), top);
+}
+
+#[test]
+fn manual_review_fits_the_shortest_supported_screen() {
+    let mut data = audit_pair();
+    let fix = &mut data["cases"][0]["fixes"][0];
+    fix["summary_warning"] = json!("Private signature. A different method may be called, or unsafe code may require exclusive access. Review callers by hand.");
+    let mut app = make(data);
+    tap(&mut app, Key::Char('a'));
+    let screen = render(&mut app, 44, 11);
+    assert!(
+        screen.contains("inspect_0") && screen.contains("May change which method runs."),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("y copy  ") && screen.contains("Esc back") && !screen.contains("a preview"),
+        "{screen}"
+    );
+    assert_eq!(screen.matches("Manual review").count(), 1);
+    assert!(app.worker.is_none() && app.dialog.is_none());
 }

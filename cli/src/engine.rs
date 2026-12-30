@@ -121,6 +121,12 @@ pub fn analyze(start: &Path, mut opt: Options) -> Result<Snapshot> {
         .filter_map(|p| Path::new(p).strip_prefix(root).ok()?.to_str())
         .map(workspace::report_path)
         .collect::<Vec<_>>());
+    // A long audit can outlive the age shown in the header. Date the
+    // result after all trials and matrix rows, just before publication.
+    report["timestamp"] = json!(SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs());
     let warning = apply::publish(root, &mut report, opt.open || opt.html, || {
         opt.run.checkpoint()?;
         if let Some(initial) = &initial {
@@ -176,10 +182,19 @@ pub fn analyze_row(
         .join("Cargo.lock")
         .symlink_metadata()
         .is_ok_and(|m| m.is_file());
-    // Workspace build scripts and proc macros may write files next to
-    // their manifest. Keep those, and unlocked builds, in the private copy.
+    // Reuse a real, existing Cargo build only. A lockfile alone is common
+    // in a fresh clone. Polluting its target would leave an ordinary Cargo
+    // build which even clean --all must preserve. Keep low-storage checks,
+    // command-line config overrides and custom build roots private too.
+    let target = root.join("target");
     let warm = if !matrix_row
         && locked
+        && opt.limit() > 0
+        && !opt.flags.iter().any(|a| a == "--config" || a.starts_with("--config="))
+        && original["target_directory"].as_str().is_some_and(|p| Path::new(p) == target)
+        && target.join("debug").symlink_metadata().is_ok_and(|m| workspace::direct(&m) && m.is_dir())
+        && [".cargo-lock", ".cargo-build-lock"].iter().any(|name| target.join("debug").join(name).symlink_metadata().is_ok_and(|m| workspace::ordinary(&m)))
+        // Workspace build scripts and proc macros may write beside their manifest.
         && !list(&original["packages"])
             .iter()
             .flat_map(|p| list(&p["targets"]))
@@ -283,10 +298,6 @@ pub fn analyze_row(
             .as_bytes()
         )[..16]
     );
-    report["timestamp"] = json!(SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs());
     report["workspace"] = json!(root);
     if let Some(state) = git_state(root) {
         report["git"] = state;
@@ -379,12 +390,10 @@ pub fn export(
     } else {
         "index.html"
     };
-    let path = root.join("target/borrowmap").join(file);
     let html = if redacted {
         cargo_borrowmap::html::redacted(&view.report)
     } else {
         cargo_borrowmap::html::render(&view.report)
     };
-    workspace::write_private(&path, html.as_bytes())?;
-    Ok(path)
+    apply::write_export(&root, file, html)
 }

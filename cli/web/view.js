@@ -766,6 +766,22 @@
         span('muted', consumed ? 'Read only' : fixes.length ? fixes.filter(applicable).length + ' applicable' : ''),
       ),
     );
+    if (c.impact_reason) area.append(div('muted', c.impact_reason));
+    if (report.matrix && c.matrix_evidence) {
+      const builds = el('details', 'coverage');
+      builds.append(el('summary', '', 'Evidence by build'));
+      for (const row of report.matrix.rows) {
+        const evidence = c.matrix_evidence.find(entry => entry.configuration === row.name);
+        const status = evidence
+          ? [evidence.result, evidence.review_id, evidence.tests || evidence.reason].filter(Boolean).join(' · ')
+          : row.status === 'complete' ? 'No probe recorded' : row.status;
+        const item = div('', row.name + ' · ' + status);
+        if (row.problem) item.append(div('warning', row.problem));
+        if (row.command) item.append(div('hint', code(row.command), copy(row.command, 'Copy audit')));
+        builds.append(item);
+      }
+      area.append(builds);
+    }
     if (audit && !report.matrix && c.category !== 'copy') {
       const f = fixes[0],
         pub = c.category === 'public';
